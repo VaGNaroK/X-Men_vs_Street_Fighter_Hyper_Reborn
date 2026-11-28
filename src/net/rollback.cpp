@@ -1,0 +1,288 @@
+#include "xmvsf/net/rollback.hpp"
+
+#include "xmvsf/core/rom_manifest.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+
+namespace xmvsf::net {
+
+u16 pack_player_input(const hal::PlayerInput& p) noexcept {
+    u16 b = 0;
+    if (p.right) b |= input_bit::kRight;
+    if (p.left)  b |= input_bit::kLeft;
+    if (p.down)  b |= input_bit::kDown;
+    if (p.up)    b |= input_bit::kUp;
+    if (p.lp)    b |= input_bit::kLp;
+    if (p.mp)    b |= input_bit::kMp;
+    if (p.hp)    b |= input_bit::kHp;
+    if (p.lk)    b |= input_bit::kLk;
+    if (p.mk)    b |= input_bit::kMk;
+    if (p.hk)    b |= input_bit::kHk;
+    if (p.start) b |= input_bit::kStart;
+    if (p.coin)  b |= input_bit::kCoin;
+    return b;
+}
+
+hal::PlayerInput unpack_player_input(u16 bits) noexcept {
+    hal::PlayerInput p{};
+    p.right = (bits & input_bit::kRight) != 0;
+    p.left  = (bits & input_bit::kLeft)  != 0;
+    p.down  = (bits & input_bit::kDown)  != 0;
+    p.up    = (bits & input_bit::kUp)    != 0;
+    p.lp    = (bits & input_bit::kLp)    != 0;
+    p.mp    = (bits & input_bit::kMp)    != 0;
+    p.hp    = (bits & input_bit::kHp)    != 0;
+    p.lk    = (bits & input_bit::kLk)    != 0;
+    p.mk    = (bits & input_bit::kMk)    != 0;
+    p.hk    = (bits & input_bit::kHk)    != 0;
+    p.start = (bits & input_bit::kStart) != 0;
+    p.coin  = (bits & input_bit::kCoin)  != 0;
+    return p;
+}
+
+FrameInput pack_frame_input(const hal::InputState& inp) noexcept {
+    return FrameInput{pack_player_input(inp.p1), pack_player_input(inp.p2)};
+}
+
+void unpack_frame_input(FrameInput fi, hal::InputState& inp) noexcept {
+    inp.p1 = unpack_player_input(fi.p1_bits);
+    inp.p2 = unpack_player_input(fi.p2_bits);
+}
+
+u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
+    // Combine CRC-32 of every deterministic component cleanly (avoids padding-byte sensitivity)
+    std::vector<u8> digest_buf;
+    digest_buf.reserve(4096);
+
+    auto append_raw = [&](const void* ptr, std::size_t n) {
+        const auto* b = static_cast<const u8*>(ptr);
+        digest_buf.insert(digest_buf.end(), b, b + n);
+    };
+
+    append_raw(&state.frame_number, sizeof(state.frame_number));
+    append_raw(&state.has_audio, sizeof(state.has_audio));
+    append_raw(&state.has_secret_roster, sizeof(state.has_secret_roster));
+    append_raw(&state.bus.checksum_crc32, sizeof(state.bus.checksum_crc32));
+    append_raw(&state.eeprom.mem, sizeof(state.eeprom.mem));
+    append_raw(&state.eeprom.state, sizeof(state.eeprom.state));
+    append_raw(&state.eeprom.flags, sizeof(state.eeprom.flags));
+    append_raw(&state.eeprom.cur_addr, sizeof(state.eeprom.cur_addr));
+    append_raw(&state.eeprom.bits_remaining, sizeof(state.eeprom.bits_remaining));
+    append_raw(&state.eeprom.shift_reg, sizeof(state.eeprom.shift_reg));
+
+    append_raw(&state.cpu.d, sizeof(state.cpu.d));
+    append_raw(&state.cpu.a, sizeof(state.cpu.a));
+    append_raw(&state.cpu.usp, sizeof(state.cpu.usp));
+    append_raw(&state.cpu.ssp, sizeof(state.cpu.ssp));
+    append_raw(&state.cpu.pc, sizeof(state.cpu.pc));
+    append_raw(&state.cpu.sr, sizeof(state.cpu.sr));
+    append_raw(&state.cpu.pending_irq_mask, sizeof(state.cpu.pending_irq_mask));
+    append_raw(&state.cpu.stopped, sizeof(state.cpu.stopped));
+    append_raw(&state.cpu.cycles, sizeof(state.cpu.cycles));
+
+    if (state.has_audio) {
+        append_raw(&state.audio.a, 16); // a..l2
+        append_raw(&state.audio.ix, sizeof(state.audio.ix));
+        append_raw(&state.audio.iy, sizeof(state.audio.iy));
+        append_raw(&state.audio.sp, sizeof(state.audio.sp));
+        append_raw(&state.audio.pc, sizeof(state.audio.pc));
+        append_raw(&state.audio.i_reg, sizeof(state.audio.i_reg));
+        append_raw(&state.audio.r_reg, sizeof(state.audio.r_reg));
+        append_raw(&state.audio.im, sizeof(state.audio.im));
+        append_raw(&state.audio.flags, sizeof(state.audio.flags));
+        append_raw(&state.audio.z80_cycles, sizeof(state.audio.z80_cycles));
+        append_raw(&state.audio.rom_bank, sizeof(state.audio.rom_bank));
+        append_raw(&state.audio.sample_accum, sizeof(state.audio.sample_accum));
+        const u32 zram_crc = core::compute_crc32(state.audio.z80_ram);
+        append_raw(&zram_crc, sizeof(zram_crc));
+        append_raw(&state.audio.dsp.voices, sizeof(state.audio.dsp.voices));
+        append_raw(&state.audio.dsp.data_latch, sizeof(state.audio.dsp.data_latch));
+        const u32 echo_crc = core::compute_crc32(std::span<const u8>(
+            reinterpret_cast<const u8*>(state.audio.dsp.echo_buf.data()),
+            state.audio.dsp.echo_buf.size() * sizeof(i16)));
+        append_raw(&echo_crc, sizeof(echo_crc));
+        append_raw(&state.audio.dsp.echo_end_pos, sizeof(state.audio.dsp.echo_end_pos));
+        append_raw(&state.audio.dsp.echo_feedback, sizeof(state.audio.dsp.echo_feedback));
+        append_raw(&state.audio.dsp.echo_pos, sizeof(state.audio.dsp.echo_pos));
+        append_raw(&state.audio.dsp.echo_last, sizeof(state.audio.dsp.echo_last));
+    }
+
+    if (state.has_secret_roster) {
+        append_raw(&state.secret_roster.hover_slot, sizeof(state.secret_roster.hover_slot));
+        append_raw(&state.secret_roster.lock_flash_slot, sizeof(state.secret_roster.lock_flash_slot));
+        append_raw(&state.secret_roster.team_shadow, sizeof(state.secret_roster.team_shadow));
+        append_raw(&state.secret_roster.prev_left, sizeof(state.secret_roster.prev_left));
+        append_raw(&state.secret_roster.prev_right, sizeof(state.secret_roster.prev_right));
+        append_raw(&state.secret_roster.prev_down, sizeof(state.secret_roster.prev_down));
+        append_raw(&state.secret_roster.prev_picking_first, sizeof(state.secret_roster.prev_picking_first));
+        append_raw(&state.secret_roster.prev_hp, sizeof(state.secret_roster.prev_hp));
+        append_raw(&state.secret_roster.prev_x, sizeof(state.secret_roster.prev_x));
+        append_raw(&state.secret_roster.anim_frame, sizeof(state.secret_roster.anim_frame));
+        append_raw(&state.secret_roster.battle_ticks, sizeof(state.secret_roster.battle_ticks));
+        append_raw(&state.secret_roster.in_char_select, sizeof(state.secret_roster.in_char_select));
+        append_raw(&state.secret_roster.on_akuma_mask, sizeof(state.secret_roster.on_akuma_mask));
+        append_raw(&state.secret_roster.dup_warn_timer, sizeof(state.secret_roster.dup_warn_timer));
+    }
+
+    return core::compute_crc32(digest_buf);
+}
+
+FullMachineState capture_full_state(
+    u64 frame_number,
+    const hal::MemoryBus& bus,
+    const m68k::HybridRunner& runner,
+    const audio::AudioSystem* audio_sys,
+    const hal::SecretRoster* secret_roster) noexcept {
+    FullMachineState s{};
+    s.frame_number = frame_number;
+    s.bus = bus.capture_state(frame_number);
+    s.eeprom = bus.eeprom().capture();
+    s.cpu = runner.capture_cpu();
+    if (audio_sys && audio_sys->is_initialized()) {
+        s.has_audio = 1u;
+        s.audio = audio_sys->capture();
+    }
+    if (secret_roster) {
+        s.has_secret_roster = 1u;
+        s.secret_roster = secret_roster->capture();
+    }
+    s.checksum_crc32 = compute_full_state_crc32(s);
+    return s;
+}
+
+bool restore_full_state(
+    const FullMachineState& state,
+    hal::MemoryBus& bus,
+    m68k::HybridRunner& runner,
+    audio::AudioSystem* audio_sys,
+    hal::SecretRoster* secret_roster) noexcept {
+    if (state.magic != 0x58565242u || state.version != 1u) {
+        return false;
+    }
+    if (compute_full_state_crc32(state) != state.checksum_crc32) {
+        return false;
+    }
+    if (!bus.restore_state(state.bus)) {
+        return false;
+    }
+    bus.eeprom().restore(state.eeprom);
+    bus.input().eeprom_do = bus.eeprom().read_do();
+    runner.restore_cpu(state.cpu);
+    if (state.has_audio && audio_sys && audio_sys->is_initialized()) {
+        audio_sys->restore(state.audio);
+    }
+    if (state.has_secret_roster && secret_roster) {
+        secret_roster->restore(state.secret_roster);
+    }
+    return true;
+}
+
+RollbackManager::RollbackManager(std::size_t max_rollback_frames)
+    : ring_(std::max<std::size_t>(2u, max_rollback_frames + 1u)) {}
+
+void RollbackManager::reset() noexcept {
+    for (auto& s : ring_) {
+        s.valid = false;
+        s.frame = 0;
+        s.remote_confirmed = false;
+    }
+    current_frame_ = 0;
+    last_confirmed_p2_ = 0;
+    stats_ = RollbackStats{};
+}
+
+void RollbackManager::advance_local_frame(
+    u16 local_p1_bits,
+    const StepCallback& step_cb,
+    const SaveCallback& save_cb) {
+    Slot& slot = slot_for(current_frame_);
+
+    // Preserve confirmed remote input if packet arrived ahead of time
+    const bool already_confirmed = (slot.valid && slot.frame == current_frame_ && slot.remote_confirmed);
+    const u16 p2_bits = already_confirmed ? slot.input.p2_bits : last_confirmed_p2_;
+
+    const auto t0 = std::chrono::steady_clock::now();
+    slot.state_before = save_cb(current_frame_);
+    const auto t1 = std::chrono::steady_clock::now();
+    stats_.last_save_us = std::chrono::duration<double, std::micro>(t1 - t0).count();
+
+    slot.valid = true;
+    slot.frame = current_frame_;
+    slot.input = FrameInput{local_p1_bits, p2_bits};
+    slot.remote_confirmed = already_confirmed;
+
+    step_cb(slot.input, false);
+    current_frame_++;
+    stats_.frames_advanced++;
+}
+
+bool RollbackManager::receive_remote_input(
+    u64 remote_frame,
+    u16 confirmed_p2_bits,
+    const StepCallback& step_cb,
+    const SaveCallback& save_cb,
+    const LoadCallback& load_cb) {
+    last_confirmed_p2_ = confirmed_p2_bits;
+
+    // Future frame packet: store it so advance_local_frame uses it directly without prediction
+    if (remote_frame >= current_frame_) {
+        if (remote_frame - current_frame_ < ring_.size()) {
+            Slot& s = slot_for(remote_frame);
+            s.valid = true;
+            s.frame = remote_frame;
+            s.input.p2_bits = confirmed_p2_bits;
+            s.remote_confirmed = true;
+        }
+        return false;
+    }
+
+    // Past frame outside ring buffer cannot be rolled back
+    const u64 depth = current_frame_ - remote_frame;
+    if (depth >= ring_.size()) {
+        return false;
+    }
+
+    Slot& target = slot_for(remote_frame);
+    if (!target.valid || target.frame != remote_frame) {
+        return false;
+    }
+
+    target.remote_confirmed = true;
+    if (target.input.p2_bits == confirmed_p2_bits) {
+        // Prediction was exact — zero rollback needed!
+        return false;
+    }
+
+    // MISPREDICTION DETECTED -> Execute GGPO Rollback + Silent Resimulation!
+    const auto t0 = std::chrono::steady_clock::now();
+
+    if (!load_cb(target.state_before)) {
+        return false;
+    }
+    target.input.p2_bits = confirmed_p2_bits;
+
+    for (u64 f = remote_frame; f < current_frame_; ++f) {
+        Slot& s = slot_for(f);
+        if (f > remote_frame) {
+            // Re-snapshot intermediate states along the corrected timeline
+            s.state_before = save_cb(f);
+            if (!s.remote_confirmed) {
+                s.input.p2_bits = confirmed_p2_bits;
+            }
+        }
+        step_cb(s.input, true);
+    }
+
+    const auto t1 = std::chrono::steady_clock::now();
+    stats_.rollbacks_triggered++;
+    stats_.total_resim_frames += depth;
+    if (depth > stats_.max_rollback_depth) {
+        stats_.max_rollback_depth = depth;
+    }
+    stats_.last_rollback_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+    return true;
+}
+
+} // namespace xmvsf::net

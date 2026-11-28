@@ -1,0 +1,171 @@
+cmake_minimum_required(VERSION 3.20)
+project(xmvsf_native
+    VERSION 0.1.0
+    DESCRIPTION "Native PC Port Architecture & HAL for X-Men vs. Street Fighter (Capcom CPS-2)"
+    LANGUAGES CXX
+)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+include(CTest)
+include(cmake/CompilerWarnings.cmake)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+find_package(OpenGL REQUIRED)
+
+# ==============================================================================
+# Core library: CPS-2 cryptography, GFX planar decoder, ROM manifest/hashing
+# ==============================================================================
+add_library(cps2_core STATIC
+    src/core/cps2_crypt.cpp
+    src/core/cps2_gfx.cpp
+    src/core/rom_manifest.cpp
+)
+target_include_directories(cps2_core PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+xmvsf_set_warnings(cps2_core)
+
+# ==============================================================================
+# HAL library: M68k CPS-2 memory bus, CPS-A/B PPU regs, EEPROM, Input, SDL2+GL3
+# ==============================================================================
+add_library(cps2_hal STATIC
+    src/hal/eeprom.cpp
+    src/hal/input_manager.cpp
+    src/hal/memory_bus.cpp
+    src/hal/overlay_menu.cpp
+    src/hal/ppu_regs.cpp
+    src/hal/ppu_renderer.cpp
+    src/hal/secret_roster.cpp
+    src/hal/video_gl.cpp
+)
+target_include_directories(cps2_hal PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(cps2_hal PUBLIC
+    cps2_core
+    PkgConfig::SDL2
+    OpenGL::GL
+)
+xmvsf_set_warnings(cps2_hal)
+
+# ==============================================================================
+# Audio Subsystem: Zilog Z80 (8 MHz) + Capcom QSound 16-ch Stereo DSP (Phase 3)
+# ==============================================================================
+add_library(cps2_audio STATIC
+    src/audio/z80_cpu.cpp
+    src/audio/qsound_dsp.cpp
+    src/audio/audio_system.cpp
+)
+target_include_directories(cps2_audio PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(cps2_audio PUBLIC cps2_hal)
+xmvsf_set_warnings(cps2_audio)
+
+# ==============================================================================
+# M68k Static Recompiler, Reference Interpreter & Runtime Support (Phase 2/4)
+# ==============================================================================
+add_library(cps2_m68k STATIC
+    src/m68k/cpu_context.cpp
+    src/m68k/decoder.cpp
+    src/m68k/cfg_analyzer.cpp
+    src/m68k/recompiler.cpp
+    src/m68k/interpreter.cpp
+    src/m68k/hybrid_runner.cpp
+)
+target_include_directories(cps2_m68k PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(cps2_m68k PUBLIC cps2_hal)
+xmvsf_set_warnings(cps2_m68k)
+
+# ==============================================================================
+# Rollback Netcode & Deterministic Full-Machine Snapshot Library (GGPO-ready)
+# ==============================================================================
+add_library(cps2_net STATIC
+    src/net/rollback.cpp
+)
+target_include_directories(cps2_net PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(cps2_net PUBLIC cps2_m68k cps2_audio)
+xmvsf_set_warnings(cps2_net)
+
+# ==============================================================================
+# Phase 1 CLI: ROM verification, CPS-2 decryption, GFX/Z80/QSound extraction
+# ==============================================================================
+add_executable(xmvsf_extract
+    src/tools/extractor_main.cpp
+)
+target_link_libraries(xmvsf_extract PRIVATE cps2_core)
+xmvsf_set_warnings(xmvsf_extract)
+
+# ==============================================================================
+# Phase 2 CLI: Static CFG Analyzer & M68k -> C++20 Recompiler
+# ==============================================================================
+add_executable(xmvsf_recomp
+    src/tools/recomp_main.cpp
+)
+target_link_libraries(xmvsf_recomp PRIVATE cps2_m68k)
+xmvsf_set_warnings(xmvsf_recomp)
+
+# ==============================================================================
+# Phase 2/4 CLI: Boot Harness & Trace-Guided Seed Collector
+# ==============================================================================
+add_executable(xmvsf_trace
+    src/tools/trace_main.cpp
+)
+target_link_libraries(xmvsf_trace PRIVATE cps2_m68k)
+xmvsf_set_warnings(xmvsf_trace)
+
+# ==============================================================================
+# Optional Static Recompiled Game Library (auto-enabled when recomp_out/ exists)
+# ==============================================================================
+file(GLOB XMVSF_RECOMP_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/recomp_out/recomp_*.cpp"
+)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/recomp_out/recomp_funcs.hpp" AND XMVSF_RECOMP_SOURCES)
+    message(STATUS "Found generated C++20 recompilation in recomp_out/ — enabling Native Hybrid mode & xmvsf_diff")
+    add_library(xmvsf_recomp_game STATIC ${XMVSF_RECOMP_SOURCES})
+    target_include_directories(xmvsf_recomp_game PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/recomp_out")
+    target_link_libraries(xmvsf_recomp_game PUBLIC cps2_m68k)
+    xmvsf_set_warnings(xmvsf_recomp_game)
+
+    add_executable(xmvsf_diff src/tools/diff_main.cpp)
+    target_link_libraries(xmvsf_diff PRIVATE xmvsf_recomp_game)
+    xmvsf_set_warnings(xmvsf_diff)
+
+    add_executable(xmvsf_rollback_bench src/tools/rollback_bench_main.cpp)
+    target_link_libraries(xmvsf_rollback_bench PRIVATE xmvsf_recomp_game cps2_net)
+    xmvsf_set_warnings(xmvsf_rollback_bench)
+endif()
+
+# ==============================================================================
+# Phase 3 Runtime Host: HAL + SDL2/OpenGL 3.3 frontend
+# ==============================================================================
+add_executable(xmvsf_runtime
+    src/runtime/main.cpp
+)
+target_link_libraries(xmvsf_runtime PRIVATE cps2_net)
+if(TARGET xmvsf_recomp_game)
+    target_link_libraries(xmvsf_runtime PRIVATE xmvsf_recomp_game)
+    target_compile_definitions(xmvsf_runtime PRIVATE XMVSF_HAS_RECOMP=1)
+endif()
+xmvsf_set_warnings(xmvsf_runtime)
+
+# ==============================================================================
+# Unit Tests
+# ==============================================================================
+if(BUILD_TESTING)
+    add_executable(xmvsf_tests
+        tests/test_core_hal.cpp
+    )
+    target_link_libraries(xmvsf_tests PRIVATE cps2_net)
+    xmvsf_set_warnings(xmvsf_tests)
+    add_test(NAME xmvsf_core_hal_tests COMMAND xmvsf_tests)
+endif()

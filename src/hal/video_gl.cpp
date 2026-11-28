@@ -1,0 +1,576 @@
+#include "xmvsf/hal/video_gl.hpp"
+
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_opengl.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+namespace xmvsf::hal {
+
+const char* crt_mode_name(CrtMode mode) noexcept {
+    switch (mode) {
+        case CrtMode::Off:        return "CRT Off";
+        case CrtMode::Scanlines:  return "Arcade Scanlines";
+        case CrtMode::CrtCabinet: return "CRT Cabinet";
+    }
+    return "Unknown";
+}
+
+const char* filter_mode_name(FilterMode mode) noexcept {
+    switch (mode) {
+        case FilterMode::Nearest:       return "Nearest (Sharp Pixels)";
+        case FilterMode::Bilinear:      return "Bilinear (Soft / FBNeo)";
+        case FilterMode::SharpBilinear: return "Sharp Bilinear (Crisp AA)";
+    }
+    return "Unknown";
+}
+
+const char* aspect_mode_name(AspectMode mode) noexcept {
+    switch (mode) {
+        case AspectMode::Native:    return "Native (Square Pixels)";
+        case AspectMode::Arcade4x3: return "Arcade 4:3";
+        case AspectMode::Stretch:   return "Stretch (Fill)";
+    }
+    return "Unknown";
+}
+
+ViewportRect compute_display_viewport(
+    int win_w,
+    int win_h,
+    int logical_w,
+    int logical_h,
+    AspectMode mode) noexcept {
+    if (win_w <= 0 || win_h <= 0) {
+        return ViewportRect{0, 0, 0, 0};
+    }
+    if (mode == AspectMode::Stretch || logical_w <= 0 || logical_h <= 0) {
+        return ViewportRect{0, 0, win_w, win_h};
+    }
+
+    double target_aspect = static_cast<double>(logical_w) / static_cast<double>(logical_h);
+    if (mode == AspectMode::Arcade4x3) {
+        // CPS-2 native 384x224 displays at 4:3 on arcade CRT; expand proportionally for widescreen (480 -> 5:3)
+        target_aspect = (4.0 / 3.0) * (static_cast<double>(logical_w) / static_cast<double>(kCps2NativeWidth));
+    }
+
+    const double win_aspect = static_cast<double>(win_w) / static_cast<double>(win_h);
+    ViewportRect vp{0, 0, win_w, win_h};
+    if (win_aspect > target_aspect) {
+        vp.w = std::max(1, static_cast<int>(std::lround(static_cast<double>(win_h) * target_aspect)));
+        vp.x = (win_w - vp.w) / 2;
+    } else {
+        vp.h = std::max(1, static_cast<int>(std::lround(static_cast<double>(win_w) / target_aspect)));
+        vp.y = (win_h - vp.h) / 2;
+    }
+    return vp;
+}
+
+struct VideoGL::GlFuncs {
+    PFNGLGENVERTEXARRAYSPROC glGenVertexArrays = nullptr;
+    PFNGLBINDVERTEXARRAYPROC glBindVertexArray = nullptr;
+    PFNGLDELETEVERTEXARRAYSPROC glDeleteVertexArrays = nullptr;
+    PFNGLCREATESHADERPROC glCreateShader = nullptr;
+    PFNGLSHADERSOURCEPROC glShaderSource = nullptr;
+    PFNGLCOMPILESHADERPROC glCompileShader = nullptr;
+    PFNGLGETSHADERIVPROC glGetShaderiv = nullptr;
+    PFNGLGETSHADERINFOLOGPROC glGetShaderInfoLog = nullptr;
+    PFNGLDELETESHADERPROC glDeleteShader = nullptr;
+    PFNGLCREATEPROGRAMPROC glCreateProgram = nullptr;
+    PFNGLATTACHSHADERPROC glAttachShader = nullptr;
+    PFNGLLINKPROGRAMPROC glLinkProgram = nullptr;
+    PFNGLGETPROGRAMIVPROC glGetProgramiv = nullptr;
+    PFNGLGETPROGRAMINFOLOGPROC glGetProgramInfoLog = nullptr;
+    PFNGLUSEPROGRAMPROC glUseProgram = nullptr;
+    PFNGLDELETEPROGRAMPROC glDeleteProgram = nullptr;
+    PFNGLGETUNIFORMLOCATIONPROC glGetUniformLocation = nullptr;
+    PFNGLUNIFORM1IPROC glUniform1i = nullptr;
+    PFNGLUNIFORM2FPROC glUniform2f = nullptr;
+    PFNGLACTIVETEXTUREPROC glActiveTexture = nullptr;
+};
+
+namespace {
+
+constexpr const char* kVertexShaderSrc = R"GLSL(
+#version 330 core
+out vec2 v_uv;
+void main() {
+    // Fullscreen triangle without VBO
+    vec2 pos = vec2((gl_VertexID == 1) ? 3.0 : -1.0,
+                    (gl_VertexID == 2) ? 3.0 : -1.0);
+    v_uv = vec2((pos.x + 1.0) * 0.5, 1.0 - (pos.y + 1.0) * 0.5);
+    gl_Position = vec4(pos, 0.0, 1.0);
+}
+)GLSL";
+
+constexpr const char* kFragmentShaderSrc = R"GLSL(
+#version 330 core
+in vec2 v_uv;
+out vec4 frag_color;
+
+uniform usampler2D u_indexed;       // RG8UI: r = color_idx (0..15), g = subpalette (0..255)
+uniform sampler2D  u_palette;       // RGBA8 16x256: live CPS-2 Palette RAM (RGB4444 + brightness)
+uniform int        u_crt_mode;      // 0 = Off, 1 = Scanlines, 2 = CRT Cabinet
+uniform int        u_filter_mode;   // 0 = Nearest, 1 = Bilinear (FBNeo), 2 = Sharp Bilinear
+uniform vec2       u_viewport_size; // Active viewport dimensions in pixels
+
+vec3 sample_cps2_pixel(ivec2 coord, ivec2 fb_size) {
+    ivec2 c = clamp(coord, ivec2(0), fb_size - ivec2(1));
+    uvec2 idx = texelFetch(u_indexed, c, 0).rg;
+    uint color_idx = idx.r & 15u;
+    uint pal_idx   = idx.g & 255u;
+    if (color_idx == 15u) {
+        return vec3(0.0, 0.0, 0.0);
+    }
+    return texelFetch(u_palette, ivec2(int(color_idx), int(pal_idx)), 0).rgb;
+}
+
+vec3 sample_filtered_rgb(vec2 fb_pos, ivec2 fb_size) {
+    if (u_filter_mode == 0) {
+        return sample_cps2_pixel(ivec2(floor(fb_pos)), fb_size);
+    }
+
+    // 4-tap post-palette RGB bilinear sampling (exact pixel centers at +0.5)
+    vec2 p = fb_pos - vec2(0.5);
+    ivec2 i0 = ivec2(floor(p));
+    vec2 f = fract(p);
+
+    if (u_filter_mode == 2) {
+        // Sharp Bilinear: smooth only the sub-pixel boundary proportional to output pixel scale
+        vec2 scale = max(u_viewport_size / vec2(fb_size), vec2(1.0));
+        f = clamp((f - 0.5) * scale + 0.5, 0.0, 1.0);
+    }
+
+    vec3 c00 = sample_cps2_pixel(i0 + ivec2(0, 0), fb_size);
+    vec3 c10 = sample_cps2_pixel(i0 + ivec2(1, 0), fb_size);
+    vec3 c01 = sample_cps2_pixel(i0 + ivec2(0, 1), fb_size);
+    vec3 c11 = sample_cps2_pixel(i0 + ivec2(1, 1), fb_size);
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
+vec2 barrel_warp(vec2 uv) {
+    vec2 cc = uv * 2.0 - 1.0;
+    float r2 = dot(cc, cc);
+    cc *= 1.0 + 0.075 * r2;
+    return cc * 0.5 + 0.5;
+}
+
+void main() {
+    ivec2 fb_size = textureSize(u_indexed, 0);
+    vec2 uv = (u_crt_mode == 2) ? barrel_warp(v_uv) : v_uv;
+
+    // Mask out bezel area outside warped CRT tube
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+        frag_color = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+
+    vec2 fb_pos = uv * vec2(fb_size);
+    vec3 col = sample_filtered_rgb(fb_pos, fb_size);
+
+    if (u_crt_mode == 0) {
+        frag_color = vec4(col, 1.0);
+        return;
+    }
+
+    // Subtle horizontal phosphor warmth in CRT Cabinet mode when using Nearest
+    if (u_crt_mode == 2 && u_filter_mode == 0) {
+        ivec2 coord = ivec2(floor(fb_pos));
+        vec3 col_l = sample_cps2_pixel(coord + ivec2(-1, 0), fb_size);
+        vec3 col_r = sample_cps2_pixel(coord + ivec2( 1, 0), fb_size);
+        col = col * 0.84 + (col_l + col_r) * 0.08;
+    }
+
+    // Authentic 224p horizontal scanline profile
+    float scan_phase = fract(fb_pos.y) * 3.14159265;
+    float scan_sin = sin(scan_phase);
+    float scan_depth = (u_crt_mode == 2) ? 0.30 : 0.24;
+    float scanline = mix(1.0 - scan_depth, 1.0, scan_sin * scan_sin);
+
+    // Subtle RGB Trinitron/Nanao aperture grille mask based on output pixel X
+    float px_x = v_uv.x * u_viewport_size.x;
+    int triad = int(mod(floor(px_x), 3.0));
+    vec3 mask = (triad == 0) ? vec3(1.03, 0.96, 0.96)
+              : (triad == 1) ? vec3(0.96, 1.03, 0.96)
+                             : vec3(0.96, 0.96, 1.03);
+
+    float boost = (u_crt_mode == 2) ? 1.18 : 1.12;
+    col = col * scanline * mask * boost;
+
+    if (u_crt_mode == 2) {
+        // Gentle arcade bezel corner vignette
+        vec2 edge = uv * (1.0 - uv);
+        float vig = clamp(pow(edge.x * edge.y * 18.0, 0.14), 0.0, 1.0);
+        col *= mix(0.75, 1.0, vig);
+    }
+
+    frag_color = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+)GLSL";
+
+constexpr const char* kOverlayFragSrc = R"GLSL(
+#version 330 core
+in vec2 v_uv;
+out vec4 frag_color;
+
+uniform sampler2D u_overlay;
+
+void main() {
+    frag_color = texture(u_overlay, v_uv);
+}
+)GLSL";
+
+template <typename FnPtr>
+bool load_proc(FnPtr& out, const char* name, std::string& err) {
+    void* raw = SDL_GL_GetProcAddress(name);
+    if (!raw) {
+        err = std::string("Missing OpenGL 3.3 function: ") + name;
+        return false;
+    }
+    std::memcpy(&out, &raw, sizeof(out));
+    return true;
+}
+
+} // namespace
+
+VideoGL::~VideoGL() {
+    shutdown();
+}
+
+bool VideoGL::load_gl_functions(std::string& error_out) {
+    gl_ = new GlFuncs();
+    return load_proc(gl_->glGenVertexArrays, "glGenVertexArrays", error_out) &&
+           load_proc(gl_->glBindVertexArray, "glBindVertexArray", error_out) &&
+           load_proc(gl_->glDeleteVertexArrays, "glDeleteVertexArrays", error_out) &&
+           load_proc(gl_->glCreateShader, "glCreateShader", error_out) &&
+           load_proc(gl_->glShaderSource, "glShaderSource", error_out) &&
+           load_proc(gl_->glCompileShader, "glCompileShader", error_out) &&
+           load_proc(gl_->glGetShaderiv, "glGetShaderiv", error_out) &&
+           load_proc(gl_->glGetShaderInfoLog, "glGetShaderInfoLog", error_out) &&
+           load_proc(gl_->glDeleteShader, "glDeleteShader", error_out) &&
+           load_proc(gl_->glCreateProgram, "glCreateProgram", error_out) &&
+           load_proc(gl_->glAttachShader, "glAttachShader", error_out) &&
+           load_proc(gl_->glLinkProgram, "glLinkProgram", error_out) &&
+           load_proc(gl_->glGetProgramiv, "glGetProgramiv", error_out) &&
+           load_proc(gl_->glGetProgramInfoLog, "glGetProgramInfoLog", error_out) &&
+           load_proc(gl_->glUseProgram, "glUseProgram", error_out) &&
+           load_proc(gl_->glDeleteProgram, "glDeleteProgram", error_out) &&
+           load_proc(gl_->glGetUniformLocation, "glGetUniformLocation", error_out) &&
+           load_proc(gl_->glUniform1i, "glUniform1i", error_out) &&
+           load_proc(gl_->glUniform2f, "glUniform2f", error_out) &&
+           load_proc(gl_->glActiveTexture, "glActiveTexture", error_out);
+}
+
+bool VideoGL::build_pipeline(std::string& error_out) {
+    auto compile = [&](GLenum type, const char* src) -> GLuint {
+        GLuint sh = gl_->glCreateShader(type);
+        gl_->glShaderSource(sh, 1, &src, nullptr);
+        gl_->glCompileShader(sh);
+        GLint ok = 0;
+        gl_->glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+        if (!ok) {
+            char log[1024]{};
+            gl_->glGetShaderInfoLog(sh, sizeof(log), nullptr, log);
+            error_out = std::string("GLSL compile error: ") + log;
+            gl_->glDeleteShader(sh);
+            return 0;
+        }
+        return sh;
+    };
+
+    const GLuint vs = compile(GL_VERTEX_SHADER, kVertexShaderSrc);
+    if (!vs) return false;
+    const GLuint fs = compile(GL_FRAGMENT_SHADER, kFragmentShaderSrc);
+    if (!fs) {
+        gl_->glDeleteShader(vs);
+        return false;
+    }
+
+    const GLuint prog = gl_->glCreateProgram();
+    gl_->glAttachShader(prog, vs);
+    gl_->glAttachShader(prog, fs);
+    gl_->glLinkProgram(prog);
+    gl_->glDeleteShader(vs);
+    gl_->glDeleteShader(fs);
+
+    GLint linked = 0;
+    gl_->glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        char log[1024]{};
+        gl_->glGetProgramInfoLog(prog, sizeof(log), nullptr, log);
+        error_out = std::string("GLSL link error: ") + log;
+        gl_->glDeleteProgram(prog);
+        return false;
+    }
+
+    shader_program_ = prog;
+    gl_->glGenVertexArrays(1, &vao_);
+
+    // Live 4096-color palette texture (16x256 RGBA8)
+    glGenTextures(1, &tex_palette_);
+    glBindTexture(GL_TEXTURE_2D, tex_palette_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 16, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+
+    // Indexed framebuffer texture (RG8UI)
+    glGenTextures(1, &tex_indexed_);
+    glBindTexture(GL_TEXTURE_2D, tex_indexed_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    gl_->glUseProgram(shader_program_);
+    gl_->glUniform1i(gl_->glGetUniformLocation(shader_program_, "u_indexed"), 0);
+    gl_->glUniform1i(gl_->glGetUniformLocation(shader_program_, "u_palette"), 1);
+    loc_crt_mode_ = gl_->glGetUniformLocation(shader_program_, "u_crt_mode");
+    loc_filter_mode_ = gl_->glGetUniformLocation(shader_program_, "u_filter_mode");
+    loc_viewport_size_ = gl_->glGetUniformLocation(shader_program_, "u_viewport_size");
+
+    // Overlay alpha-blended OSD pipeline (in-game Pause Menu + Hold-Start indicator)
+    const GLuint ov_vs = compile(GL_VERTEX_SHADER, kVertexShaderSrc);
+    if (!ov_vs) return false;
+    const GLuint ov_fs = compile(GL_FRAGMENT_SHADER, kOverlayFragSrc);
+    if (!ov_fs) {
+        gl_->glDeleteShader(ov_vs);
+        return false;
+    }
+    overlay_program_ = gl_->glCreateProgram();
+    gl_->glAttachShader(overlay_program_, ov_vs);
+    gl_->glAttachShader(overlay_program_, ov_fs);
+    gl_->glLinkProgram(overlay_program_);
+    gl_->glDeleteShader(ov_vs);
+    gl_->glDeleteShader(ov_fs);
+    GLint ov_linked = 0;
+    gl_->glGetProgramiv(overlay_program_, GL_LINK_STATUS, &ov_linked);
+    if (!ov_linked) {
+        error_out = "GLSL overlay program link error";
+        gl_->glDeleteProgram(overlay_program_);
+        overlay_program_ = 0;
+        return false;
+    }
+    gl_->glUseProgram(overlay_program_);
+    gl_->glUniform1i(gl_->glGetUniformLocation(overlay_program_, "u_overlay"), 0);
+
+    glGenTextures(1, &tex_overlay_);
+    glBindTexture(GL_TEXTURE_2D, tex_overlay_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    return true;
+}
+
+bool VideoGL::init(const VideoConfig& config, std::string& error_out) {
+    config_ = config;
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
+        error_out = std::string("SDL_InitSubSystem(VIDEO) failed: ") + SDL_GetError();
+        return false;
+    }
+
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+
+    window_ = SDL_CreateWindow(
+        config_.title,
+        SDL_WINDOWPOS_CENTERED,
+        SDL_WINDOWPOS_CENTERED,
+        config_.window_width,
+        config_.window_height,
+        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN);
+    if (!window_) {
+        error_out = std::string("SDL_CreateWindow failed: ") + SDL_GetError();
+        return false;
+    }
+
+    gl_ctx_ = SDL_GL_CreateContext(window_);
+    if (!gl_ctx_) {
+        error_out = std::string("SDL_GL_CreateContext failed: ") + SDL_GetError();
+        shutdown();
+        return false;
+    }
+
+    SDL_GL_SetSwapInterval(config_.vsync ? 1 : 0);
+
+    if (!load_gl_functions(error_out) || !build_pipeline(error_out)) {
+        shutdown();
+        return false;
+    }
+
+    crt_mode_ = config_.crt_mode;
+    filter_mode_ = config_.filter_mode;
+    aspect_mode_ = config_.aspect_mode;
+    initialized_ = true;
+    if (config_.fullscreen) {
+        set_fullscreen(true);
+    }
+    return true;
+}
+
+void VideoGL::set_fullscreen(bool enabled) noexcept {
+    if (!window_) return;
+    const Uint32 flags = enabled ? static_cast<Uint32>(SDL_WINDOW_FULLSCREEN_DESKTOP) : 0u;
+    if (SDL_SetWindowFullscreen(window_, flags) == 0) {
+        fullscreen_ = enabled;
+        SDL_ShowCursor(enabled ? SDL_DISABLE : SDL_ENABLE);
+        std::printf("[Video] Fullscreen: %s\n", fullscreen_ ? "ON" : "OFF");
+    }
+}
+
+void VideoGL::toggle_fullscreen() noexcept {
+    set_fullscreen(!fullscreen_);
+}
+
+CrtMode VideoGL::cycle_crt_mode() noexcept {
+    crt_mode_ = static_cast<CrtMode>((static_cast<u8>(crt_mode_) + 1u) % 3u);
+    std::printf("[Video] CRT mode: %s\n", crt_mode_name(crt_mode_));
+    return crt_mode_;
+}
+
+FilterMode VideoGL::cycle_filter_mode() noexcept {
+    filter_mode_ = static_cast<FilterMode>((static_cast<u8>(filter_mode_) + 1u) % 3u);
+    std::printf("[Video] Filter mode: %s\n", filter_mode_name(filter_mode_));
+    return filter_mode_;
+}
+
+AspectMode VideoGL::cycle_aspect_mode() noexcept {
+    aspect_mode_ = static_cast<AspectMode>((static_cast<u8>(aspect_mode_) + 1u) % 3u);
+    std::printf("[Video] Aspect mode: %s\n", aspect_mode_name(aspect_mode_));
+    return aspect_mode_;
+}
+
+void VideoGL::shutdown() noexcept {
+    if (gl_) {
+        if (tex_indexed_) {
+            glDeleteTextures(1, &tex_indexed_);
+            tex_indexed_ = 0;
+        }
+        if (tex_palette_) {
+            glDeleteTextures(1, &tex_palette_);
+            tex_palette_ = 0;
+        }
+        if (tex_overlay_) {
+            glDeleteTextures(1, &tex_overlay_);
+            tex_overlay_ = 0;
+        }
+        if (overlay_program_) {
+            gl_->glDeleteProgram(overlay_program_);
+            overlay_program_ = 0;
+        }
+        if (shader_program_) {
+            gl_->glDeleteProgram(shader_program_);
+            shader_program_ = 0;
+        }
+        if (vao_) {
+            gl_->glDeleteVertexArrays(1, &vao_);
+            vao_ = 0;
+        }
+        delete gl_;
+        gl_ = nullptr;
+    }
+    if (gl_ctx_) {
+        SDL_GL_DeleteContext(gl_ctx_);
+        gl_ctx_ = nullptr;
+    }
+    if (window_) {
+        SDL_DestroyWindow(window_);
+        window_ = nullptr;
+    }
+    initialized_ = false;
+}
+
+void VideoGL::upload_palette(std::span<const Rgba8, kCps2PaletteColors> palette) noexcept {
+    if (!initialized_) return;
+    glBindTexture(GL_TEXTURE_2D, tex_palette_);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 16, 256, GL_RGBA, GL_UNSIGNED_BYTE, palette.data());
+}
+
+void VideoGL::upload_indexed_frame(std::span<const u16> indexed_pixels, int width, int height) noexcept {
+    if (!initialized_ || width <= 0 || height <= 0) return;
+    if (indexed_pixels.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) return;
+
+    glBindTexture(GL_TEXTURE_2D, tex_indexed_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
+    if (width != tex_width_ || height != tex_height_) {
+        tex_width_ = width;
+        tex_height_ = height;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8UI, width, height, 0, GL_RG_INTEGER, GL_UNSIGNED_BYTE, indexed_pixels.data());
+    } else {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RG_INTEGER, GL_UNSIGNED_BYTE, indexed_pixels.data());
+    }
+}
+
+void VideoGL::upload_overlay_rgba(std::span<const u8> rgba_pixels, int width, int height) noexcept {
+    if (!initialized_ || width <= 0 || height <= 0) return;
+    if (rgba_pixels.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u) return;
+
+    glBindTexture(GL_TEXTURE_2D, tex_overlay_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    if (width != overlay_w_ || height != overlay_h_) {
+        overlay_w_ = width;
+        overlay_h_ = height;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba_pixels.data());
+    } else {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba_pixels.data());
+    }
+    overlay_visible_ = true;
+}
+
+void VideoGL::present() noexcept {
+    if (!initialized_) return;
+
+    int win_w = 0, win_h = 0;
+    SDL_GL_GetDrawableSize(window_, &win_w, &win_h);
+
+    glViewport(0, 0, win_w, win_h);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    const ViewportRect vp = compute_display_viewport(
+        win_w, win_h, config_.logical_width, config_.logical_height, aspect_mode_);
+
+    glViewport(vp.x, vp.y, vp.w, vp.h);
+    gl_->glUseProgram(shader_program_);
+    if (loc_crt_mode_ >= 0) {
+        gl_->glUniform1i(loc_crt_mode_, static_cast<GLint>(crt_mode_));
+    }
+    if (loc_filter_mode_ >= 0) {
+        gl_->glUniform1i(loc_filter_mode_, static_cast<GLint>(filter_mode_));
+    }
+    if (loc_viewport_size_ >= 0) {
+        gl_->glUniform2f(loc_viewport_size_, static_cast<GLfloat>(vp.w), static_cast<GLfloat>(vp.h));
+    }
+    gl_->glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex_indexed_);
+    gl_->glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, tex_palette_);
+    gl_->glBindVertexArray(vao_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    if (overlay_visible_ && overlay_program_ != 0 && tex_overlay_ != 0) {
+        // Composite crisp RGBA8 Pause Menu / OSD centered inside active viewport
+        const ViewportRect ov_vp = compute_display_viewport(
+            vp.w, vp.h, overlay_w_, overlay_h_, AspectMode::Native);
+        glViewport(vp.x + ov_vp.x, vp.y + ov_vp.y, ov_vp.w, ov_vp.h);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        gl_->glUseProgram(overlay_program_);
+        gl_->glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, tex_overlay_);
+        gl_->glBindVertexArray(vao_);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glDisable(GL_BLEND);
+    }
+
+    SDL_GL_SwapWindow(window_);
+}
+
+} // namespace xmvsf::hal

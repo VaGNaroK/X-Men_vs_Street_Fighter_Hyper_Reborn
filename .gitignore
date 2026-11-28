@@ -1,0 +1,30 @@
+# Build outputs
+build/
+cmake-build-*/
+out/
+
+# Extracted runtime assets & generated game-derived C++ (never commit copyrighted game data)
+assets/
+extracted/
+recomp_out/
+*.bin
+*.ppm
+*.pgm
+*.png
+*.wav
+
+# Capcom CPS-2 ROM chips, keys, and archives (user-supplied only)
+/xvs.*
+/xvse.*
+/xmvsf*
+*.key
+*.xor
+*.zip
+*.7z
+
+# Editor / OS artifacts
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store

@@ -1,0 +1,123 @@
+#pragma once
+
+#include "xmvsf/core/types.hpp"
+#include "xmvsf/hal/input.hpp"
+#include "xmvsf/hal/video_gl.hpp"
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace xmvsf::hal {
+
+/// Persistent user preferences for the interactive runtime (saved as plain text INI).
+struct RuntimeConfig {
+    FilterMode filter_mode = FilterMode::Nearest;
+    CrtMode crt_mode = CrtMode::Off;
+    AspectMode aspect_mode = AspectMode::Native;
+    bool widescreen = false;
+    bool fullscreen = false;
+    bool audio_muted = false;
+    bool swap_pads = false;
+    bool secret_roster = true;
+    bool secret_boost = true;
+};
+
+[[nodiscard]] bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) noexcept;
+[[nodiscard]] bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig& cfg) noexcept;
+
+/// Actions emitted by `OverlayMenu` back to the runtime host.
+enum class MenuAction : u8 {
+    None = 0,
+    Resume,
+    SettingsChanged,
+    SaveState,
+    LoadState,
+    Screenshot,
+    EnterTestMenu,
+    ResetGame,
+    QuitGame,
+};
+
+/// Live runtime status displayed inside the Pause Menu footer / items.
+struct MenuStatusInfo {
+    bool has_savestate = false;
+    u64 saved_frame = 0;
+    bool audio_available = false;
+    std::string pad_summary;
+    std::size_t native_func_count = 0;
+};
+
+/// In-game arcade Pause Menu OSD + 3-second Start-hold detector (pure software RGBA8 renderer).
+///
+/// - Hold P1/P2 Start (gamepad or keyboard) for 3.0 seconds (180 frames @ 59.64 Hz) at any time
+///   (title, character select, or live fight) to pause and open the modal settings overlay.
+/// - Also supports instant open/close via `toggle()`.
+/// - Navigable with Gamepad D-Pad/Analog + A/B/Start OR Keyboard WASD/Arrows + Enter/ESC.
+class OverlayMenu {
+public:
+    static constexpr int kCanvasWidth  = 384;
+    static constexpr int kCanvasHeight = 224;
+    static constexpr int kHoldTriggerFrames = 180; // 3.0 seconds @ ~60 Hz
+    static constexpr int kHoldShowBarFrames = 30;  // Show "HOLD START" bar after 0.5s
+
+    OverlayMenu() = default;
+
+    [[nodiscard]] bool is_open() const noexcept { return open_; }
+    void open() noexcept;
+    void close() noexcept;
+    void toggle() noexcept;
+
+    /// Call once per frame during active gameplay to detect a 3-second Start hold.
+    /// Returns true on the exact frame the menu opens.
+    [[nodiscard]] bool update_gameplay_hold(bool start_held) noexcept;
+
+    /// True if either the Pause Menu OR the "HOLD START..." progress indicator should be composited.
+    [[nodiscard]] bool needs_overlay() const noexcept {
+        return open_ || hold_frames_ >= kHoldShowBarFrames;
+    }
+
+    /// Processes gamepad + keyboard navigation while the menu is open (edge-triggered with repeat).
+    [[nodiscard]] MenuAction update_menu_input(
+        const InputState& inp,
+        bool key_confirm,
+        bool key_cancel,
+        RuntimeConfig& cfg) noexcept;
+
+    /// Renders either the full Pause Menu modal or the compact "HOLD START" progress HUD into RGBA8 pixels.
+    void render_rgba(
+        const RuntimeConfig& cfg,
+        const MenuStatusInfo& status,
+        std::vector<u8>& out_rgba) const;
+
+    [[nodiscard]] int selected_index() const noexcept { return selected_; }
+    [[nodiscard]] int hold_frames() const noexcept { return hold_frames_; }
+    void set_toast(const std::string& msg, int duration_frames = 120) {
+        toast_msg_ = msg;
+        toast_timer_ = duration_frames;
+    }
+
+private:
+    static constexpr int kItemCount = 16;
+
+    [[nodiscard]] MenuAction activate_or_adjust(int item, int dir, RuntimeConfig& cfg) noexcept;
+
+    bool open_ = false;
+    int selected_ = 0;
+    int hold_frames_ = 0;
+    bool wait_start_release_ = false;
+
+    // Edge/repeat tracking for crisp menu navigation
+    bool prev_up_ = false;
+    bool prev_down_ = false;
+    bool prev_left_ = false;
+    bool prev_right_ = false;
+    bool prev_confirm_ = false;
+    bool prev_cancel_ = false;
+    int repeat_timer_ = 0;
+
+    mutable std::string toast_msg_;
+    mutable int toast_timer_ = 0;
+};
+
+} // namespace xmvsf::hal

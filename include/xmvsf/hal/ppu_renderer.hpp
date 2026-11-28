@@ -1,0 +1,63 @@
+#pragma once
+
+#include "xmvsf/core/types.hpp"
+#include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/hal/ppu_regs.hpp"
+
+#include <array>
+#include <filesystem>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace xmvsf::hal {
+
+struct PpuRenderStats {
+    u32 scroll1_pixels = 0;
+    u32 scroll2_pixels = 0;
+    u32 scroll3_pixels = 0;
+    u32 sprites_drawn  = 0;
+    u32 sprite_pixels  = 0;
+};
+
+/// Optional OBJ sprite suppression filter (screen-space rectangle + palette index)
+/// used to hide duplicate lower-grid cursors when selecting native secret slots.
+struct ObjSuppressRegion {
+    int x0 = 0;
+    int y0 = 0;
+    int x1 = 0;
+    int y1 = 0;
+    u8 pal = 0;
+};
+
+/// Complete Capcom CPS-2 PPU Renderer (Scroll 1 8x8, Scroll 2 16x16 + Rowscroll,
+/// Scroll 3 32x32, and OBJ Multi-Tile Sprites with 8-level priority interleaving).
+///
+/// Outputs a 16-bit indexed framebuffer (`lo = color_idx 0..15`, `hi = subpalette 0..255`)
+/// compatible directly with `VideoGL::upload_indexed_frame()` and live GPU palette lookup.
+class PpuRenderer {
+public:
+    /// Renders one complete CPS-2 frame into `out_indexed_fb` (`width * height` pixels).
+    /// Supports native 384x224 AND expanded widescreen widths (e.g. 480x224 centered around CPS-2 X=256).
+    PpuRenderStats render_frame(
+        const MemoryBus& bus,
+        std::span<const u8> gfx_4bpp,
+        int width,
+        int height,
+        std::vector<u16>& out_indexed_fb,
+        std::span<const ObjSuppressRegion> suppress_objs = {});
+
+    /// Resolves an indexed framebuffer + live CPS-2 RGBA8 palette into a P6 PPM image file.
+    static bool write_frame_ppm(
+        const std::filesystem::path& out_path,
+        std::span<const u16> indexed_fb,
+        int width,
+        int height,
+        std::span<const Rgba8, kCps2PaletteColors> live_palette,
+        std::string& error_out);
+
+private:
+    std::vector<u8> prio_buf_;
+};
+
+} // namespace xmvsf::hal

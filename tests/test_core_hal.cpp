@@ -1,0 +1,751 @@
+#include "xmvsf/audio/audio_system.hpp"
+#include "xmvsf/audio/qsound_dsp.hpp"
+#include "xmvsf/audio/z80_cpu.hpp"
+#include "xmvsf/core/cps2_crypt.hpp"
+#include "xmvsf/core/cps2_gfx.hpp"
+#include "xmvsf/core/rom_manifest.hpp"
+#include "xmvsf/hal/input_manager.hpp"
+#include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/hal/overlay_menu.hpp"
+#include "xmvsf/hal/ppu_regs.hpp"
+#include "xmvsf/hal/ppu_renderer.hpp"
+#include "xmvsf/hal/secret_roster.hpp"
+#include "xmvsf/hal/video_gl.hpp"
+#include "xmvsf/m68k/cfg_analyzer.hpp"
+#include "xmvsf/m68k/cpu_context.hpp"
+#include "xmvsf/m68k/decoder.hpp"
+#include "xmvsf/m68k/interpreter.hpp"
+#include "xmvsf/m68k/recompiler.hpp"
+#include "xmvsf/net/rollback.hpp"
+
+#include <array>
+#include <cassert>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+using namespace xmvsf;
+
+#define CHECK(cond)                                                                        \
+    do {                                                                                   \
+        if (!(cond)) {                                                                     \
+            std::fprintf(stderr, "TEST FAILED at %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            return 1;                                                                      \
+        }                                                                                  \
+    } while (0)
+
+namespace {
+
+int test_hashing() {
+    const std::string crc_vec = "123456789";
+    const u32 crc = core::compute_crc32(std::span<const u8>(
+        reinterpret_cast<const u8*>(crc_vec.data()), crc_vec.size()));
+    CHECK(crc == 0xCBF43926u);
+
+    const std::string sha_vec = "abc";
+    const std::string sha = core::compute_sha1_hex(std::span<const u8>(
+        reinterpret_cast<const u8*>(sha_vec.data()), sha_vec.size()));
+    CHECK(sha == "a9993e364706816aba3e25717850c26c9cd0d89d");
+    return 0;
+}
+
+int test_cps2_key_and_feistel() {
+    // 1. Dead-board key (all 0xFF) must decode to master_key={0xFFFFFFFF,0xFFFFFFFF}, range=[0xFF0000..0xFFFFFF]
+    std::array<u8, 20> dead_key{};
+    dead_key.fill(0xFFu);
+    const auto dead_info = core::parse_cps2_key(dead_key);
+    CHECK(dead_info.master_key[0] == 0xFFFFFFFFu);
+    CHECK(dead_info.master_key[1] == 0xFFFFFFFFu);
+    CHECK(dead_info.lower_byte == 0xFF0000u);
+    CHECK(dead_info.upper_byte == 0xFFFFFFu);
+
+    // Words outside [lower_byte/2..upper_byte/2] must pass through unchanged.
+    std::vector<u16> in_words = {0x4E71u, 0x4E75u, 0x203Cu, 0x1234u};
+    std::vector<u16> out_words(in_words.size(), 0u);
+    core::cps2_decrypt_opcodes(in_words, out_words, dead_info);
+    CHECK(out_words == in_words);
+
+    // 2. Non-zero active key must transform words inside [0..upper_byte/2] and preserve words above upper_byte/2
+    core::Cps2KeyInfo active{};
+    active.master_key = {0x12345678u, 0x9ABCDEF0u};
+    active.lower_byte = 0x000000u;
+    active.upper_byte = 0x000004u; // word indices 0, 1, 2 decrypted; index 3 untouched
+    core::cps2_decrypt_opcodes(in_words, out_words, active);
+    CHECK(out_words[0] != in_words[0] || out_words[1] != in_words[1]);
+    CHECK(out_words[3] == in_words[3]);
+
+    // Determinism check: repeating with identical key gives bit-identical output
+    std::vector<u16> out_words2(in_words.size(), 0u);
+    core::cps2_decrypt_opcodes(in_words, out_words2, active);
+    CHECK(out_words == out_words2);
+    return 0;
+}
+
+int test_memory_bus_and_ppu() {
+    hal::MemoryBus bus;
+
+    // Dual-view ROM check
+    std::vector<u8> data_rom(0x100, 0x00u);
+    std::vector<u8> op_rom(0x100, 0x00u);
+    write_be32(&data_rom[0x04], 0xAABBCCDDu);
+    write_be32(&op_rom[0x04],   0x00000400u);
+    bus.load_program_rom(data_rom, op_rom);
+
+    CHECK(bus.read32(0x000004u) == 0xAABBCCDDu);
+    CHECK(bus.fetch_opcode32(0x000004u) == 0x00000400u);
+
+    // Work RAM Big-Endian read/write
+    bus.write32(0xFF1234u, 0xDEADBEEFu);
+    CHECK(bus.read16(0xFF1234u) == 0xDEADu);
+    CHECK(bus.read16(0xFF1236u) == 0xBEEFu);
+    CHECK(bus.read8(0xFF1235u) == 0xADu);
+
+    // Object RAM double-buffering via 0x8040E0
+    bus.write16(0x8040E0u, 0x0000u);
+    bus.write16(0x708010u, 0x1122u);
+    bus.write16(0x8040E0u, 0x0001u);
+    CHECK(bus.read16(0x708010u) == 0x0000u);
+    bus.write16(0x708010u, 0x3344u);
+    // Mirror check (0x70A010 mirrors 0x708010)
+    CHECK(bus.read16(0x70A010u) == 0x3344u);
+    bus.write16(0x8040E0u, 0x0000u);
+    CHECK(bus.read16(0x708010u) == 0x1122u);
+
+    // CPS-A mirroring (0x800100 <-> 0x804100) and Palette VRAM decoding
+    bus.write16(0x80010Au, 0x0100u); // Palette base = 0x10000 in VRAM
+    CHECK(bus.read16(0x80410Au) == 0x0100u);
+    CHECK(bus.ppu().palette_vram_offset() == 0x10000u);
+
+    // CPS-2 palette brightness check: 0xFF00 (full bright red=255) vs 0x0F00 (1/3 dim red=85)
+    bus.write16(0x910000u, 0xFF00u);
+    bus.write16(0x910002u, 0x0F00u);
+    bus.write16(0x91001Eu, 0xFFFFu); // Index 15 must always decode transparent
+    std::array<hal::Rgba8, hal::kCps2PaletteColors> pal{};
+    bus.ppu().extract_live_palette(bus.vram(), pal);
+    CHECK(pal[0].r == 255 && pal[0].g == 0 && pal[0].b == 0 && pal[0].a == 255);
+    CHECK(pal[1].r == 85 && pal[1].g == 0 && pal[1].b == 0 && pal[1].a == 255);
+    CHECK(pal[15].a == 0);
+
+    // CPS-B hardware 16x16 multiplier via mirrored 0x804140
+    bus.write16(0x804140u, 1000u);
+    bus.write16(0x804142u, 2000u);
+    const u32 prod = (static_cast<u32>(bus.read16(0x800144u)) << 16) | bus.read16(0x800146u);
+    CHECK(prod == 2000000u);
+
+    // CPS-2 2P6B active-low input mapping
+    bus.input().p1.right = true;
+    bus.input().p1.hk = true;
+    bus.input().p2.hk = true;
+    CHECK((bus.read16(0x804000u) & 0x0001u) == 0u);
+    CHECK((bus.read16(0x804010u) & 0x0004u) == 0u);
+    CHECK((bus.read16(0x804020u) & 0x4000u) == 0u);
+
+    // QSound shared RAM odd-byte mapping
+    bus.write16(0x618000u, 0x005Au);
+    CHECK((bus.read16(0x618000u) & 0x00FFu) == 0x5Au);
+    CHECK(bus.read8(0x618001u) == 0x5Au);
+
+    // Deterministic GGPO SaveState roundtrip
+    const auto snap = bus.capture_state(42);
+    bus.write32(0xFF1234u, 0x00000000u);
+    bus.write16(0x8040E0u, 0x0001u);
+    CHECK(bus.restore_state(snap));
+    CHECK(bus.read32(0xFF1234u) == 0xDEADBEEFu);
+    CHECK(bus.active_obj_bank_index() == 0u);
+
+    // Tampered snapshot must be rejected
+    auto bad_snap = snap;
+    bad_snap.work_ram[0] ^= 0xFFu;
+    CHECK(!bus.restore_state(bad_snap));
+
+    return 0;
+}
+
+int test_m68k_decoder_and_alu() {
+    // 1. Decode real XMVSF Reset Entry & Level 2 V-Blank opcodes
+    std::vector<u8> rom(0x600, 0x00u);
+    auto put16 = [&](u32 addr, u16 w) { write_be16(&rom[addr], w); };
+    // Reset @ 0x00E2: MOVE #$2600, SR ; MOVE.W #$0000, $008040A0.L ; MOVEQ #0, D0 ; RTS
+    put16(0x00E2, 0x46FCu); put16(0x00E4, 0x2600u);
+    put16(0x00E6, 0x33FCu); put16(0x00E8, 0x0000u); put16(0x00EA, 0x0080u); put16(0x00EC, 0x40A0u);
+    put16(0x00EE, 0x7000u);
+    put16(0x00F0, 0x4E75u);
+
+    const auto i0 = m68k::decode_m68k(rom, 0x00E2);
+    CHECK(i0.mnemonic == m68k::Mnemonic::MOVE_TO_SR && i0.length == 4 && i0.src.imm == 0x2600u);
+
+    const auto i1 = m68k::decode_m68k(rom, 0x00E6);
+    CHECK(i1.mnemonic == m68k::Mnemonic::MOVE && i1.size == m68k::OpSize::Word && i1.length == 8);
+    CHECK(i1.src.kind == m68k::EaKind::Immediate && i1.src.imm == 0u);
+    CHECK(i1.dst.kind == m68k::EaKind::AbsLong && i1.dst.imm == 0x008040A0u);
+
+    const auto i2 = m68k::decode_m68k(rom, 0x00EE);
+    CHECK(i2.mnemonic == m68k::Mnemonic::MOVEQ && i2.dst.reg == 0 && i2.src.imm == 0u);
+
+    const auto i3 = m68k::decode_m68k(rom, 0x00F0);
+    CHECK(i3.mnemonic == m68k::Mnemonic::RTS && i3.flow == m68k::FlowKind::Return);
+
+    // Level 2 V-Blank @ 0x0538: CLR.B $7A90(A5) ; MOVE.W $7A9A(A5), $008040E0.L ; MOVEM.L ... ; BSR.W $057E ; RTE
+    put16(0x0538, 0x422Du); put16(0x053A, 0x7A90u);
+    put16(0x053C, 0x33EDu); put16(0x053E, 0x7A9Au); put16(0x0540, 0x0080u); put16(0x0542, 0x40E0u);
+    put16(0x0544, 0x48E7u); put16(0x0546, 0xFFFEu);
+    put16(0x0548, 0x6100u); put16(0x054A, 0x0034u);
+    put16(0x054C, 0x4CDFu); put16(0x054E, 0x7FFFu);
+    put16(0x0550, 0x4E73u);
+
+    const auto v0 = m68k::decode_m68k(rom, 0x0538);
+    CHECK(v0.mnemonic == m68k::Mnemonic::CLR && v0.size == m68k::OpSize::Byte && v0.dst.reg == 5 && v0.dst.disp == 0x7A90);
+    const auto v1 = m68k::decode_m68k(rom, 0x053C);
+    CHECK(v1.mnemonic == m68k::Mnemonic::MOVE && v1.dst.imm == 0x008040E0u);
+    const auto v2 = m68k::decode_m68k(rom, 0x0544);
+    CHECK(v2.mnemonic == m68k::Mnemonic::MOVEM && !v2.movem_mem_to_reg && v2.src.imm == 0xFFFEu);
+    const auto v3 = m68k::decode_m68k(rom, 0x0548);
+    CHECK(v3.mnemonic == m68k::Mnemonic::BSR && v3.target_addr == 0x00057Eu);
+    const auto v4 = m68k::decode_m68k(rom, 0x054C);
+    CHECK(v4.mnemonic == m68k::Mnemonic::MOVEM && v4.movem_mem_to_reg && v4.dst.imm == 0x7FFFu);
+    const auto v5 = m68k::decode_m68k(rom, 0x0550);
+    CHECK(v5.mnemonic == m68k::Mnemonic::RTE && v5.flow == m68k::FlowKind::Return);
+
+    // 2. Exact M68k ALU, CCR, Shift, BCD, and USP/SSP swap tests
+    hal::MemoryBus bus;
+    m68k::M68kContext ctx;
+    ctx.reset(bus);
+
+    // Signed overflow on 8-bit add: 0x7F + 0x01 = 0x80 -> N=1, V=1, Z=0, C=0, X=0
+    const u32 r_add = ctx.add_op(0x7Fu, 0x01u, m68k::OpSize::Byte);
+    CHECK(r_add == 0x80u && ctx.flag_n() && ctx.flag_v() && !ctx.flag_z() && !ctx.flag_c() && !ctx.flag_x());
+
+    // Unsigned carry + zero: 0xFFFF + 0x0001 = 0x0000 -> C=1, X=1, Z=1, N=0, V=0
+    const u32 r_wrap = ctx.add_op(0xFFFFu, 0x0001u, m68k::OpSize::Word);
+    CHECK(r_wrap == 0u && ctx.flag_c() && ctx.flag_x() && ctx.flag_z() && !ctx.flag_n() && !ctx.flag_v());
+
+    // ADDX preserves Z=1 when result is 0 (0 + 0 + X=0 -> Z stays 1; 0 + 0 + X=1 -> 1, Z=0)
+    ctx.set_flags(false, false, true, false, false);
+    CHECK(ctx.addx_op(0u, 0u, m68k::OpSize::Word) == 0u && ctx.flag_z());
+    ctx.set_flags(true, false, true, false, false);
+    CHECK(ctx.addx_op(0u, 0u, m68k::OpSize::Word) == 1u && !ctx.flag_z());
+
+    // ASL overflow detection: 0x40 << 1 = 0x80 -> V=1, N=1, C=0
+    CHECK(ctx.asl_op(0x40u, 1u, m68k::OpSize::Byte) == 0x80u && ctx.flag_v() && ctx.flag_n() && !ctx.flag_c());
+
+    // ABCD: 0x29 + 0x35 = 0x64
+    ctx.set_flags(false, false, true, false, false);
+    CHECK(ctx.abcd_op(0x29u, 0x35u) == 0x64u && !ctx.flag_c());
+
+    // Supervisor <-> User stack swap
+    ctx.ssp = 0x00FF245Cu;
+    ctx.a[7] = ctx.ssp;
+    ctx.usp = 0x00FF1000u;
+    ctx.set_sr(0x0000u); // Drop Supervisor bit -> A7 becomes USP
+    CHECK(!ctx.supervisor() && ctx.a[7] == 0x00FF1000u && ctx.ssp == 0x00FF245Cu);
+    ctx.set_sr(0x2700u); // Restore Supervisor bit -> A7 becomes SSP
+    CHECK(ctx.supervisor() && ctx.a[7] == 0x00FF245Cu && ctx.usp == 0x00FF1000u);
+
+    // A7 byte pre-decrement aligns by 2 on M68k
+    const u32 sp_before = ctx.a[7];
+    (void)ctx.ea_predec(7, m68k::OpSize::Byte);
+    CHECK(ctx.a[7] == sp_before - 2u);
+
+    return 0;
+}
+
+int test_eeprom_and_interpreter() {
+    // 1. 93C46 EEPROM serial read/write roundtrip via CPS-2 0x804040 & 0x804020
+    hal::MemoryBus bus;
+    auto pulse = [&](bool cs, bool di) {
+        const u16 base = static_cast<u16>((cs ? 0x4000u : 0u) | (di ? 0x1000u : 0u));
+        bus.write16(0x804040u, base);
+        bus.write16(0x804040u, static_cast<u16>(base | 0x2000u)); // rising CLK edge
+        bus.write16(0x804040u, base);
+    };
+    auto send_bits = [&](u32 val, int nbits) {
+        for (int i = nbits - 1; i >= 0; --i) {
+            pulse(true, ((val >> i) & 1u) != 0);
+        }
+    };
+
+    // EWEN: 1 00 110000 (9 bits)
+    send_bits(0b100110000u, 9);
+    pulse(false, false);
+
+    // WRITE addr 0x05, data 0xCAFE: 1 01 000101 + 16-bit data
+    send_bits(0b101000101u, 9);
+    send_bits(0xCAFEu, 16);
+    pulse(false, false);
+
+    // READ addr 0x05: 1 10 000101 -> clock out 16 bits from bit 0 of 0x804020
+    send_bits(0b110000101u, 9);
+    u16 readback = 0;
+    for (int i = 15; i >= 0; --i) {
+        pulse(true, false);
+        const bool bit_out = (bus.read16(0x804020u) & 1u) != 0;
+        if (bit_out) readback |= static_cast<u16>(1u << i);
+    }
+    pulse(false, false);
+    CHECK(readback == 0xCAFEu);
+    CHECK(bus.eeprom().is_dirty());
+
+    // 1b. EEPROM disk persistence roundtrip (atomic save -> reset -> load -> serial readback)
+    {
+        const std::filesystem::path tmp_nv = "/tmp/xmvsf_test_eeprom.bin";
+        std::string eep_err;
+        CHECK(bus.eeprom().save_to_file(tmp_nv, eep_err));
+        CHECK(!bus.eeprom().is_dirty());
+        bus.eeprom().reset();
+        CHECK(bus.eeprom().words()[0x05] == 0xFFFFu);
+        CHECK(bus.eeprom().load_from_file(tmp_nv, eep_err));
+        CHECK(!bus.eeprom().is_dirty());
+        CHECK(bus.eeprom().words()[0x05] == 0xCAFEu);
+        std::error_code ec;
+        std::filesystem::remove(tmp_nv, ec);
+    }
+
+    // 2. Interpreter execution & trace discovery on small M68k program
+    std::vector<u8> rom(0x200, 0x00u);
+    write_be32(&rom[0x00], 0x00FF2000u); // SSP
+    write_be32(&rom[0x04], 0x00000100u); // PC
+    // 0x0100: MOVEQ #10, D0 (700A) ; BSR.B $0108 (6104) ; MOVE.L D0, $00FF0000.L (23C0 00FF 0000) ; STOP #$2000 (4E72 2000)
+    // 0x0108: ADDQ.L #5, D0 (5A80) ; RTS (4E75)
+    write_be16(&rom[0x100], 0x700Au);
+    write_be16(&rom[0x102], 0x6108u); // BSR.B -> pc_base(0x104) + 8 = 0x10C
+    write_be16(&rom[0x104], 0x23C0u);
+    write_be32(&rom[0x106], 0x00FF0000u);
+    write_be16(&rom[0x10A], 0x4E72u);
+    // Shift sub to 0x10C: wait STOP is 4 bytes (0x10A..0x10D), put sub at 0x110!
+    write_be16(&rom[0x102], 0x610Cu); // 0x104 + 0x0C = 0x110
+    write_be16(&rom[0x10C], 0x2000u);
+    write_be16(&rom[0x110], 0x5A80u); // ADDQ.L #5, D0
+    write_be16(&rom[0x112], 0x4E75u); // RTS
+
+    bus.reset();
+    bus.load_program_rom(rom, rom);
+    m68k::M68kContext ctx;
+    ctx.reset(bus);
+    m68k::M68kInterpreter interp(ctx, rom);
+    m68k::TraceCollector trace;
+
+    interp.run_cycles(500u, &trace);
+    CHECK(ctx.stopped);
+    CHECK(ctx.d[0] == 15u);
+    CHECK(bus.read32(0x00FF0000u) == 15u);
+    CHECK(trace.discovered_functions.count(0x000110u) == 1u);
+    CHECK(trace.unknown_insns == 0u);
+
+    // 3. PPU Renderer smoke test: render 16x16 sprites into indexed framebuffer & verify CPS-2 coords/priority
+    bus.reset();
+    std::vector<u8> dummy_gfx(256, 0x33u); // Tile 0 filled with color index 3 (non-transparent)
+    // Entry 0 (earlier in OBJ RAM): prio=4, pal=2 at visible (0, 0)
+    bus.write16(0x708000u, 0x8000u); // x = 0, prio = 4
+    bus.write16(0x708002u, 0x0000u); // y = 0 (maps to raster y=16 -> screen y=0)
+    bus.write16(0x708004u, 0x0000u); // code = 0
+    bus.write16(0x708006u, 0x0002u); // pal = 2, 1x1
+    // Entry 1 (later in OBJ RAM): prio=2, pal=1 at same visible (0, 0) — must win sprite-vs-sprite overlap!
+    bus.write16(0x708008u, 0x4000u); // x = 0, prio = 2
+    bus.write16(0x70800Au, 0x0000u); // y = 0
+    bus.write16(0x70800Cu, 0x0000u); // code = 0
+    bus.write16(0x70800Eu, 0x0001u); // pal = 1, 1x1
+    // Sentinel (yw >= 0x8000 terminates list)
+    bus.write16(0x708010u, 0x0000u);
+    bus.write16(0x708012u, 0x8000u);
+    bus.write16(0x708014u, 0x0000u);
+    bus.write16(0x708016u, 0x0000u);
+
+    hal::PpuRenderer ppu_rend;
+    std::vector<u16> fb;
+    const auto pstats = ppu_rend.render_frame(bus, dummy_gfx, 384, 224, fb);
+    CHECK(pstats.sprites_drawn == 1u);
+    CHECK(pstats.sprite_pixels == 256u);
+    CHECK(fb[0] == 0x0103u); // Entry 1 (pal=1) occluded Entry 0 (pal=2) despite lower spr_prio!
+    CHECK(fb[16] == 0x000Fu); // transparent outside 16x16 sprite
+    return 0;
+}
+
+int test_z80_and_qsound_dsp() {
+    // 1. Z80 CPU smoke test: runs real CPS-2 Z80 boot preamble (DI; IM 1; LD SP,$FFFF; LD A,$77; LD ($CFFF),A; HALT)
+    std::array<u8, 65536> zmem{};
+    const u8 prog[] = {0xF3, 0xED, 0x56, 0x31, 0xFF, 0xFF, 0x3E, 0x77, 0x32, 0xFF, 0xCF, 0x76};
+    std::copy(std::begin(prog), std::end(prog), zmem.begin());
+
+    audio::Z80Cpu z80;
+    z80.reset();
+    z80.mem_read = [&](u16 addr) { return zmem[addr]; };
+    z80.mem_write = [&](u16 addr, u8 v) { zmem[addr] = v; };
+
+    for (int i = 0; i < 10 && !z80.halted; ++i) {
+        z80.step();
+    }
+    CHECK(z80.halted);
+    CHECK(z80.im == 1u);
+    CHECK(z80.sp == 0xFFFFu);
+    CHECK(zmem[0xCFFFu] == 0x77u);
+
+    // 2. QSound DSP 16-channel synthesis test (verifies (ch+1)%16 bank quirk + stereo output)
+    audio::QSoundDsp dsp;
+    dsp.reset();
+    std::vector<u8> pcm(0x20000u, 0x40u); // +64 positive DC wave in bank 0 & bank 1
+    dsp.load_sample_rom(pcm);
+
+    auto qwrite = [&](u8 reg, u16 val) {
+        dsp.write_port(0, static_cast<u8>(val >> 8));
+        dsp.write_port(1, static_cast<u8>(val & 0xFFu));
+        dsp.write_port(2, reg);
+    };
+    // Configure channel 0: bank is written via reg ((15<<3)+0) = 0x78!
+    qwrite(0x78u, 0x8000u); // ch 0 bank = 0
+    qwrite(0x01u, 0x0000u); // ch 0 addr = 0
+    qwrite(0x02u, 0x1000u); // ch 0 rate = 1.0 (4.12 fixed point)
+    qwrite(0x04u, 0x0100u); // ch 0 loop_len = 256
+    qwrite(0x05u, 0x0200u); // ch 0 end_addr = 512
+    qwrite(0x06u, 0x4000u); // ch 0 volume
+    qwrite(0x80u, 0x0120u); // ch 0 center pan
+
+    std::vector<i16> stereo;
+    dsp.render_stereo_48k(256u, stereo);
+    CHECK(stereo.size() == 512u);
+    CHECK(dsp.stats().active_voices_peak >= 1u);
+    CHECK(dsp.stats().peak_abs_sample > 1000);
+
+    // 3. Upper-half QSound bank regression test (addr >= 0x8000 must NOT clamp to 0x7FFF!)
+    dsp.reset();
+    std::vector<u8> pcm_hi(0x20000u, 0x00u); // Lower half 0x0000..0x7FFF = silence
+    // Fill 0x9000..0x9400 with non-zero alternating wave (+64 / -64)
+    for (std::size_t i = 0x9000u; i < 0x9400u; ++i) {
+        pcm_hi[i] = ((i & 4u) != 0) ? static_cast<u8>(0x40u) : static_cast<u8>(0xC0u);
+    }
+    dsp.load_sample_rom(pcm_hi);
+    qwrite(0x78u, 0x8000u); // ch 0 bank = 0
+    qwrite(0x01u, 0x9000u); // ch 0 addr = 0x9000 (signed -28672)
+    qwrite(0x02u, 0x1000u); // ch 0 rate = 1.0
+    qwrite(0x04u, 0x0200u); // ch 0 loop_len = 512
+    qwrite(0x05u, 0x9400u); // ch 0 end_addr = 0x9400 (signed -27648)
+    qwrite(0x06u, 0x4000u); // ch 0 volume
+    qwrite(0x80u, 0x0120u); // ch 0 center pan
+    stereo.clear();
+    dsp.render_stereo_48k(256u, stereo);
+    CHECK(dsp.stats().high_addr_writes >= 1u);
+    CHECK(dsp.stats().peak_abs_sample > 1000);
+    return 0;
+}
+
+int test_rollback_manager() {
+    // 1. Input packing/unpacking roundtrip
+    hal::InputState inp{};
+    inp.p1.right = true; inp.p1.hp = true; inp.p1.coin = true;
+    inp.p2.down = true; inp.p2.hk = true; inp.p2.start = true;
+    const auto packed = net::pack_frame_input(inp);
+    hal::InputState out{};
+    net::unpack_frame_input(packed, out);
+    CHECK(out.p1.right && out.p1.hp && out.p1.coin && !out.p1.left);
+    CHECK(out.p2.down && out.p2.hk && out.p2.start && !out.p2.up);
+
+    // 2. Deterministic RollbackManager resimulation proof on a stateful counter machine
+    u32 sim_state = 100u;
+    auto step_fn = [&](net::FrameInput fi, bool) {
+        sim_state = sim_state * 3u + fi.p1_bits + fi.p2_bits * 7u;
+    };
+    auto save_fn = [&](u64 frame) {
+        net::FullMachineState s{};
+        s.frame_number = frame;
+        s.cpu.d[0] = sim_state;
+        s.checksum_crc32 = net::compute_full_state_crc32(s);
+        return s;
+    };
+    auto load_fn = [&](const net::FullMachineState& s) {
+        if (net::compute_full_state_crc32(s) != s.checksum_crc32) return false;
+        sim_state = s.cpu.d[0];
+        return true;
+    };
+
+    // Ground truth for 10 frames (P2 presses bit 5 at frames 3..6)
+    u32 truth = 100u;
+    for (u64 f = 0; f < 10; ++f) {
+        const u16 p1 = static_cast<u16>(f + 1u);
+        const u16 p2 = (f >= 3 && f <= 6) ? 0x20u : 0u;
+        truth = truth * 3u + p1 + p2 * 7u;
+    }
+
+    // Rollback run with 4-frame network delay!
+    net::RollbackManager rb(16);
+    for (u64 f = 0; f < 10; ++f) {
+        rb.advance_local_frame(static_cast<u16>(f + 1u), step_fn, save_fn);
+        if (f >= 4) {
+            const u64 rf = f - 4;
+            const u16 rp2 = (rf >= 3 && rf <= 6) ? 0x20u : 0u;
+            rb.receive_remote_input(rf, rp2, step_fn, save_fn, load_fn);
+        }
+    }
+    for (u64 rf = 6; rf < 10; ++rf) {
+        const u16 rp2 = (rf >= 3 && rf <= 6) ? 0x20u : 0u;
+        rb.receive_remote_input(rf, rp2, step_fn, save_fn, load_fn);
+    }
+
+    CHECK(rb.stats().rollbacks_triggered >= 1u);
+    CHECK(sim_state == truth);
+    return 0;
+}
+
+int test_gamepad_and_2p_input() {
+    // 1. SOCD cleaner: opposite directions neutralize, diagonals preserved
+    hal::PlayerInput socd{};
+    socd.left = true;
+    socd.right = true;
+    socd.down = true;
+    hal::sanitize_socd(socd);
+    CHECK(!socd.left && !socd.right && socd.down && !socd.up);
+
+    socd.up = true;
+    hal::sanitize_socd(socd);
+    CHECK(!socd.up && !socd.down);
+
+    // 2. Standard 6-button Capcom layout + analog deadzone + 3P/3K macros
+    hal::GamepadSnapshot pad1{};
+    pad1.connected = true;
+    pad1.axis_lx = 22000;     // Right (> deadzone 10000)
+    pad1.axis_ly = -5000;     // Within deadzone -> ignored
+    pad1.btn_x = true;        // LP
+    pad1.trigger_r = 16000;   // HK (> threshold 8000)
+    pad1.btn_start = true;
+    hal::PlayerInput p1{};
+    hal::merge_gamepad_into_player(pad1, p1);
+    CHECK(p1.right && !p1.up && !p1.down && !p1.left);
+    CHECK(p1.lp && !p1.mp && !p1.hp && !p1.lk && !p1.mk && p1.hk && p1.start && !p1.coin);
+
+    // 3P (LB) and 3K (LT) Hyper Combo / Tag macros
+    hal::GamepadSnapshot pad2{};
+    pad2.connected = true;
+    pad2.dpad_down = true;
+    pad2.dpad_left = true;
+    pad2.btn_lb = true;       // 3P macro -> LP+MP+HP
+    pad2.trigger_l = 20000;   // 3K macro -> LK+MK+HK
+    pad2.btn_back = true;     // Coin
+    hal::PlayerInput p2{};
+    hal::merge_gamepad_into_player(pad2, p2);
+    CHECK(p2.down && p2.left && p2.lp && p2.mp && p2.hp && p2.lk && p2.mk && p2.hk && p2.coin);
+
+    // 3. Full CPS-2 2P6B hardware port verification (IN0=0x804000, IN1=0x804010, IN2=0x804020)
+    hal::MemoryBus bus;
+    bus.input().p1 = p1;
+    bus.input().p2 = p2;
+    bus.input().p2.start = true;
+    bus.input().service = true;
+
+    const u16 in0 = bus.read16(0x804000u);
+    const u16 in1 = bus.read16(0x804010u);
+    const u16 in2 = bus.read16(0x804020u);
+
+    // P1: right(0x0001), lp(0x0010), hk(IN1 0x0004), start(IN2 0x0100)
+    CHECK((in0 & 0x0001u) == 0u && (in0 & 0x0010u) == 0u);
+    CHECK((in1 & 0x0004u) == 0u);
+    CHECK((in2 & 0x0100u) == 0u);
+
+    // P2: left(0x0200), down(0x0400), lp/mp/hp(0x7000), lk/mk(IN1 0x0030), start(IN2 0x0200), coin(IN2 0x2000), hk(IN2 0x4000), service(IN2 0x0800)
+    CHECK((in0 & 0x7600u) == 0u);
+    CHECK((in1 & 0x0030u) == 0u);
+    CHECK((in2 & 0x6A00u) == 0u);
+
+    // 4. Display aspect-ratio viewport calculations (1080p fullscreen + windowed resize)
+    const auto vp_4x3 = hal::compute_display_viewport(1920, 1080, 384, 224, hal::AspectMode::Arcade4x3);
+    CHECK(vp_4x3.w == 1440 && vp_4x3.h == 1080 && vp_4x3.x == 240 && vp_4x3.y == 0);
+
+    const auto vp_nat = hal::compute_display_viewport(1920, 1080, 384, 224, hal::AspectMode::Native);
+    CHECK(vp_nat.h == 1080 && vp_nat.w == 1851 && vp_nat.x == 34 && vp_nat.y == 0);
+
+    const auto vp_str = hal::compute_display_viewport(1920, 1080, 384, 224, hal::AspectMode::Stretch);
+    CHECK(vp_str.w == 1920 && vp_str.h == 1080 && vp_str.x == 0 && vp_str.y == 0);
+
+    // Widescreen 480x224 in Arcade4x3 scales proportionally to 5:3 (1800x1080 on 1080p!)
+    const auto vp_wide = hal::compute_display_viewport(1920, 1080, 480, 224, hal::AspectMode::Arcade4x3);
+    CHECK(vp_wide.w == 1800 && vp_wide.h == 1080 && vp_wide.x == 60 && vp_wide.y == 0);
+
+    // 5. Hold-Start 3s Pause Menu trigger, navigation, RGBA rendering, and INI config persistence
+    hal::OverlayMenu menu;
+    CHECK(!menu.is_open() && !menu.needs_overlay());
+    for (int f = 1; f < hal::OverlayMenu::kHoldTriggerFrames; ++f) {
+        CHECK(!menu.update_gameplay_hold(true));
+        if (f >= hal::OverlayMenu::kHoldShowBarFrames) {
+            CHECK(menu.needs_overlay());
+        }
+    }
+    CHECK(menu.update_gameplay_hold(true)); // Exact 180th frame (3.0s) opens the Pause Menu!
+    CHECK(menu.is_open());
+
+    // Release Start, then press Down -> Right to change Video Filter (Nearest -> Bilinear)
+    hal::RuntimeConfig cfg{};
+    hal::InputState mi{};
+    CHECK(menu.update_menu_input(mi, false, false, cfg) == hal::MenuAction::None);
+    mi.p1.down = true;
+    CHECK(menu.update_menu_input(mi, false, false, cfg) == hal::MenuAction::None);
+    CHECK(menu.selected_index() == 1);
+    mi.p1.down = false;
+    mi.p1.right = true;
+    CHECK(menu.update_menu_input(mi, false, false, cfg) == hal::MenuAction::SettingsChanged);
+    CHECK(cfg.filter_mode == hal::FilterMode::Bilinear);
+
+    // Render RGBA8 overlay canvas
+    std::vector<u8> rgba;
+    hal::MenuStatusInfo st{};
+    st.audio_available = true;
+    menu.render_rgba(cfg, st, rgba);
+    CHECK(rgba.size() == static_cast<std::size_t>(hal::OverlayMenu::kCanvasWidth * hal::OverlayMenu::kCanvasHeight * 4));
+    CHECK(rgba[3] > 0u); // Non-transparent backdrop
+
+    // Config INI save -> load roundtrip
+    cfg.crt_mode = hal::CrtMode::CrtCabinet;
+    cfg.aspect_mode = hal::AspectMode::Arcade4x3;
+    cfg.widescreen = true;
+    cfg.audio_muted = true;
+    cfg.secret_roster = false;
+    cfg.secret_boost = false;
+    const std::filesystem::path tmp_ini = "/tmp/xmvsf_test_cfg.ini";
+    CHECK(hal::save_runtime_config(tmp_ini, cfg));
+    hal::RuntimeConfig loaded{};
+    CHECK(hal::load_runtime_config(tmp_ini, loaded));
+    CHECK(loaded.filter_mode == hal::FilterMode::Bilinear);
+    CHECK(loaded.crt_mode == hal::CrtMode::CrtCabinet);
+    CHECK(loaded.aspect_mode == hal::AspectMode::Arcade4x3);
+    CHECK(loaded.widescreen && loaded.audio_muted && !loaded.fullscreen);
+    CHECK(!loaded.secret_roster && !loaded.secret_boost);
+    std::error_code ec;
+    std::filesystem::remove(tmp_ini, ec);
+    return 0;
+}
+
+int test_secret_roster() {
+    hal::MemoryBus bus;
+    hal::SecretRoster sr;
+    sr.set_enabled(true);
+    sr.set_boost_enabled(true);
+
+    // 1. Simulate Character Select Screen with P1 highlighting Akuma (0x1E)
+    bus.write16(0xFF5104u, 0x0004u); // Char Select mode
+    bus.write16(0xFF5144u, 0x0002u); // Active select sub-phase
+    bus.write16(0xFF5146u, 0x0000u); // Team pick loop
+    bus.write8(0xFF5101u, 0x01u);    // P1 joined
+    bus.write8(0xFF5150u, 0x00u);    // P1 not finished
+    bus.write8(0xFF5183u, 0x00u);    // Picking Char 1
+    bus.write16(0xFF5184u, 0x0000u); // state_word = 0
+    bus.write16(0xFF4052u, 0x001Eu); // Akuma
+    bus.write16(0xFF50B0u, 0x001Eu);
+    bus.write16(0xFF518Cu, 0x001Eu);
+
+    // Neutral frame on Akuma
+    bus.input() = hal::InputState{};
+    sr.pre_frame(bus);
+    CHECK(sr.is_in_char_select());
+    CHECK(sr.hover_slot(0) == hal::SecretSlot::None);
+    sr.post_frame(bus);
+
+    // Press LEFT from Akuma -> ZERO CHUN-LI (0x24)
+    bus.input().p1.left = true;
+    sr.pre_frame(bus);
+    CHECK(sr.hover_slot(0) == hal::SecretSlot::ZeroChunLi);
+    CHECK(bus.read16(0xFF4052u) == 0x0024u);
+    CHECK(!bus.input().p1.left); // D-pad masked so M68k stays in secret slot
+    sr.post_frame(bus);
+
+    // Release LEFT, then press RIGHT -> returns to Akuma (0x1E)
+    bus.input() = hal::InputState{};
+    sr.pre_frame(bus);
+    sr.post_frame(bus);
+    bus.input().p1.right = true;
+    sr.pre_frame(bus);
+    CHECK(sr.hover_slot(0) == hal::SecretSlot::None);
+    CHECK(bus.read16(0xFF4052u) == 0x001Eu);
+    sr.post_frame(bus);
+
+    // Release RIGHT, then press RIGHT again from Akuma -> SHADOW (Charlie 0x20)
+    bus.input() = hal::InputState{};
+    sr.pre_frame(bus);
+    sr.post_frame(bus);
+    bus.input().p1.right = true;
+    sr.pre_frame(bus);
+    CHECK(sr.hover_slot(0) == hal::SecretSlot::Shadow);
+    CHECK(bus.read16(0xFF4052u) == 0x0020u);
+
+    // Simulate M68k locking in Shadow (state_word transitions 0 -> 2)
+    bus.write16(0xFF5184u, 0x0002u);
+    sr.post_frame(bus);
+    CHECK(sr.team_has_shadow(0));
+    CHECK(sr.hover_slot(0) == hal::SecretSlot::None);
+
+    // Verify Secret Row visibility & compact SHADOW nameplate overlay
+    CHECK(sr.is_secret_row_visible());
+    std::vector<u8> ov;
+    sr.render_overlay_rgba(bus, 384, 224, ov, true);
+    CHECK(ov.size() == 384u * 224u * 4u);
+    CHECK(ov[(144u * 384u + 16u) * 4u + 3u] == 255u); // SHADOW nameplate border
+
+    // 2. Verify Shadow Battle Palette override & Combat Speed/Damage/Super boost
+    bus.write16(0xFF5104u, 0x0008u); // In-Battle mode
+    bus.write8(0xFF5000u, 0x08u);    // Active live round
+    bus.write16(0xFF4052u, 0x0020u); // P1 Point = Shadow
+    bus.write8(0xFF4220u, 0x00u);    // P1 Point active on-screen
+    bus.write8(0xFF40D5u, 0x00u);    // Not in hitstun
+    bus.write16(0xFF404Eu, 0x0000u); // Not in hitstop
+    bus.write32(0xFF400Cu, 0x00800000u); // X = 128.0
+    bus.write16(0xFF403Eu, 0x0005u); // Anim frame duration = 5
+    bus.write16(0xFF4452u, 0x0012u); // P2 Point = Ryu
+    bus.write8(0xFF4620u, 0x00u);    // P2 Point active on-screen
+    bus.write16(0xFF4210u, 0x0090u); // P1 Green HP ($210) = 144
+    bus.write16(0xFF421Au, 0x0090u); // P1 Red Cap ($21A) = 144
+    bus.write16(0xFF4610u, 0x0090u); // P2 Green HP ($210) = 144
+    bus.write16(0xFF461Au, 0x0090u); // P2 Red Cap ($21A) = 144
+    bus.write16(0xFF5044u, 0x0090u); // P2 HUD HP = 144
+    bus.write16(0xFF4212u, 0x008Eu); // P1 Super gauge near level-up (142)
+    bus.write8(0xFF4214u, 0x00u);    // P1 Super level 0
+
+    // Seed CRAM brightness at VRAM 0x14000 + palette 12..14
+    bus.write16(0x80410Au, 0x9140u); // palette base = 0x14000
+    for (u32 c = 0; c < 48u; ++c) {
+        bus.write16(0x914180u + c * 2u, 0xFF00u); // bright red original
+    }
+    std::array<hal::Rgba8, hal::kCps2PaletteColors> pal{};
+    bus.ppu().extract_live_palette(bus.vram(), pal);
+    sr.apply_palette_overrides(bus, pal);
+    // Body index 1 must become dark shadow-indigo (r < b and much darker than 255)
+    CHECK(pal[12u * 16u + 1u].r < 90u && pal[12u * 16u + 1u].b > pal[12u * 16u + 1u].r);
+    // Psycho flame Pal+1 index 11 must be electric cyan-blue (b == 255)
+    CHECK(pal[13u * 16u + 11u].b == 255u);
+
+    // Prime tick 1, then on tick 2 walk forward +4.0 px & land a 10 HP punch -> Shadow adds +30% speed & +30% green HP dmg!
+    sr.pre_frame(bus);
+    sr.post_frame(bus); // battle_ticks = 1
+    bus.write32(0xFF400Cu, 0x00840000u); // moved +4.0 px
+    bus.write16(0xFF4610u, 0x0086u); // P2 real green HP ($210) took 10 HP punch -> 134
+    bus.write16(0xFF5044u, 0x0086u);
+    sr.pre_frame(bus);
+    sr.post_frame(bus); // battle_ticks = 2
+    CHECK(bus.read32(0xFF400Cu) > 0x00850000u); // +30% speed boost applied!
+    CHECK(bus.read16(0xFF4610u) == 0x0083u);    // 134 - 3 (+30% bonus) = 131 real green HP!
+    CHECK(bus.read8(0xFF4214u) == 1u);           // Super Level carried 0 -> 1!
+
+    // Tick 3: Shadow trims anim_timer ($3E) from 5 -> 4 (+33% attack/action speed!)
+    sr.pre_frame(bus);
+    sr.post_frame(bus); // battle_ticks = 3
+    CHECK(bus.read16(0xFF403Eu) == 0x0004u);
+
+    // Snapshot roundtrip
+    const auto snap = sr.capture();
+    sr.reset();
+    CHECK(!sr.team_has_shadow(0));
+    sr.restore(snap);
+    CHECK(sr.team_has_shadow(0));
+    return 0;
+}
+
+} // namespace
+
+int main() {
+    if (test_hashing() != 0) return 1;
+    if (test_cps2_key_and_feistel() != 0) return 1;
+    if (test_memory_bus_and_ppu() != 0) return 1;
+    if (test_m68k_decoder_and_alu() != 0) return 1;
+    if (test_eeprom_and_interpreter() != 0) return 1;
+    if (test_z80_and_qsound_dsp() != 0) return 1;
+    if (test_rollback_manager() != 0) return 1;
+    if (test_gamepad_and_2p_input() != 0) return 1;
+    if (test_secret_roster() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster & Rollback tests passed!\n");
+    return 0;
+}

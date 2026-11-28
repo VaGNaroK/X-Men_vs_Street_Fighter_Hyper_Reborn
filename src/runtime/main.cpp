@@ -1,0 +1,855 @@
+#include "xmvsf/audio/audio_system.hpp"
+#include "xmvsf/core/cps2_gfx.hpp"
+#include "xmvsf/core/rom_manifest.hpp"
+#include "xmvsf/hal/input_manager.hpp"
+#include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/hal/overlay_menu.hpp"
+#include "xmvsf/hal/ppu_renderer.hpp"
+#include "xmvsf/hal/secret_roster.hpp"
+#include "xmvsf/hal/video_gl.hpp"
+#include "xmvsf/m68k/cpu_context.hpp"
+#include "xmvsf/m68k/hybrid_runner.hpp"
+#include "xmvsf/m68k/interpreter.hpp"
+#include "xmvsf/net/rollback.hpp"
+
+#ifdef XMVSF_HAS_RECOMP
+#include "recomp_funcs.hpp"
+#endif
+
+#include <SDL2/SDL.h>
+
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <optional>
+#include <set>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace fs = std::filesystem;
+using namespace xmvsf;
+
+namespace {
+
+constexpr u64 kCyclesPerFrame = 150000u;
+
+void print_usage(const char* argv0) {
+    std::cout
+        << "Usage: " << argv0 << " --assets <extracted_dir> [options]\n\n"
+        << "Options:\n"
+        << "  --assets <dir>                    Directory produced by xmvsf_extract\n"
+        << "  --widescreen                      Expand logical viewport from 384x224 to 480x224\n"
+        << "  --fullscreen                      Start in borderless desktop fullscreen (toggle: F11 / Alt+Enter)\n"
+        << "  --crt [scanlines|cabinet|off]     Select CRT/Scanlines shader mode (toggle: F3)\n"
+        << "  --filter <nearest|bilinear|sharp> Select pixel smoothing filter (toggle: F8)\n"
+        << "  --aspect <native|4:3|stretch>     Select display aspect mode (toggle: F4)\n"
+        << "  --native                          Run statically recompiled C++20 game code (Hybrid mode)\n"
+        << "  --no-audio                        Disable Z80 + QSound audio subsystem\n"
+        << "  --eeprom <file>                   Path to 128-byte 93C46 EEPROM NVRAM (default: <assets>/xmvsf_eeprom.bin)\n"
+        << "  --no-eeprom-save                  Do not persist EEPROM NVRAM changes to disk\n"
+        << "  --swap-pads                       Assign USB Gamepad 0 to P2 and Gamepad 1 to P1\n"
+        << "  --list-gamepads                   List detected USB gamepads/joysticks and exit\n"
+        << "  --tile-preview                    Show raw decoded 16x16 tile atlas instead of live boot\n"
+        << "  --headless-check                  Verify HAL asset loading & SaveState and exit\n"
+        << "  --screenshot-frame <N> <out.ppm>  Run N frames headless and export live PPU PPM frame\n"
+        << "  --dump-audio-wav <out.wav>        Record stereo 48 kHz QSound WAV during headless run\n"
+        << "  --coin-frame <N>                  Pulse P1 Coin on frame N (for headless screenshot)\n"
+        << "  --start-frame <N>                 Pulse P1 Start on frame N (for headless screenshot)\n"
+        << "  -h, --help                        Show this help\n";
+}
+
+void build_tile_preview_frame(
+    std::span<const u8> gfx_4bpp,
+    u32 tile_offset,
+    int width,
+    int height,
+    std::vector<u16>& out_indexed) {
+    out_indexed.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), 0x000Fu);
+    if (gfx_4bpp.empty()) return;
+
+    const int cols = width / 16;
+    const int rows = height / 16;
+    std::array<u8, 256> tile_px{};
+
+    for (int ty = 0; ty < rows; ++ty) {
+        for (int tx = 0; tx < cols; ++tx) {
+            const u32 tile_id = tile_offset + static_cast<u32>(ty * cols + tx);
+            core::unpack_tile_16x16(gfx_4bpp, tile_id, tile_px);
+            for (int y = 0; y < 16; ++y) {
+                for (int x = 0; x < 16; ++x) {
+                    const u8 color_idx = tile_px[static_cast<std::size_t>(y * 16 + x)];
+                    out_indexed[static_cast<std::size_t>((ty * 16 + y) * width + (tx * 16 + x))] =
+                        static_cast<u16>(color_idx);
+                }
+            }
+        }
+    }
+}
+
+void seed_preview_palette_in_vram(hal::MemoryBus& bus) {
+    bus.write16(0x80410Au, 0x0000u);
+    static constexpr std::array<u16, 16> kCps2Pal = {
+        0xF112u, 0xF346u, 0xF569u, 0xF89Cu,
+        0xFBCFu, 0xFFFFu, 0xFE95u, 0xFC73u,
+        0xFD33u, 0xF923u, 0xF48Eu, 0xF25Au,
+        0xF4B6u, 0xFEC3u, 0xFB5Du, 0x0000u
+    };
+    for (u32 i = 0; i < 16u; ++i) {
+        bus.write16(0x900000u + i * 2u, kCps2Pal[i]);
+    }
+}
+
+void step_one_cps2_frame(hal::MemoryBus& bus, m68k::M68kInterpreter& interp) {
+    constexpr u64 kTotalScanlines = 262u;
+    const u64 active_start = (kCyclesPerFrame * 16u) / kTotalScanlines;
+    interp.run_cycles(active_start);
+    u64 spent = active_start;
+
+    bus.ppu().begin_raster_frame();
+    const u16 line1 = bus.ppu().raster_irq_line1();
+    const u16 line2 = bus.ppu().raster_irq_line2();
+
+    if (line1 > 0u && line1 < 240u) {
+        const u64 t1 = (kCyclesPerFrame * line1) / kTotalScanlines;
+        if (t1 > spent) {
+            interp.run_cycles(t1 - spent);
+            spent = t1;
+        }
+        interp.assert_irq(4u);
+        (void)interp.service_pending_irq();
+        interp.run_cycles(2000u);
+        spent += 2000u;
+        bus.ppu().record_raster_split(line1);
+    }
+    if (line2 > line1 && line2 < 240u) {
+        const u64 t2 = (kCyclesPerFrame * line2) / kTotalScanlines;
+        if (t2 > spent) {
+            interp.run_cycles(t2 - spent);
+            spent = t2;
+        }
+        interp.assert_irq(4u);
+        (void)interp.service_pending_irq();
+        interp.run_cycles(2000u);
+        spent += 2000u;
+        bus.ppu().record_raster_split(line2);
+    }
+    if (kCyclesPerFrame > spent) {
+        interp.run_cycles(kCyclesPerFrame - spent);
+    }
+    interp.assert_irq(2u);
+    (void)interp.service_pending_irq();
+}
+
+void print_controls_help(const hal::InputManager& input_mgr) {
+    std::cout
+        << "  P1 Keys : WASD=Move, J/K/L=LP/MP/HP, U/I/O=LK/MK/HK, 5=Coin, 1=Start\n"
+        << "  P2 Keys : Arrows=Move, Num4/5/6=LP/MP/HP, Num1/2/3=LK/MK/HK, 6=Coin, 2=Start\n"
+        << "  USB Pad : DPad/LStick=Move, X/Y/RB=Punches, A/B/RT=Kicks, LB=3P, LT=3K, Back=Coin, Start=Start\n"
+        << "  Display : F3=CRT/Scanlines, F4=Aspect (Native/4:3/Stretch), F8=Filter (Nearest/Bilinear/Sharp), F11/Alt+Enter=Fullscreen\n"
+        << "  Menu    : Hold START 3s (Gamepad/Keys) or press TAB -> Pause & Quick Settings Menu (auto-saved!)\n"
+        << "  Secrets : On AKUMA press LEFT=Zero Chun-Li, RIGHT=Shadow (toggle Secret Roster/Boost in Pause Menu)\n"
+        << "  Debug   : F5=Full SaveState, F6=Swap P1/P2 Pads, F7=Rollback Restore, F12=Shot, F2=Test, ESC=Quit\n";
+    const auto pads = input_mgr.connected_summary();
+    if (pads.empty()) {
+        std::cout << "  USB Pads: None detected at startup (hot-plug supported anytime!)\n";
+    } else {
+        for (const auto& s : pads) {
+            std::cout << "  USB Pad : " << s << "\n";
+        }
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    fs::path assets_dir = "extracted";
+    hal::RuntimeConfig rt_cfg{};
+    bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false;
+    bool widescreen = false;
+    bool fullscreen = false;
+    hal::CrtMode crt_mode = hal::CrtMode::Off;
+    hal::FilterMode filter_mode = hal::FilterMode::Nearest;
+    hal::AspectMode aspect_mode = hal::AspectMode::Native;
+    bool native_mode = false;
+    bool no_audio = false;
+    bool no_eeprom_save = false;
+    fs::path eeprom_path;
+    bool swap_pads = false;
+    bool list_gamepads = false;
+    bool tile_preview = false;
+    bool headless_check = false;
+    i64 screenshot_frame = -1;
+    fs::path screenshot_path;
+    fs::path wav_path;
+    i64 coin_frame = -1;
+    i64 start_frame = -1;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "-h" || arg == "--help") {
+            print_usage(argv[0]);
+            return 0;
+        } else if (arg == "--assets" && i + 1 < argc) {
+            assets_dir = argv[++i];
+        } else if (arg == "--widescreen") {
+            widescreen = true;
+            cli_widescreen = true;
+        } else if (arg == "--fullscreen") {
+            fullscreen = true;
+            cli_fullscreen = true;
+        } else if (arg == "--crt") {
+            cli_crt = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                const std::string m = argv[++i];
+                if (m == "off") crt_mode = hal::CrtMode::Off;
+                else if (m == "cabinet" || m == "crt") crt_mode = hal::CrtMode::CrtCabinet;
+                else crt_mode = hal::CrtMode::Scanlines;
+            } else {
+                crt_mode = hal::CrtMode::Scanlines;
+            }
+        } else if (arg == "--filter" && i + 1 < argc) {
+            cli_filter = true;
+            const std::string fl = argv[++i];
+            if (fl == "bilinear" || fl == "soft" || fl == "linear") filter_mode = hal::FilterMode::Bilinear;
+            else if (fl == "sharp" || fl == "sharp-bilinear") filter_mode = hal::FilterMode::SharpBilinear;
+            else filter_mode = hal::FilterMode::Nearest;
+        } else if (arg == "--aspect" && i + 1 < argc) {
+            cli_aspect = true;
+            const std::string a = argv[++i];
+            if (a == "4:3" || a == "arcade") aspect_mode = hal::AspectMode::Arcade4x3;
+            else if (a == "stretch" || a == "fill") aspect_mode = hal::AspectMode::Stretch;
+            else aspect_mode = hal::AspectMode::Native;
+        } else if (arg == "--native") {
+            native_mode = true;
+        } else if (arg == "--no-audio") {
+            no_audio = true;
+        } else if (arg == "--eeprom" && i + 1 < argc) {
+            eeprom_path = argv[++i];
+        } else if (arg == "--no-eeprom-save") {
+            no_eeprom_save = true;
+        } else if (arg == "--swap-pads") {
+            swap_pads = true;
+            cli_swap = true;
+        } else if (arg == "--list-gamepads") {
+            list_gamepads = true;
+        } else if (arg == "--tile-preview") {
+            tile_preview = true;
+        } else if (arg == "--headless-check") {
+            headless_check = true;
+        } else if (arg == "--screenshot-frame" && i + 2 < argc) {
+            screenshot_frame = std::stoll(argv[++i]);
+            screenshot_path = argv[++i];
+        } else if (arg == "--dump-audio-wav" && i + 1 < argc) {
+            wav_path = argv[++i];
+        } else if (arg == "--coin-frame" && i + 1 < argc) {
+            coin_frame = std::stoll(argv[++i]);
+        } else if (arg == "--start-frame" && i + 1 < argc) {
+            start_frame = std::stoll(argv[++i]);
+        } else {
+            std::cerr << "Unknown option: " << arg << "\n";
+            print_usage(argv[0]);
+            return 1;
+        }
+    }
+
+    if (list_gamepads) {
+        hal::InputManager probe;
+        probe.set_swap_pads(swap_pads);
+        std::string probe_err;
+        if (!probe.init(probe_err)) {
+            std::cerr << "Gamepad probe failed: " << probe_err << "\n";
+            return 1;
+        }
+        const auto pads = probe.connected_summary();
+        if (pads.empty()) {
+            std::cout << "No USB gamepads or joysticks currently detected by SDL2.\n";
+        } else {
+            std::cout << "Detected USB controllers (" << pads.size() << "):\n";
+            for (const auto& s : pads) {
+                std::cout << "  - " << s << "\n";
+            }
+        }
+        probe.shutdown();
+        SDL_Quit();
+        return 0;
+    }
+
+    std::vector<u8> rom_data;
+    std::vector<u8> rom_opcodes;
+    std::vector<u8> gfx_4bpp;
+    std::vector<u8> z80_rom;
+    std::vector<u8> qsound_pcm;
+    std::string err;
+
+    if (!core::read_binary_file(assets_dir / "rom_data.bin", rom_data, err)) {
+        std::cerr << "Error loading extracted assets: " << err << "\n"
+                  << "Run xmvsf_extract first to unpack user-supplied ROM files.\n";
+        return 2;
+    }
+    if (fs::exists(assets_dir / "rom_opcodes.bin")) {
+        (void)core::read_binary_file(assets_dir / "rom_opcodes.bin", rom_opcodes, err);
+    }
+    if (fs::exists(assets_dir / "gfx_4bpp.bin")) {
+        (void)core::read_binary_file(assets_dir / "gfx_4bpp.bin", gfx_4bpp, err);
+    }
+    if (fs::exists(assets_dir / "z80_prog.bin")) {
+        (void)core::read_binary_file(assets_dir / "z80_prog.bin", z80_rom, err);
+    }
+    if (fs::exists(assets_dir / "qsound_pcm.bin")) {
+        (void)core::read_binary_file(assets_dir / "qsound_pcm.bin", qsound_pcm, err);
+    }
+
+    hal::MemoryBus bus;
+    bus.load_program_rom(rom_data, rom_opcodes);
+
+    // Load persistent 93C46 EEPROM NVRAM for interactive sessions (or when explicitly passed via --eeprom)
+    const bool eeprom_enabled = (!headless_check && screenshot_frame < 0 && !tile_preview) || !eeprom_path.empty();
+    if (eeprom_path.empty()) {
+        eeprom_path = assets_dir / "xmvsf_eeprom.bin";
+    }
+    if (eeprom_enabled && fs::exists(eeprom_path)) {
+        std::string eep_err;
+        if (bus.eeprom().load_from_file(eeprom_path, eep_err)) {
+            std::printf("[EEPROM] Loaded 128-byte 93C46 NVRAM from %s\n", eeprom_path.string().c_str());
+        } else {
+            std::cerr << "[WARN] " << eep_err << " — starting with factory defaults.\n";
+        }
+    }
+
+    auto flush_eeprom_if_dirty = [&](bool force_log) {
+        if (!eeprom_enabled || no_eeprom_save) return;
+        if (bus.eeprom().is_dirty() && bus.eeprom().is_idle()) {
+            std::string eep_err;
+            if (bus.eeprom().save_to_file(eeprom_path, eep_err)) {
+                if (force_log) {
+                    std::printf("[EEPROM] Saved 128-byte 93C46 NVRAM -> %s\n", eeprom_path.string().c_str());
+                }
+            } else {
+                std::cerr << "[WARN] " << eep_err << "\n";
+            }
+        }
+    };
+
+    audio::AudioSystem audio_sys;
+    const bool audio_active = !no_audio && !z80_rom.empty() && !qsound_pcm.empty();
+    if (audio_active) {
+        audio_sys.init(bus, z80_rom, qsound_pcm);
+    }
+
+    // Load saved user display/audio preferences (CLI flags explicitly passed take priority)
+    const fs::path config_path = assets_dir / "xmvsf_config.ini";
+    if (!headless_check && screenshot_frame < 0 && !tile_preview && fs::exists(config_path)) {
+        if (hal::load_runtime_config(config_path, rt_cfg)) {
+            std::printf("[Config] Loaded preferences from %s\n", config_path.string().c_str());
+        }
+    }
+    if (cli_widescreen) rt_cfg.widescreen = widescreen;
+    if (cli_fullscreen) rt_cfg.fullscreen = fullscreen;
+    if (cli_crt)        rt_cfg.crt_mode = crt_mode;
+    if (cli_filter)     rt_cfg.filter_mode = filter_mode;
+    if (cli_aspect)     rt_cfg.aspect_mode = aspect_mode;
+    if (cli_swap)       rt_cfg.swap_pads = swap_pads;
+
+    int logical_w = rt_cfg.widescreen ? 480 : hal::kCps2NativeWidth;
+    const int logical_h = hal::kCps2NativeHeight;
+
+    std::printf("HAL initialized: rom_data=%zu bytes, rom_opcodes=%zu bytes, gfx=%zu bytes (%dx%d)\n",
+                rom_data.size(), rom_opcodes.size(), gfx_4bpp.size(), logical_w, logical_h);
+    std::printf("Vectors: Level2(VBlank)=0x%08X Level4(Raster)=0x%08X ResetPC(%s)=0x%08X\n",
+                bus.read32(0x000068u),
+                bus.read32(0x000070u),
+                bus.has_decrypted_opcodes() ? "decrypted" : "encrypted!",
+                bus.fetch_opcode32(0x000004u));
+
+    if (headless_check) {
+        auto snap = bus.capture_state(1);
+        std::printf("Headless HAL check OK: SaveState=%zu bytes, CRC32=0x%08X\n",
+                    sizeof(snap), snap.checksum_crc32);
+        return 0;
+    }
+
+    // Headless live PPU screenshot export mode
+    if (screenshot_frame >= 0) {
+        if (!bus.has_decrypted_opcodes()) {
+            std::cerr << "Error: rom_opcodes.bin required to execute game frames.\n";
+            return 2;
+        }
+        m68k::M68kContext ctx;
+        ctx.reset(bus);
+        m68k::M68kInterpreter interp(ctx, rom_opcodes);
+        std::vector<i16> wav_capture;
+
+        for (i64 f = 0; f < screenshot_frame; ++f) {
+            bus.input().p1.coin  = (coin_frame >= 0 && f >= coin_frame && f < coin_frame + 6);
+            bus.input().p1.start = (start_frame >= 0 && f >= start_frame && f < start_frame + 6);
+            step_one_cps2_frame(bus, interp);
+            if (audio_active) {
+                audio_sys.step_frame(wav_path.empty() ? nullptr : &wav_capture);
+            }
+        }
+        flush_eeprom_if_dirty(true);
+
+        if (audio_active) {
+            const auto& ds = audio_sys.dsp().stats();
+            std::printf("Audio (Real Z80 + QSound): z80_irqs=%llu qsound_writes=%llu peak_voices=%u peak_amp=%d/32767\n",
+                        static_cast<unsigned long long>(audio_sys.z80_irqs_taken()),
+                        static_cast<unsigned long long>(ds.register_writes),
+                        ds.active_voices_peak,
+                        static_cast<int>(ds.peak_abs_sample));
+            if (!wav_path.empty()) {
+                if (audio::QSoundDsp::write_wav_stereo_i16(wav_path, wav_capture, audio::kOutputSampleRateHz, err)) {
+                    std::printf("Wrote stereo 48 kHz WAV: %s (%zu stereo frames)\n",
+                                wav_path.string().c_str(), wav_capture.size() / 2u);
+                } else {
+                    std::cerr << "Error writing WAV: " << err << "\n";
+                }
+            }
+        }
+
+        hal::PpuRenderer renderer;
+        std::vector<u16> fb;
+        const auto stats = renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb);
+
+        std::array<hal::Rgba8, hal::kCps2PaletteColors> live_pal{};
+        bus.ppu().extract_live_palette(bus.vram(), live_pal);
+
+        if (!hal::PpuRenderer::write_frame_ppm(screenshot_path, fb, logical_w, logical_h, live_pal, err)) {
+            std::cerr << "Error writing screenshot: " << err << "\n";
+            return 3;
+        }
+        std::printf("Rendered frame %lld -> %s (sc1=%u px, sc2=%u px, sc3=%u px, sprites=%u / %u px)\n",
+                    static_cast<long long>(screenshot_frame),
+                    screenshot_path.string().c_str(),
+                    stats.scroll1_pixels, stats.scroll2_pixels, stats.scroll3_pixels,
+                    stats.sprites_drawn, stats.sprite_pixels);
+        return 0;
+    }
+
+    // Interactive SDL2 + OpenGL 3.3 Core window
+    hal::VideoConfig cfg{};
+    cfg.logical_width = logical_w;
+    cfg.logical_height = logical_h;
+    cfg.window_width = hal::kCps2NativeWidth * 3;
+    cfg.window_height = hal::kCps2NativeHeight * 3;
+    cfg.fullscreen = rt_cfg.fullscreen;
+    cfg.crt_mode = rt_cfg.crt_mode;
+    cfg.filter_mode = rt_cfg.filter_mode;
+    cfg.aspect_mode = rt_cfg.aspect_mode;
+
+    hal::VideoGL video;
+    if (!video.init(cfg, err)) {
+        std::cerr << "VideoGL init failed: " << err << "\n";
+        return 3;
+    }
+
+    std::array<hal::Rgba8, hal::kCps2PaletteColors> live_pal{};
+    std::vector<u16> fb;
+
+    if (tile_preview || !bus.has_decrypted_opcodes()) {
+        seed_preview_palette_in_vram(bus);
+        bus.ppu().extract_live_palette(bus.vram(), live_pal);
+        video.upload_palette(live_pal);
+
+        u32 tile_offset = 0;
+        bool dirty = true;
+        bool running = true;
+        std::cout << "HAL GFX Tile Atlas Preview (Left/Right arrows scroll, ESC quits).\n";
+        while (running) {
+            SDL_Event ev{};
+            while (SDL_PollEvent(&ev)) {
+                if (ev.type == SDL_QUIT) running = false;
+                else if (ev.type == SDL_KEYDOWN) {
+                    if (ev.key.keysym.sym == SDLK_ESCAPE) running = false;
+                    else if (ev.key.keysym.sym == SDLK_RIGHT) { tile_offset += 64; dirty = true; }
+                    else if (ev.key.keysym.sym == SDLK_LEFT)  { tile_offset = (tile_offset >= 64) ? (tile_offset - 64) : 0; dirty = true; }
+                }
+            }
+            if (dirty) {
+                build_tile_preview_frame(gfx_4bpp, tile_offset, logical_w, logical_h, fb);
+                video.upload_indexed_frame(fb, logical_w, logical_h);
+                dirty = false;
+            }
+            video.present();
+        }
+    } else {
+        hal::PpuRenderer renderer;
+        hal::InputManager input_mgr;
+        input_mgr.set_swap_pads(rt_cfg.swap_pads);
+        {
+            std::string input_err;
+            if (!input_mgr.init(input_err)) {
+                std::cerr << "[WARN] Gamepad subsystem init failed (" << input_err << ") — keyboard only.\n";
+            }
+        }
+
+        const auto frame_duration = std::chrono::microseconds(16768); // 1 / 59.637405 s
+
+        if (audio_active) {
+            std::string audio_err;
+            if (!audio_sys.init_sdl_audio(audio_err)) {
+                std::cerr << "[WARN] SDL Audio init failed (" << audio_err << ") — continuing muted.\n";
+            } else {
+                audio_sys.set_muted(rt_cfg.audio_muted);
+            }
+        }
+
+        hal::OverlayMenu menu;
+        hal::SecretRoster secret_roster;
+        secret_roster.set_enabled(rt_cfg.secret_roster);
+        secret_roster.set_boost_enabled(rt_cfg.secret_boost);
+        std::vector<u8> overlay_rgba;
+        int test_pulse_frames = 0;
+
+        auto apply_and_save_cfg = [&]() {
+            const int new_w = rt_cfg.widescreen ? 480 : hal::kCps2NativeWidth;
+            if (new_w != logical_w) {
+                logical_w = new_w;
+                video.set_logical_size(logical_w, logical_h);
+            }
+            video.set_filter_mode(rt_cfg.filter_mode);
+            video.set_crt_mode(rt_cfg.crt_mode);
+            video.set_aspect_mode(rt_cfg.aspect_mode);
+            if (video.is_fullscreen() != rt_cfg.fullscreen) {
+                video.set_fullscreen(rt_cfg.fullscreen);
+            }
+            if (audio_active) {
+                audio_sys.set_muted(rt_cfg.audio_muted);
+            }
+            input_mgr.set_swap_pads(rt_cfg.swap_pads);
+            secret_roster.set_enabled(rt_cfg.secret_roster);
+            secret_roster.set_boost_enabled(rt_cfg.secret_boost);
+            (void)hal::save_runtime_config(config_path, rt_cfg);
+        };
+
+#ifdef XMVSF_HAS_RECOMP
+        if (native_mode) {
+            const auto dispatch = xmvsf::recomp::build_dispatch_table();
+            m68k::HybridRunner runner(bus, rom_opcodes, dispatch);
+            std::optional<net::FullMachineState> saved_full;
+            u64 frame = 0;
+            bool running = true;
+
+            std::printf("XMVSF Live Runtime - NATIVE C++20 HYBRID MODE (%zu recompiled functions, Audio=%s) @ 59.64 Hz!\n",
+                        dispatch.size(), audio_active ? "Z80+QSound" : "OFF");
+            print_controls_help(input_mgr);
+
+            auto next_frame = std::chrono::steady_clock::now();
+            while (running) {
+                next_frame += frame_duration;
+                bool key_confirm = false;
+                bool key_cancel = false;
+
+                SDL_Event ev{};
+                while (SDL_PollEvent(&ev)) {
+                    input_mgr.handle_sdl_event(ev);
+                    if (ev.type == SDL_QUIT) running = false;
+                    else if (ev.type == SDL_KEYDOWN) {
+                        const bool alt_held = (ev.key.keysym.mod & KMOD_ALT) != 0;
+                        const SDL_Keycode sym = ev.key.keysym.sym;
+                        if (sym == SDLK_TAB) {
+                            menu.toggle();
+                            if (audio_active) audio_sys.set_sdl_paused(menu.is_open());
+                        } else if (sym == SDLK_F11 ||
+                                   (alt_held && (sym == SDLK_RETURN || sym == SDLK_KP_ENTER))) {
+                            rt_cfg.fullscreen = !rt_cfg.fullscreen;
+                            apply_and_save_cfg();
+                        } else if (menu.is_open()) {
+                            if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) key_confirm = true;
+                            else if (sym == SDLK_ESCAPE || sym == SDLK_BACKSPACE) key_cancel = true;
+                        } else {
+                            if (sym == SDLK_ESCAPE) running = false;
+                            else if (sym == SDLK_F3) {
+                                rt_cfg.crt_mode = video.cycle_crt_mode();
+                                (void)hal::save_runtime_config(config_path, rt_cfg);
+                            } else if (sym == SDLK_F4) {
+                                rt_cfg.aspect_mode = video.cycle_aspect_mode();
+                                (void)hal::save_runtime_config(config_path, rt_cfg);
+                            } else if (sym == SDLK_F8) {
+                                rt_cfg.filter_mode = video.cycle_filter_mode();
+                                (void)hal::save_runtime_config(config_path, rt_cfg);
+                            } else if (sym == SDLK_F5) {
+                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster);
+                                std::printf("[FullSave] Captured frame %llu (CRC=0x%08X, %zu KB)\n",
+                                            static_cast<unsigned long long>(frame),
+                                            saved_full->checksum_crc32,
+                                            sizeof(*saved_full) / 1024u);
+                            } else if (sym == SDLK_F6) {
+                                input_mgr.toggle_swap_pads();
+                                rt_cfg.swap_pads = input_mgr.pads_swapped();
+                                (void)hal::save_runtime_config(config_path, rt_cfg);
+                            } else if (sym == SDLK_F7 && saved_full) {
+                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster)) {
+                                    frame = saved_full->frame_number;
+                                    std::printf("[Rollback] Restored full M68k+HAL+Audio state to frame %llu!\n",
+                                                static_cast<unsigned long long>(frame));
+                                }
+                            } else if (sym == SDLK_F12) {
+                                const fs::path shot = assets_dir / ("frame_native_" + std::to_string(frame) + ".ppm");
+                                if (hal::PpuRenderer::write_frame_ppm(shot, fb, logical_w, logical_h, live_pal, err)) {
+                                    std::printf("[Screenshot] Saved %s\n", shot.string().c_str());
+                                }
+                            }
+                        }
+                    }
+                }
+
+                input_mgr.poll(bus.input());
+
+                if (menu.is_open()) {
+                    const hal::MenuAction act = menu.update_menu_input(bus.input(), key_confirm, key_cancel, rt_cfg);
+                    switch (act) {
+                        case hal::MenuAction::Resume:
+                            if (audio_active) audio_sys.set_sdl_paused(false);
+                            break;
+                        case hal::MenuAction::SettingsChanged: {
+                            apply_and_save_cfg();
+                            // Live re-render frozen frame so Widescreen/Filter/CRT/Secret palette changes preview immediately!
+                            std::array<hal::ObjSuppressRegion, 2> supp{};
+                            const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
+                            renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
+                                                  std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
+                            bus.ppu().extract_live_palette(bus.vram(), live_pal);
+                            secret_roster.apply_palette_overrides(bus, live_pal);
+                            secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
+                            video.upload_palette(live_pal);
+                            video.upload_indexed_frame(fb, logical_w, logical_h);
+                            menu.set_toast("SETTINGS SAVED");
+                            break;
+                        }
+                        case hal::MenuAction::SaveState:
+                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster);
+                            menu.set_toast("SAVED FRAME " + std::to_string(frame));
+                            break;
+                        case hal::MenuAction::LoadState:
+                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster)) {
+                                frame = saved_full->frame_number;
+                                std::array<hal::ObjSuppressRegion, 2> supp{};
+                                const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
+                                renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
+                                                      std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
+                                bus.ppu().extract_live_palette(bus.vram(), live_pal);
+                                secret_roster.apply_palette_overrides(bus, live_pal);
+                                secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
+                                video.upload_palette(live_pal);
+                                video.upload_indexed_frame(fb, logical_w, logical_h);
+                                menu.set_toast("LOADED FRAME " + std::to_string(frame));
+                            } else {
+                                menu.set_toast("NO SAVE STATE YET");
+                            }
+                            break;
+                        case hal::MenuAction::Screenshot: {
+                            const fs::path shot = assets_dir / ("frame_native_" + std::to_string(frame) + ".ppm");
+                            if (hal::PpuRenderer::write_frame_ppm(shot, fb, logical_w, logical_h, live_pal, err)) {
+                                menu.set_toast("SHOT SAVED!");
+                            }
+                            break;
+                        }
+                        case hal::MenuAction::EnterTestMenu:
+                            test_pulse_frames = 15;
+                            if (audio_active) audio_sys.set_sdl_paused(false);
+                            break;
+                        case hal::MenuAction::ResetGame: {
+                            const auto eep_snap = bus.eeprom().capture();
+                            bus.reset();
+                            bus.eeprom().restore(eep_snap);
+                            secret_roster.reset();
+                            if (audio_active) {
+                                bus.set_qsound_stub_enabled(false);
+                                audio_sys.reset();
+                                audio_sys.set_sdl_paused(false);
+                            }
+                            runner.reset();
+                            frame = 0;
+                            break;
+                        }
+                        case hal::MenuAction::QuitGame:
+                            running = false;
+                            break;
+                        case hal::MenuAction::None:
+                            break;
+                    }
+                } else {
+                    if (test_pulse_frames > 0) {
+                        bus.input().test = true;
+                        --test_pulse_frames;
+                    }
+                    const bool any_start = bus.input().p1.start || bus.input().p2.start;
+                    if (menu.update_gameplay_hold(any_start)) {
+                        if (audio_active) audio_sys.set_sdl_paused(true);
+                    } else {
+                        secret_roster.pre_frame(bus);
+                        runner.step_frame();
+                        secret_roster.post_frame(bus);
+                        if (audio_active) audio_sys.step_frame();
+                        ++frame;
+                        if ((frame % 60u) == 0u) {
+                            flush_eeprom_if_dirty(true);
+                        }
+                        std::array<hal::ObjSuppressRegion, 2> supp{};
+                        const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
+                        renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
+                                              std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
+                        bus.ppu().extract_live_palette(bus.vram(), live_pal);
+                        secret_roster.apply_palette_overrides(bus, live_pal);
+                        secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
+                        video.upload_palette(live_pal);
+                        video.upload_indexed_frame(fb, logical_w, logical_h);
+                    }
+                }
+
+                if (menu.needs_overlay()) {
+                    hal::MenuStatusInfo st_info{};
+                    st_info.has_savestate = saved_full.has_value();
+                    st_info.saved_frame = saved_full ? saved_full->frame_number : 0u;
+                    st_info.audio_available = audio_active;
+                    st_info.native_func_count = dispatch.size();
+                    menu.render_rgba(rt_cfg, st_info, overlay_rgba);
+                    video.upload_overlay_rgba(overlay_rgba, hal::OverlayMenu::kCanvasWidth, hal::OverlayMenu::kCanvasHeight);
+                } else if (secret_roster.needs_overlay()) {
+                    secret_roster.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, true);
+                    video.upload_overlay_rgba(overlay_rgba, logical_w, logical_h);
+                } else {
+                    video.clear_overlay();
+                }
+
+                video.present();
+
+                const auto now = std::chrono::steady_clock::now();
+                if (now < next_frame) {
+                    std::this_thread::sleep_until(next_frame);
+                } else if (now - next_frame > std::chrono::milliseconds(50)) {
+                    next_frame = now;
+                }
+            }
+            // Print Native C++20 session telemetry & auto-harvest any new seeds discovered while playing!
+            {
+                const auto& st = runner.stats();
+                const u64 total_disp = st.native_calls + st.fallback_entries;
+                const double pct = (total_disp > 0)
+                    ? (100.0 * static_cast<double>(st.native_calls) / static_cast<double>(total_disp))
+                    : 100.0;
+                std::printf("[NativeStats] frames=%llu  native_calls=%llu (%.2f%%)  fallbacks=%llu (%llu insns)  new_seeds=%zu\n",
+                            static_cast<unsigned long long>(st.frames_executed),
+                            static_cast<unsigned long long>(st.native_calls), pct,
+                            static_cast<unsigned long long>(st.fallback_entries),
+                            static_cast<unsigned long long>(st.fallback_insns),
+                            st.new_seeds.size());
+                if (!st.new_seeds.empty()) {
+                    const fs::path seed_log = assets_dir / "runtime_new_seeds.txt";
+                    std::set<u32> merged = st.new_seeds;
+                    if (std::ifstream ifs(seed_log); ifs) {
+                        std::string line;
+                        while (std::getline(ifs, line)) {
+                            if (line.empty() || line[0] == '#') continue;
+                            try { merged.insert(static_cast<u32>(std::stoul(line, nullptr, 16)) & 0x00FFFFFFu); } catch (...) {}
+                        }
+                    }
+                    if (std::ofstream ofs(seed_log); ofs) {
+                        for (u32 addr : merged) {
+                            char buf[16]{};
+                            std::snprintf(buf, sizeof(buf), "%06X\n", addr);
+                            ofs << buf;
+                        }
+                        std::printf("[NativeStats] Saved %zu harvested seeds -> %s\n",
+                                    merged.size(), seed_log.string().c_str());
+                    }
+                }
+            }
+            flush_eeprom_if_dirty(true);
+            input_mgr.shutdown();
+            audio_sys.shutdown_sdl_audio();
+            video.shutdown();
+            SDL_Quit();
+            return 0;
+        }
+#else
+        if (native_mode) {
+            std::cerr << "[WARN] --native requested, but recomp_out/ was not compiled into this build; using interpreter.\n";
+        }
+#endif
+
+        m68k::M68kContext ctx;
+        ctx.reset(bus);
+        m68k::M68kInterpreter interp(ctx, rom_opcodes);
+
+        std::optional<hal::SaveState> saved_state;
+        std::optional<m68k::M68kContext> saved_ctx;
+        u64 frame = 0;
+        bool running = true;
+
+        std::cout << "XMVSF Live Runtime running @ 59.64 Hz (Audio=" << (audio_active ? "Z80+QSound" : "OFF") << ")!\n";
+        print_controls_help(input_mgr);
+
+        while (running) {
+            const auto t0 = std::chrono::steady_clock::now();
+            SDL_Event ev{};
+            while (SDL_PollEvent(&ev)) {
+                input_mgr.handle_sdl_event(ev);
+                if (ev.type == SDL_QUIT) running = false;
+                else if (ev.type == SDL_KEYDOWN) {
+                    const bool alt_held = (ev.key.keysym.mod & KMOD_ALT) != 0;
+                    if (ev.key.keysym.sym == SDLK_ESCAPE) running = false;
+                    else if (ev.key.keysym.sym == SDLK_F11 ||
+                             (alt_held && (ev.key.keysym.sym == SDLK_RETURN || ev.key.keysym.sym == SDLK_KP_ENTER))) {
+                        video.toggle_fullscreen();
+                    } else if (ev.key.keysym.sym == SDLK_F3) {
+                        (void)video.cycle_crt_mode();
+                    } else if (ev.key.keysym.sym == SDLK_F4) {
+                        (void)video.cycle_aspect_mode();
+                    } else if (ev.key.keysym.sym == SDLK_F8) {
+                        (void)video.cycle_filter_mode();
+                    } else if (ev.key.keysym.sym == SDLK_F5) {
+                        saved_state = bus.capture_state(frame);
+                        saved_ctx = ctx;
+                        std::printf("[SaveState] Captured frame %llu (CRC=0x%08X)\n",
+                                    static_cast<unsigned long long>(frame), saved_state->checksum_crc32);
+                    } else if (ev.key.keysym.sym == SDLK_F6) {
+                        input_mgr.toggle_swap_pads();
+                    } else if (ev.key.keysym.sym == SDLK_F7 && saved_state && saved_ctx) {
+                        if (bus.restore_state(*saved_state)) {
+                            ctx = *saved_ctx;
+                            ctx.bus = &bus;
+                            frame = saved_state->frame_number;
+                            std::printf("[Rollback] Restored frame %llu!\n", static_cast<unsigned long long>(frame));
+                        }
+                    } else if (ev.key.keysym.sym == SDLK_F12) {
+                        const fs::path shot = assets_dir / ("frame_" + std::to_string(frame) + ".ppm");
+                        if (hal::PpuRenderer::write_frame_ppm(shot, fb, logical_w, logical_h, live_pal, err)) {
+                            std::printf("[Screenshot] Saved %s\n", shot.string().c_str());
+                        }
+                    }
+                }
+            }
+
+            input_mgr.poll(bus.input());
+            step_one_cps2_frame(bus, interp);
+            if (audio_active) audio_sys.step_frame();
+            ++frame;
+            if ((frame % 60u) == 0u) {
+                flush_eeprom_if_dirty(true);
+            }
+
+            renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb);
+            bus.ppu().extract_live_palette(bus.vram(), live_pal);
+            video.upload_palette(live_pal);
+            video.upload_indexed_frame(fb, logical_w, logical_h);
+            video.present();
+
+            const auto elapsed = std::chrono::steady_clock::now() - t0;
+            if (elapsed < frame_duration) {
+                std::this_thread::sleep_for(frame_duration - elapsed);
+            }
+        }
+        flush_eeprom_if_dirty(true);
+        input_mgr.shutdown();
+        audio_sys.shutdown_sdl_audio();
+    }
+
+    video.shutdown();
+    SDL_Quit();
+    return 0;
+}
