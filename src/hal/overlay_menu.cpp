@@ -197,6 +197,10 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
                 out.secret_roster = (v == "1" || v == "true");
             } else if (k == "secret_boost") {
                 out.secret_boost = (v == "1" || v == "true");
+            } else if (k == "parry") {
+                if (v == "off" || v == "0") out.parry_mode = ParryMode::Off;
+                else if (v == "easy") out.parry_mode = ParryMode::Easy;
+                else out.parry_mode = ParryMode::Classic;
             }
         }
         return true;
@@ -225,6 +229,9 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
             const char* as = (cfg.aspect_mode == AspectMode::Arcade4x3) ? "4:3"
                            : (cfg.aspect_mode == AspectMode::Stretch) ? "stretch"
                            : "native";
+            const char* pr = (cfg.parry_mode == ParryMode::Off) ? "off"
+                           : (cfg.parry_mode == ParryMode::Easy) ? "easy"
+                           : "classic";
             ofs << "# XMVSF Native Runtime User Settings\n"
                 << "filter=" << fl << "\n"
                 << "crt=" << cr << "\n"
@@ -234,7 +241,8 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "audio_muted=" << (cfg.audio_muted ? 1 : 0) << "\n"
                 << "swap_pads=" << (cfg.swap_pads ? 1 : 0) << "\n"
                 << "secret_roster=" << (cfg.secret_roster ? 1 : 0) << "\n"
-                << "secret_boost=" << (cfg.secret_boost ? 1 : 0) << "\n";
+                << "secret_boost=" << (cfg.secret_boost ? 1 : 0) << "\n"
+                << "parry=" << pr << "\n";
             if (!ofs) return false;
         }
         std::error_code ec;
@@ -336,33 +344,38 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             cfg.secret_boost = !cfg.secret_boost;
             return MenuAction::SettingsChanged;
 
-        case 10: // Save State
+        case 10: // SF3: 3rd Strike Parry Mode (Off / Classic 10f / Easy 12f)
+            cfg.parry_mode = static_cast<ParryMode>(
+                step_mod(static_cast<int>(cfg.parry_mode), (dir == 0 ? 1 : dir), 3));
+            return MenuAction::SettingsChanged;
+
+        case 11: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 11: // Load State
+        case 12: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 12: // Screenshot
+        case 13: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 13: // CPS-2 Test Menu
+        case 14: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 14: // Reset Game
+        case 15: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 15: // Quit
+        case 16: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -464,13 +477,13 @@ void OverlayMenu::render_rgba(
     // Subtle dark backdrop so user still sees live video filter/CRT/aspect changes behind the menu!
     fill_rect(out_rgba, W, H, 0, 0, W, H, Color{4, 8, 20, 132});
 
-    const int px = 22, py = 6, pw = 340, ph = 212;
+    const int px = 22, py = 4, pw = 340, ph = 216;
     fill_rect(out_rgba, W, H, px, py, pw, ph, Color{12, 20, 44, 226});
     stroke_rect(out_rgba, W, H, px, py, pw, ph, Color{245, 198, 42, 255});
     stroke_rect(out_rgba, W, H, px + 2, py + 2, pw - 4, ph - 4, Color{52, 168, 240, 220});
 
     // Header bar
-    fill_rect(out_rgba, W, H, px + 3, py + 3, pw - 6, 14, Color{24, 46, 96, 240});
+    fill_rect(out_rgba, W, H, px + 3, py + 3, pw - 6, 13, Color{24, 46, 96, 240});
     draw_text(out_rgba, W, H, px + 14, py + 6, "X-MEN VS. SF - QUICK MENU", Color{255, 224, 72, 255});
 
     // Build rows
@@ -490,7 +503,10 @@ void OverlayMenu::render_rgba(
     const char* pad_str = cfg.swap_pads ? "< SWAPPED P2/P1 >" : "< NORMAL P1/P2 >";
     const char* sec_str = cfg.secret_roster ? "< ON (AKUMA L/R) >" : "< OFF (ARCADE) >";
     const char* bst_str = !cfg.secret_roster ? "DISABLED"
-                        : (cfg.secret_boost ? "< ON (+DMG/EX) >" : "< OFF (NORMAL) >");
+                        : (cfg.secret_boost ? "< ON (+DMG/SPD) >" : "< OFF (NORMAL) >");
+    const char* pry_str = (cfg.parry_mode == ParryMode::Off) ? "< OFF (ARCADE) >"
+                        : (cfg.parry_mode == ParryMode::Easy) ? "< EASY (12F) >"
+                        : "< CLASSIC (10F) >";
 
     char load_val[32]{};
     if (status.has_savestate) {
@@ -514,6 +530,7 @@ void OverlayMenu::render_rgba(
         {"USB GAMEPADS",    pad_str},
         {"SECRET ROSTER",   sec_str},
         {"SECRET BOOST",    bst_str},
+        {"SF3 PARRY",       pry_str},
         {"SAVE STATE (F5)", "CAPTURE"},
         {"LOAD STATE (F7)", load_val},
         {"SCREENSHOT",      "SAVE PPM"},
@@ -522,7 +539,7 @@ void OverlayMenu::render_rgba(
         {"QUIT TO DESKTOP", "EXIT"},
     }};
 
-    const int list_y = py + 20;
+    const int list_y = py + 18;
     const int row_h = 10;
     for (int i = 0; i < kItemCount; ++i) {
         const int ry = list_y + i * row_h;

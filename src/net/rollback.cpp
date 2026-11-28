@@ -64,6 +64,7 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
     append_raw(&state.frame_number, sizeof(state.frame_number));
     append_raw(&state.has_audio, sizeof(state.has_audio));
     append_raw(&state.has_secret_roster, sizeof(state.has_secret_roster));
+    append_raw(&state.has_parry, sizeof(state.has_parry));
     append_raw(&state.bus.checksum_crc32, sizeof(state.bus.checksum_crc32));
     append_raw(&state.eeprom.mem, sizeof(state.eeprom.mem));
     append_raw(&state.eeprom.state, sizeof(state.eeprom.state));
@@ -126,6 +127,26 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
         append_raw(&state.secret_roster.dup_warn_timer, sizeof(state.secret_roster.dup_warn_timer));
     }
 
+    if (state.has_parry) {
+        append_raw(&state.parry.window_frames, sizeof(state.parry.window_frames));
+        append_raw(&state.parry.window_type, sizeof(state.parry.window_type));
+        append_raw(&state.parry.cooldown_frames, sizeof(state.parry.cooldown_frames));
+        append_raw(&state.parry.armed_slot, sizeof(state.parry.armed_slot));
+        append_raw(&state.parry.prev_forward, sizeof(state.parry.prev_forward));
+        append_raw(&state.parry.prev_down, sizeof(state.parry.prev_down));
+        append_raw(&state.parry.pre_hp, sizeof(state.parry.pre_hp));
+        append_raw(&state.parry.pre_red_hp, sizeof(state.parry.pre_red_hp));
+        append_raw(&state.parry.pre_guard_cnt, sizeof(state.parry.pre_guard_cnt));
+        append_raw(&state.parry.flash_timer, sizeof(state.parry.flash_timer));
+        append_raw(&state.parry.release_timer, sizeof(state.parry.release_timer));
+        append_raw(&state.parry.chain_count, sizeof(state.parry.chain_count));
+        append_raw(&state.parry.chain_timer, sizeof(state.parry.chain_timer));
+        append_raw(&state.parry.last_parry_kind, sizeof(state.parry.last_parry_kind));
+        append_raw(&state.parry.spark_x, sizeof(state.parry.spark_x));
+        append_raw(&state.parry.spark_y, sizeof(state.parry.spark_y));
+        append_raw(&state.parry.total_parries, sizeof(state.parry.total_parries));
+    }
+
     return core::compute_crc32(digest_buf);
 }
 
@@ -134,7 +155,8 @@ FullMachineState capture_full_state(
     const hal::MemoryBus& bus,
     const m68k::HybridRunner& runner,
     const audio::AudioSystem* audio_sys,
-    const hal::SecretRoster* secret_roster) noexcept {
+    const hal::SecretRoster* secret_roster,
+    const hal::ParrySystem* parry_sys) noexcept {
     FullMachineState s{};
     s.frame_number = frame_number;
     s.bus = bus.capture_state(frame_number);
@@ -148,6 +170,10 @@ FullMachineState capture_full_state(
         s.has_secret_roster = 1u;
         s.secret_roster = secret_roster->capture();
     }
+    if (parry_sys) {
+        s.has_parry = 1u;
+        s.parry = parry_sys->capture();
+    }
     s.checksum_crc32 = compute_full_state_crc32(s);
     return s;
 }
@@ -157,7 +183,8 @@ bool restore_full_state(
     hal::MemoryBus& bus,
     m68k::HybridRunner& runner,
     audio::AudioSystem* audio_sys,
-    hal::SecretRoster* secret_roster) noexcept {
+    hal::SecretRoster* secret_roster,
+    hal::ParrySystem* parry_sys) noexcept {
     if (state.magic != 0x58565242u || state.version != 1u) {
         return false;
     }
@@ -175,6 +202,9 @@ bool restore_full_state(
     }
     if (state.has_secret_roster && secret_roster) {
         secret_roster->restore(state.secret_roster);
+    }
+    if (state.has_parry && parry_sys) {
+        parry_sys->restore(state.parry);
     }
     return true;
 }

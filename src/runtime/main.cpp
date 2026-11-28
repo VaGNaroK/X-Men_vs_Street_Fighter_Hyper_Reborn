@@ -4,6 +4,7 @@
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
 #include "xmvsf/hal/overlay_menu.hpp"
+#include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/ppu_renderer.hpp"
 #include "xmvsf/hal/secret_roster.hpp"
 #include "xmvsf/hal/video_gl.hpp"
@@ -152,6 +153,7 @@ void print_controls_help(const hal::InputManager& input_mgr) {
         << "  Display : F3=CRT/Scanlines, F4=Aspect (Native/4:3/Stretch), F8=Filter (Nearest/Bilinear/Sharp), F11/Alt+Enter=Fullscreen\n"
         << "  Menu    : Hold START 3s (Gamepad/Keys) or press TAB -> Pause & Quick Settings Menu (auto-saved!)\n"
         << "  Secrets : On AKUMA press LEFT=Zero Chun-Li, RIGHT=Shadow (toggle Secret Roster/Boost in Pause Menu)\n"
+        << "  Parry   : SF3 3rd Strike Parry (tap Forward=High/Mid/Air, Down=Low; toggle Classic/Easy/Off in Menu)\n"
         << "  Debug   : F5=Full SaveState, F6=Swap P1/P2 Pads, F7=Rollback Restore, F12=Shot, F2=Test, ESC=Quit\n";
     const auto pads = input_mgr.connected_summary();
     if (pads.empty()) {
@@ -501,6 +503,8 @@ int main(int argc, char** argv) {
         hal::SecretRoster secret_roster;
         secret_roster.set_enabled(rt_cfg.secret_roster);
         secret_roster.set_boost_enabled(rt_cfg.secret_boost);
+        hal::ParrySystem parry_sys;
+        parry_sys.set_mode(rt_cfg.parry_mode);
         std::vector<u8> overlay_rgba;
         int test_pulse_frames = 0;
 
@@ -522,6 +526,7 @@ int main(int argc, char** argv) {
             input_mgr.set_swap_pads(rt_cfg.swap_pads);
             secret_roster.set_enabled(rt_cfg.secret_roster);
             secret_roster.set_boost_enabled(rt_cfg.secret_boost);
+            parry_sys.set_mode(rt_cfg.parry_mode);
             (void)hal::save_runtime_config(config_path, rt_cfg);
         };
 
@@ -572,7 +577,7 @@ int main(int argc, char** argv) {
                                 rt_cfg.filter_mode = video.cycle_filter_mode();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F5) {
-                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster);
+                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys);
                                 std::printf("[FullSave] Captured frame %llu (CRC=0x%08X, %zu KB)\n",
                                             static_cast<unsigned long long>(frame),
                                             saved_full->checksum_crc32,
@@ -582,7 +587,7 @@ int main(int argc, char** argv) {
                                 rt_cfg.swap_pads = input_mgr.pads_swapped();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F7 && saved_full) {
-                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster)) {
+                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys)) {
                                     frame = saved_full->frame_number;
                                     std::printf("[Rollback] Restored full M68k+HAL+Audio state to frame %llu!\n",
                                                 static_cast<unsigned long long>(frame));
@@ -614,6 +619,7 @@ int main(int argc, char** argv) {
                                                   std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
                             bus.ppu().extract_live_palette(bus.vram(), live_pal);
                             secret_roster.apply_palette_overrides(bus, live_pal);
+                            parry_sys.apply_palette_overrides(bus, live_pal);
                             secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
                             video.upload_palette(live_pal);
                             video.upload_indexed_frame(fb, logical_w, logical_h);
@@ -621,11 +627,11 @@ int main(int argc, char** argv) {
                             break;
                         }
                         case hal::MenuAction::SaveState:
-                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster);
+                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys);
                             menu.set_toast("SAVED FRAME " + std::to_string(frame));
                             break;
                         case hal::MenuAction::LoadState:
-                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster)) {
+                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys)) {
                                 frame = saved_full->frame_number;
                                 std::array<hal::ObjSuppressRegion, 2> supp{};
                                 const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
@@ -633,6 +639,7 @@ int main(int argc, char** argv) {
                                                       std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
                                 bus.ppu().extract_live_palette(bus.vram(), live_pal);
                                 secret_roster.apply_palette_overrides(bus, live_pal);
+                                parry_sys.apply_palette_overrides(bus, live_pal);
                                 secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
                                 video.upload_palette(live_pal);
                                 video.upload_indexed_frame(fb, logical_w, logical_h);
@@ -657,6 +664,7 @@ int main(int argc, char** argv) {
                             bus.reset();
                             bus.eeprom().restore(eep_snap);
                             secret_roster.reset();
+                            parry_sys.reset();
                             if (audio_active) {
                                 bus.set_qsound_stub_enabled(false);
                                 audio_sys.reset();
@@ -682,7 +690,12 @@ int main(int argc, char** argv) {
                         if (audio_active) audio_sys.set_sdl_paused(true);
                     } else {
                         secret_roster.pre_frame(bus);
+                        parry_sys.pre_frame(bus);
                         runner.step_frame();
+                        const u8 parry_chain = parry_sys.post_frame(bus);
+                        if (parry_chain > 0u && audio_active) {
+                            audio_sys.trigger_parry_sfx(parry_chain);
+                        }
                         secret_roster.post_frame(bus);
                         if (audio_active) audio_sys.step_frame();
                         ++frame;
@@ -695,6 +708,7 @@ int main(int argc, char** argv) {
                                               std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
                         bus.ppu().extract_live_palette(bus.vram(), live_pal);
                         secret_roster.apply_palette_overrides(bus, live_pal);
+                        parry_sys.apply_palette_overrides(bus, live_pal);
                         secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
                         video.upload_palette(live_pal);
                         video.upload_indexed_frame(fb, logical_w, logical_h);
@@ -709,8 +723,15 @@ int main(int argc, char** argv) {
                     st_info.native_func_count = dispatch.size();
                     menu.render_rgba(rt_cfg, st_info, overlay_rgba);
                     video.upload_overlay_rgba(overlay_rgba, hal::OverlayMenu::kCanvasWidth, hal::OverlayMenu::kCanvasHeight);
-                } else if (secret_roster.needs_overlay()) {
-                    secret_roster.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, true);
+                } else if (secret_roster.needs_overlay() || parry_sys.needs_overlay()) {
+                    bool cleared = false;
+                    if (secret_roster.needs_overlay()) {
+                        secret_roster.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, true);
+                        cleared = true;
+                    }
+                    if (parry_sys.needs_overlay()) {
+                        parry_sys.render_overlay_rgba(logical_w, logical_h, overlay_rgba, !cleared);
+                    }
                     video.upload_overlay_rgba(overlay_rgba, logical_w, logical_h);
                 } else {
                     video.clear_overlay();

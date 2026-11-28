@@ -5,6 +5,7 @@
 #include "xmvsf/hal/eeprom.hpp"
 #include "xmvsf/hal/input.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/secret_roster.hpp"
 #include "xmvsf/m68k/hybrid_runner.hpp"
 
@@ -52,23 +53,26 @@ struct FullMachineState {
     u64 frame_number = 0;
     u8 has_audio = 0;
     u8 has_secret_roster = 0;
+    u8 has_parry = 0;
 
     hal::SaveState bus{};
     hal::Eeprom93C46::Snapshot eeprom{};
     m68k::HybridRunner::CpuSnapshot cpu{};
     audio::AudioSystem::Snapshot audio{};
     hal::SecretRoster::Snapshot secret_roster{};
+    hal::ParrySystem::Snapshot parry{};
 
     u32 checksum_crc32 = 0;
 };
 
-/// Captures a complete bit-exact machine snapshot (M68k + HAL + EEPROM + optional Z80/QSound + SecretRoster).
+/// Captures a complete bit-exact machine snapshot (M68k + HAL + EEPROM + optional Z80/QSound + SecretRoster + Parry).
 [[nodiscard]] FullMachineState capture_full_state(
     u64 frame_number,
     const hal::MemoryBus& bus,
     const m68k::HybridRunner& runner,
     const audio::AudioSystem* audio_sys = nullptr,
-    const hal::SecretRoster* secret_roster = nullptr) noexcept;
+    const hal::SecretRoster* secret_roster = nullptr,
+    const hal::ParrySystem* parry_sys = nullptr) noexcept;
 
 /// Restores a complete bit-exact machine snapshot. Returns false if CRC-32 validation fails.
 [[nodiscard]] bool restore_full_state(
@@ -76,7 +80,8 @@ struct FullMachineState {
     hal::MemoryBus& bus,
     m68k::HybridRunner& runner,
     audio::AudioSystem* audio_sys = nullptr,
-    hal::SecretRoster* secret_roster = nullptr) noexcept;
+    hal::SecretRoster* secret_roster = nullptr,
+    hal::ParrySystem* parry_sys = nullptr) noexcept;
 
 /// Computes deterministic CRC-32 across all mutable fields of `FullMachineState`.
 [[nodiscard]] u32 compute_full_state_crc32(const FullMachineState& state) noexcept;

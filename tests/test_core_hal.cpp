@@ -7,6 +7,7 @@
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
 #include "xmvsf/hal/overlay_menu.hpp"
+#include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/ppu_regs.hpp"
 #include "xmvsf/hal/ppu_renderer.hpp"
 #include "xmvsf/hal/secret_roster.hpp"
@@ -597,6 +598,7 @@ int test_gamepad_and_2p_input() {
     cfg.audio_muted = true;
     cfg.secret_roster = false;
     cfg.secret_boost = false;
+    cfg.parry_mode = hal::ParryMode::Easy;
     const std::filesystem::path tmp_ini = "/tmp/xmvsf_test_cfg.ini";
     CHECK(hal::save_runtime_config(tmp_ini, cfg));
     hal::RuntimeConfig loaded{};
@@ -605,7 +607,7 @@ int test_gamepad_and_2p_input() {
     CHECK(loaded.crt_mode == hal::CrtMode::CrtCabinet);
     CHECK(loaded.aspect_mode == hal::AspectMode::Arcade4x3);
     CHECK(loaded.widescreen && loaded.audio_muted && !loaded.fullscreen);
-    CHECK(!loaded.secret_roster && !loaded.secret_boost);
+    CHECK(!loaded.secret_roster && !loaded.secret_boost && loaded.parry_mode == hal::ParryMode::Easy);
     std::error_code ec;
     std::filesystem::remove(tmp_ini, ec);
     return 0;
@@ -734,6 +736,96 @@ int test_secret_roster() {
     return 0;
 }
 
+int test_parry_system() {
+    hal::MemoryBus bus;
+    hal::ParrySystem parry;
+    parry.set_mode(hal::ParryMode::Classic);
+
+    // Setup live battle round with P1 (facing right) vs P2
+    bus.write16(0xFF5104u, 0x0008u); // Battle mode
+    bus.write8(0xFF5000u, 0x08u);    // Live round
+    bus.write8(0xFF4220u, 0x00u);    // P1 Point active
+    bus.write8(0xFF4620u, 0x00u);    // P2 Point active
+    bus.write8(0xFF40A3u, 0x00u);    // P1 facing right (Forward = Right)
+    bus.write8(0xFF40A4u, 0x00u);    // P1 standing
+    bus.write16(0xFF4210u, 0x0090u); // P1 HP = 144
+    bus.write16(0xFF421Au, 0x0090u); // P1 Red Cap = 144
+    bus.write16(0xFF5040u, 0x0090u); // P1 HUD HP = 144
+    bus.write16(0xFF4212u, 0x0000u); // P1 Super Gauge = 0
+    bus.write8(0xFF4214u, 0x00u);    // P1 Super Level = 0
+    bus.write8(0xFF411Cu, 0x00u);    // P1 guard counter = 0
+
+    // 1. Tap Forward -> opens 10-frame High/Mid Parry window and arms Capcom $147 hook!
+    bus.input() = hal::InputState{};
+    bus.input().p1.right = true;
+    parry.pre_frame(bus);
+    CHECK(parry.window_frames(0) == 10u);
+    CHECK(bus.read8(0xFF4147u) == 2u); // $147 armed!
+
+    // Simulate incoming Mid special hit contacting guard ($11C increments + 4 chip dmg + blockstun!)
+    bus.write8(0xFF411Cu, 0x01u);    // guard contact!
+    bus.write8(0xFF40E2u, 0x00u);    // Mid height
+    bus.write8(0xFF40A0u, 0x24u);    // Ground guard state
+    bus.write16(0xFF4210u, 0x008Cu); // Took 4 chip dmg -> 140
+    bus.write16(0xFF421Au, 0x008Eu); // Red cap dropped -> 142
+    bus.write8(0xFF413Au, 0x14u);    // Blockstun timer
+    bus.write16(0xFF403Eu, 0x0010u); // Guard anim timer = 16
+    bus.write32(0xFF4014u, 0xFFFD0000u); // Pushback velocity
+
+    const u8 chain1 = parry.post_frame(bus);
+    CHECK(chain1 == 1u);
+    CHECK(parry.total_parries() == 1u);
+    CHECK(bus.read16(0xFF4210u) == 0x0090u); // 0 chip damage restored!
+    CHECK(bus.read16(0xFF421Au) == 0x0090u); // Red HP restored!
+    CHECK(bus.read32(0xFF4014u) == 0u);      // Pushback cancelled!
+    CHECK(bus.read8(0xFF4085u) == 12u);      // 12f Parry Freeze on defender!
+    CHECK(bus.read8(0xFF4485u) == 16u);      // 16f freeze on attacker (+4f advantage)!
+    CHECK(bus.read16(0xFF403Eu) == 1u);      // Instant guard recovery!
+    CHECK(bus.read16(0xFF4212u) == 14u);     // +14 Super Meter bonus!
+    CHECK(parry.needs_overlay());
+
+    // 2. Verify electric-cyan palette flash & RGBA spark/callout overlay
+    std::array<hal::Rgba8, hal::kCps2PaletteColors> pal{};
+    pal[12u * 16u + 1u] = hal::Rgba8{40, 20, 20, 255};
+    parry.apply_palette_overrides(bus, pal);
+    CHECK(pal[12u * 16u + 1u].b > 200u && pal[12u * 16u + 1u].g > 180u);
+    std::vector<u8> ov;
+    parry.render_overlay_rgba(384, 224, ov, true);
+    CHECK(ov.size() == 384u * 224u * 4u);
+
+    // 3. Instant Chain Parry (cooldown was reset on Parry #1 -> immediate Low Parry on next tap!)
+    bus.input() = hal::InputState{};
+    parry.pre_frame(bus);
+    parry.post_frame(bus);
+    bus.input().p1.down = true;
+    parry.pre_frame(bus);
+    CHECK(parry.window_frames(0) == 10u);
+    bus.write8(0xFF411Cu, 0x02u); // 2nd guard contact!
+    bus.write8(0xFF40E2u, 0x04u); // Low sweep!
+    const u8 chain2 = parry.post_frame(bus);
+    CHECK(chain2 == 2u);
+    CHECK(parry.chain_count(0) == 2u);
+
+    // 4. Attack button immediately cancels Parry window & clears $147 so punches are never eaten!
+    bus.input() = hal::InputState{};
+    parry.pre_frame(bus);
+    bus.input().p1.right = true;
+    parry.pre_frame(bus);
+    CHECK(parry.window_frames(0) == 10u);
+    bus.input().p1.lp = true;
+    parry.pre_frame(bus);
+    CHECK(parry.window_frames(0) == 0u);
+    CHECK(bus.read8(0xFF4147u) == 0u);
+
+    // 5. Snapshot roundtrip
+    const auto snap = parry.capture();
+    parry.reset();
+    CHECK(parry.total_parries() == 0u);
+    parry.restore(snap);
+    CHECK(parry.total_parries() == 2u);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -746,6 +838,7 @@ int main() {
     if (test_rollback_manager() != 0) return 1;
     if (test_gamepad_and_2p_input() != 0) return 1;
     if (test_secret_roster() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster & Rollback tests passed!\n");
+    if (test_parry_system() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster, SF3 Parry & Rollback tests passed!\n");
     return 0;
 }

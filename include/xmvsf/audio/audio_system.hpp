@@ -40,6 +40,10 @@ public:
     void set_muted(bool muted) noexcept { muted_ = muted; }
     [[nodiscard]] bool is_muted() const noexcept { return muted_; }
 
+    /// Triggers a crisp SF3: 3rd Strike metallic Parry chime mixed into live SDL output
+    /// (purely host-side presentation SFX — never alters deterministic Z80/QSound state).
+    void trigger_parry_sfx(u8 chain_count = 1u) noexcept;
+
     /// Advances Z80 (~134,144 T-states + 4 periodic 250 Hz IRQs) and synthesizes 1 CPS-2 frame (~805 stereo samples).
     /// Set `emit_sdl_audio = false` during silent GGPO rollback resimulation frames!
     void step_frame(std::vector<i16>* capture_out = nullptr, bool emit_sdl_audio = true);
@@ -84,6 +88,11 @@ private:
     std::vector<i16> frame_buf_;
     std::vector<i16> drc_buf_;
     double sample_accum_ = 0.0;
+
+    // Host-side SF3 Parry chime synthesizer state (purely cosmetic, outside rollback snapshot)
+    u32 parry_sfx_pos_ = 0;
+    u32 parry_sfx_len_ = 0;
+    double parry_sfx_pitch_ = 1.0;
 };
 
 } // namespace xmvsf::audio

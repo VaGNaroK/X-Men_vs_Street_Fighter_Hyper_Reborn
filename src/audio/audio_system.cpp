@@ -143,6 +143,14 @@ void AudioSystem::shutdown_sdl_audio() noexcept {
     }
 }
 
+void AudioSystem::trigger_parry_sfx(u8 chain_count) noexcept {
+    // 180 ms crisp crystalline metallic chime @ 48 kHz; rises gently in pitch on chain parries!
+    parry_sfx_pos_ = 0u;
+    parry_sfx_len_ = static_cast<u32>((kOutputSampleRateHz * 180) / 1000);
+    const int step = std::min(12, std::max(0, static_cast<int>(chain_count) - 1));
+    parry_sfx_pitch_ = 1.0 + static_cast<double>(step) * 0.055;
+}
+
 void AudioSystem::set_sdl_paused(bool paused) noexcept {
     if (sdl_audio_dev_ != 0) {
         SDL_PauseAudioDevice(static_cast<SDL_AudioDeviceID>(sdl_audio_dev_), paused ? 1 : 0);
@@ -187,6 +195,28 @@ void AudioSystem::step_frame(std::vector<i16>* capture_out, bool emit_sdl_audio)
     }
 
     if (emit_sdl_audio && !muted_ && sdl_audio_dev_ != 0 && !frame_buf_.empty()) {
+        // Mix optional host-side SF3 Parry metallic chime directly into the live output buffer
+        if (parry_sfx_pos_ < parry_sfx_len_) {
+            constexpr double kTwoPi = 6.283185307179586;
+            const double sr = static_cast<double>(kOutputSampleRateHz);
+            const std::size_t nframes = frame_buf_.size() / 2u;
+            for (std::size_t i = 0; i < nframes && parry_sfx_pos_ < parry_sfx_len_; ++i, ++parry_sfx_pos_) {
+                const double t = static_cast<double>(parry_sfx_pos_) / sr;
+                const double env_body  = std::exp(-t * 28.0);
+                const double env_click = std::exp(-t * 160.0);
+                const double p = parry_sfx_pitch_;
+                // Crisp metallic ring (inharmonic partials) + sharp transient attack click
+                const double s =
+                    (0.50 * std::sin(kTwoPi * 1180.0 * p * t) +
+                     0.32 * std::sin(kTwoPi * 2490.0 * p * t) +
+                     0.18 * std::sin(kTwoPi * 3920.0 * p * t)) * env_body +
+                    0.35 * std::sin(kTwoPi * 5200.0 * p * t) * env_click;
+                const i32 add = static_cast<i32>(s * 12500.0);
+                frame_buf_[i * 2u + 0u] = static_cast<i16>(std::clamp(static_cast<i32>(frame_buf_[i * 2u + 0u]) + add, -32768, 32767));
+                frame_buf_[i * 2u + 1u] = static_cast<i16>(std::clamp(static_cast<i32>(frame_buf_[i * 2u + 1u]) + add, -32768, 32767));
+            }
+        }
+
         const auto dev = static_cast<SDL_AudioDeviceID>(sdl_audio_dev_);
         const u32 queued_bytes = SDL_GetQueuedAudioSize(dev);
         // Target ~48 ms queue depth (~9,216 bytes @ 48kHz stereo S16) for zero-stutter playback across 59.64/60/144Hz monitors
