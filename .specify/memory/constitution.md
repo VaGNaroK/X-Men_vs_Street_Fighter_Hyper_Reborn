@@ -1,0 +1,37 @@
+# Constituição do Projeto — XMVSF Native PC Port (CPS-2)
+
+> Documento normativo máximo do Spec Kit. Todas as especificações (`specs/`), planos técnicos, implementações e revisões deste repositório devem obedecer a estes artigos.
+
+---
+
+## Artigo I — Engenharia Clean-Room e Desacoplamento Legal
+1. O repositório contém **exclusivamente** código-fonte original da engine, HAL, decodificadores/descriptografadores, recompilador estático M68k→C++20, emulador Z80/QSound, netcode, testes e especificações.
+2. **É estritamente proibido commitar** ROMs da Capcom (`xvs.*`, `xvse.*`, `*.zip`), chaves (`*.key`), assets extraídos (`extracted/`), código derivado de ROM (`recomp_out/`), binários de build (`build/`) ou capturas de tela (`*.png`, `*.ppm`, `*.wav`).
+3. O usuário fornece seus próprios arquivos legais da revisão alvo (*X-Men vs. Street Fighter* Euro 961023 `xmvsf`) localmente, extraídos em tempo de setup via `xmvsf_extract`.
+
+## Artigo II — Padrão de Qualidade C++20 (Zero-Warning Gate)
+1. Todo código deve compilar em **C++20** via CMake + Ninja com **0 warnings** sob `cmake/CompilerWarnings.cmake` (`-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion`).
+2. Toda nova feature ou correção de bug relevante deve adicionar ou atualizar testes unitários em `tests/test_core_hal.cpp` e passar `ctest --test-dir build --output-on-failure` em **100%**.
+
+## Artigo III — Determinismo Bit-Exact e Orçamento GGPO Rollback
+1. A simulação completa do frame (`MemoryBus` + `Eeprom93C46` + `HybridRunner` M68k + `AudioSystem` Z80/QSound + `SecretRoster` + `ParrySystem`) deve ser **100% determinística** dada a mesma sequência de `FrameInput`.
+2. Todo novo estado mutável que influencie a simulação deve possuir um `Snapshot` POD determinístico serializado em `net::FullMachineState` e incluído no cálculo de `net::compute_full_state_crc32()`.
+3. Efeitos estritamente cosméticos de saída no host (como DRC de áudio SDL, síntese de chime de Parry na saída SDL e shaders OpenGL pós-paleta) **nunca** podem alterar o estado determinístico da simulação ou da VRAM.
+4. O tempo de rollback de **8 frames** com áudio Z80+QSound ativo deve permanecer estritamente abaixo de **`16.77 ms`** (`59.637405 Hz`).
+
+## Artigo IV — Fidelidade de Hardware CPS-2 e Verificação Forense
+1. Alterações na PPU (Scroll 1/2/3, Rowscroll, Level 4 Raster IRQ, OBJ linebuffer, CRAM), no barramento M68k, no Z80/QSound ou em subsistemas acoplados à Work RAM (`SecretRoster`, `ParrySystem`) devem ser baseadas em evidência verificada (`recomp_out/`, `xmvsf_diff`, `xmvsf_rollback_bench`).
+2. O modo Arcade original deve permanecer 100% preservado e selecionável quando features extras (`Secret Roster`, `Secret Boost`, `SF3 Parry`) estiverem desligadas no Menu de Pausa (`extracted/xmvsf_config.ini`).
+
+## Artigo V — Fluxo Spec-Driven Development (Spec Kit)
+1. Toda nova feature de escopo médio/grande segue o ciclo:
+   `Specify (specs/NNN-nome/spec.md)` → `Plan (plan.md)` → `Tasks (tasks.md)` → `Implement` → `Verify` → `Commit`.
+2. Templates padronizados residem em `.specify/templates/`.
+
+## Artigo VI — Regra Obrigatória de Commit em Toda Mudança
+1. **Nenhuma mudança no projeto pode ser encerrada sem commit Git.**
+2. Antes de cada commit:
+   - Compilar com **0 warnings** (`cmake --build build`).
+   - Executar `ctest --test-dir build --output-on-failure` (e `xmvsf_rollback_bench` quando aplicável).
+   - Validar `git status --short` para confirmar ausência de assets proprietários/temporários.
+3. Usar mensagens no padrão **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`) descrevendo o *porquê* e o *escopo* da alteração.

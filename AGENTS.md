@@ -1,0 +1,33 @@
+# AGENTS.md — Regras do Projeto XMVSF Native PC Port
+
+Este repositório segue **Spec-Driven Development (Spec Kit)** com especificações em `.specify/` e `specs/`.
+Leia `.specify/memory/constitution.md` antes de projetar ou implementar qualquer mudança arquitetural.
+
+---
+
+## 1. Regra Obrigatória de Commit Git (Auto-Commit em Toda Mudança)
+
+**SEMPRE que houver qualquer alteração nos arquivos do projeto** (código-fonte, headers, CMake, testes, especificações, templates ou regras), você **DEVE**:
+
+1. **Compilar com 0 warnings:**
+   ```bash
+   cmake --build build
+   ```
+2. **Validar a suíte de testes:**
+   ```bash
+   ctest --test-dir build --output-on-failure
+   ```
+   *(Se a alteração tocar CPU M68k, HAL, PPU, Áudio, Rollback, `SecretRoster` ou `ParrySystem`, execute também `./build/xmvsf_rollback_bench --assets extracted` para comprovar determinismo 100% bit-exact.)*
+3. **Auditar `git status --short`** antes do `git add`, garantindo que **nenhum** arquivo proprietário ou temporário (`xvs.*`, `xvse.*`, `xmvsf.key`, `extracted/`, `recomp_out/`, `build/`, `*.bin`, `*.ppm`, `*.png`, `*.wav`) esteja rastreado.
+4. **Fazer o commit Git imediatamente ao concluir a mudança**, usando mensagem clara no padrão **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`), sem deixar alterações pendentes no working tree ao encerrar a tarefa.
+5. **Nunca** fazer `git push` ou operações destrutivas (`reset --hard`, `push --force`) sem pedido explícito do usuário.
+
+---
+
+## 2. Invariantes de Engenharia do Projeto
+
+- **Desacoplamento Legal (Clean-Room):** Nunca embutir nem commitar ROMs proprietárias da Capcom, chaves `.key`, assets extraídos (`extracted/`) ou código C++ gerado da ROM (`recomp_out/`).
+- **Qualidade C++20:** Padrão `C++20`, build limpo com **0 warnings** sob `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion`.
+- **Determinismo GGPO Rollback:** Todo estado mutável que afete simulação, vídeo de gameplay ou áudio determinístico deve constar em `FullMachineState` (`include/xmvsf/net/rollback.hpp`) e entrar no CRC-32 de `compute_full_state_crc32()`. Rollback de 8 frames deve permanecer abaixo do orçamento de 1 frame (`16.77 ms` @ `59.64 Hz`).
+- **Precisão de Hardware CPS-2:** Nunca chutar endereços de RAM/VRAM/CRAM do M68k — sempre validar via código recompilado (`recomp_out/`), `xmvsf_diff` ou testes unitários.
+- **Fluxo Spec Kit:** Para novas features relevantes, criar/atualizar a spec em `specs/NNN-<feature>/spec.md` seguindo os templates em `.specify/templates/` antes (ou junto) da implementação.
