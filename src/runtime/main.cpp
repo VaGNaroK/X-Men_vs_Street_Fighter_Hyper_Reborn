@@ -681,7 +681,7 @@ int main(int argc, char** argv) {
                             break;
                         }
                         case hal::MenuAction::EnterTestMenu:
-                            test_pulse_frames = 15;
+                            test_pulse_frames = 4;
                             if (audio_active) audio_sys.set_sdl_paused(false);
                             break;
                         case hal::MenuAction::ResetGame: {

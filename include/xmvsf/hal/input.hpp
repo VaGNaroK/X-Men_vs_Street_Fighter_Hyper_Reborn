@@ -61,17 +61,18 @@ public:
         return val;
     }
 
-    /// 0x804020: Start/Coin/Service/Test + P2 button 6 + EEPROM DO (active-low for buttons).
+    /// 0x804020: Start/Coin/P2 HK (high byte 0x804020) + EEPROM DO/Test/Service (low byte 0x804021).
+    /// Verified in recomp_out/: 000632 & 0782B6 (TEST = 0x804021 bit 1), 07809A & 0002B2 (SERVICE = 0x804021 bit 2).
     [[nodiscard]] u16 read_in2() const noexcept {
         u16 val = 0xFFFFu;
         if (p1.start) val &= static_cast<u16>(~0x0100u);
         if (p2.start) val &= static_cast<u16>(~0x0200u);
-        if (test)     val &= static_cast<u16>(~0x0400u);
         if (p1.coin)  val &= static_cast<u16>(~0x1000u);
         if (p2.coin)  val &= static_cast<u16>(~0x2000u);
         if (p2.hk)    val &= static_cast<u16>(~0x4000u);
-        if (service)  val &= static_cast<u16>(~0x0800u);
         if (!eeprom_do) val &= static_cast<u16>(~0x0001u);
+        if (test)       val &= static_cast<u16>(~0x0002u);
+        if (service)    val &= static_cast<u16>(~0x0004u);
         return val;
     }
 };

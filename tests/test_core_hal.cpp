@@ -530,6 +530,7 @@ int test_gamepad_and_2p_input() {
     bus.input().p1 = p1;
     bus.input().p2 = p2;
     bus.input().p2.start = true;
+    bus.input().test = true;
     bus.input().service = true;
 
     const u16 in0 = bus.read16(0x804000u);
@@ -541,10 +542,11 @@ int test_gamepad_and_2p_input() {
     CHECK((in1 & 0x0004u) == 0u);
     CHECK((in2 & 0x0100u) == 0u);
 
-    // P2: left(0x0200), down(0x0400), lp/mp/hp(0x7000), lk/mk(IN1 0x0030), start(IN2 0x0200), coin(IN2 0x2000), hk(IN2 0x4000), service(IN2 0x0800)
+    // P2: left(0x0200), down(0x0400), lp/mp/hp(0x7000), lk/mk(IN1 0x0030), start(0x0200), coin(0x2000), hk(0x4000)
+    // System (low byte 0x804021): test(0x0002), service(0x0004)
     CHECK((in0 & 0x7600u) == 0u);
     CHECK((in1 & 0x0030u) == 0u);
-    CHECK((in2 & 0x6A00u) == 0u);
+    CHECK((in2 & 0x6206u) == 0u);
 
     // 4. Display aspect-ratio viewport calculations (1080p fullscreen + windowed resize)
     const auto vp_4x3 = hal::compute_display_viewport(1920, 1080, 384, 224, hal::AspectMode::Arcade4x3);
