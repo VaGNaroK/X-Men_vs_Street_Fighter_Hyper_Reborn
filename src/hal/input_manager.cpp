@@ -21,7 +21,8 @@ void merge_gamepad_into_player(
     const GamepadSnapshot& pad,
     PlayerInput& dst,
     i16 stick_deadzone,
-    i16 trigger_threshold) noexcept {
+    i16 trigger_threshold,
+    bool assist_buttons_enabled) noexcept {
     if (!pad.connected) return;
 
     // 8-way direction: D-Pad OR Left Analog Stick
@@ -40,18 +41,24 @@ void merge_gamepad_into_player(
     if (pad.btn_b) dst.mk = true;
     if (pad.trigger_r > trigger_threshold) dst.hk = true;
 
-    // Convenience Fighting-Game Macros:
-    //   LB = 3P (LP+MP+HP) for instant Hyper Combos / Dashes
-    //   LT = 3K (LK+MK+HK) for instant 3K Hypers / Tag assists
-    if (pad.btn_lb) {
-        dst.lp = true;
-        dst.mp = true;
-        dst.hp = true;
-    }
-    if (pad.trigger_l > trigger_threshold) {
-        dst.lk = true;
-        dst.mk = true;
-        dst.hk = true;
+    if (assist_buttons_enabled) {
+        // 3v3 MvC2 Mode: dedicated Assist 1 (LB) & Assist 2 (LT) buttons!
+        if (pad.btn_lb) dst.assist1 = true;
+        if (pad.trigger_l > trigger_threshold) dst.assist2 = true;
+    } else {
+        // Classic 2v2 Arcade Macros:
+        //   LB = 3P (LP+MP+HP) for instant Hyper Combos / Dashes
+        //   LT = 3K (LK+MK+HK) for instant 3K Hypers / Tag assists
+        if (pad.btn_lb) {
+            dst.lp = true;
+            dst.mp = true;
+            dst.hp = true;
+        }
+        if (pad.trigger_l > trigger_threshold) {
+            dst.lk = true;
+            dst.mk = true;
+            dst.hk = true;
+        }
     }
 
     if (pad.btn_start) dst.start = true;
@@ -311,23 +318,27 @@ void InputManager::poll(InputState& out_input) noexcept {
         p1.lk    = ks[SDL_SCANCODE_U] != 0;
         p1.mk    = ks[SDL_SCANCODE_I] != 0;
         p1.hk    = ks[SDL_SCANCODE_O] != 0;
-        p1.coin  = ks[SDL_SCANCODE_5] != 0;
-        p1.start = ks[SDL_SCANCODE_1] != 0;
+        p1.coin    = ks[SDL_SCANCODE_5] != 0;
+        p1.start   = ks[SDL_SCANCODE_1] != 0;
+        p1.assist1 = ks[SDL_SCANCODE_Q] != 0;
+        p1.assist2 = ks[SDL_SCANCODE_E] != 0;
 
         // Player 2 Keyboard: Arrows + Numpad 4/5/6 (Punches) + Numpad 1/2/3 (Kicks) + 6 (Coin) + 2 (Start)
-        // Also supports Numpad 7/8/9 as alternative Punches and Numpad 0 / RShift for Coin/Start convenience
-        p2.up    = ks[SDL_SCANCODE_UP] != 0;
-        p2.down  = ks[SDL_SCANCODE_DOWN] != 0;
-        p2.left  = ks[SDL_SCANCODE_LEFT] != 0;
-        p2.right = ks[SDL_SCANCODE_RIGHT] != 0;
-        p2.lp    = (ks[SDL_SCANCODE_KP_4] != 0) || (ks[SDL_SCANCODE_KP_7] != 0);
-        p2.mp    = (ks[SDL_SCANCODE_KP_5] != 0) || (ks[SDL_SCANCODE_KP_8] != 0);
-        p2.hp    = (ks[SDL_SCANCODE_KP_6] != 0) || (ks[SDL_SCANCODE_KP_9] != 0);
-        p2.lk    = ks[SDL_SCANCODE_KP_1] != 0;
-        p2.mk    = ks[SDL_SCANCODE_KP_2] != 0;
-        p2.hk    = ks[SDL_SCANCODE_KP_3] != 0;
-        p2.coin  = ks[SDL_SCANCODE_6] != 0;
-        p2.start = ks[SDL_SCANCODE_2] != 0;
+        // Also supports Numpad 7/8/9 as alternative Punches and Numpad 0 / Period for Assist 1 / Assist 2
+        p2.up      = ks[SDL_SCANCODE_UP] != 0;
+        p2.down    = ks[SDL_SCANCODE_DOWN] != 0;
+        p2.left    = ks[SDL_SCANCODE_LEFT] != 0;
+        p2.right   = ks[SDL_SCANCODE_RIGHT] != 0;
+        p2.lp      = (ks[SDL_SCANCODE_KP_4] != 0) || (ks[SDL_SCANCODE_KP_7] != 0);
+        p2.mp      = (ks[SDL_SCANCODE_KP_5] != 0) || (ks[SDL_SCANCODE_KP_8] != 0);
+        p2.hp      = (ks[SDL_SCANCODE_KP_6] != 0) || (ks[SDL_SCANCODE_KP_9] != 0);
+        p2.lk      = ks[SDL_SCANCODE_KP_1] != 0;
+        p2.mk      = ks[SDL_SCANCODE_KP_2] != 0;
+        p2.hk      = ks[SDL_SCANCODE_KP_3] != 0;
+        p2.coin    = ks[SDL_SCANCODE_6] != 0;
+        p2.start   = ks[SDL_SCANCODE_2] != 0;
+        p2.assist1 = ks[SDL_SCANCODE_KP_0] != 0;
+        p2.assist2 = ks[SDL_SCANCODE_KP_PERIOD] != 0;
 
         out_input.test    = ks[SDL_SCANCODE_F2] != 0;
         out_input.service = ks[SDL_SCANCODE_9] != 0;
@@ -342,11 +353,11 @@ void InputManager::poll(InputState& out_input) noexcept {
         const GamepadSnapshot pad1 = sample_slot(1);
 
         if (!swap_pads_) {
-            merge_gamepad_into_player(pad0, p1, kDefaultStickDeadzone, kDefaultTriggerThreshold);
-            merge_gamepad_into_player(pad1, p2, kDefaultStickDeadzone, kDefaultTriggerThreshold);
+            merge_gamepad_into_player(pad0, p1, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_);
+            merge_gamepad_into_player(pad1, p2, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_);
         } else {
-            merge_gamepad_into_player(pad0, p2, kDefaultStickDeadzone, kDefaultTriggerThreshold);
-            merge_gamepad_into_player(pad1, p1, kDefaultStickDeadzone, kDefaultTriggerThreshold);
+            merge_gamepad_into_player(pad0, p2, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_);
+            merge_gamepad_into_player(pad1, p1, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_);
         }
     }
 

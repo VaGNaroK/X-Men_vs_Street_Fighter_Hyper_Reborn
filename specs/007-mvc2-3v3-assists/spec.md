@@ -1,7 +1,7 @@
 # Feature Specification: 3v3 Team Mode with MvC2-Style Assists
 
 - **Spec ID**: `007-mvc2-3v3-assists`
-- **Status**: `Draft`
+- **Status**: `In Progress (Phases 1-2 Implemented)`
 - **Mode Toggle**: Pause Menu `TEAM MODE` (`< 2V2 ARCADE >` / `< 3V3 MVC2 >`, persisted as `team_mode=2v2|3v3` in `extracted/xmvsf_config.ini`)
 
 ---

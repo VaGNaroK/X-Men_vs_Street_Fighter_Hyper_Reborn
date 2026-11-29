@@ -205,6 +205,9 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
                 if (v == "p2" || v == "1" || v == "on") out.training_mode = TrainingMode::P2Infinite;
                 else if (v == "full" || v == "2") out.training_mode = TrainingMode::Full;
                 else out.training_mode = TrainingMode::Off;
+            } else if (k == "team_mode") {
+                if (v == "3v3" || v == "mvc2" || v == "1") out.team_mode = TeamMode::Mvc2_3v3;
+                else out.team_mode = TeamMode::Arcade2v2;
             }
         }
         return true;
@@ -239,6 +242,7 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
             const char* tr = (cfg.training_mode == TrainingMode::P2Infinite) ? "p2"
                            : (cfg.training_mode == TrainingMode::Full) ? "full"
                            : "off";
+            const char* tm = (cfg.team_mode == TeamMode::Mvc2_3v3) ? "3v3" : "2v2";
             ofs << "# XMVSF Native Runtime User Settings\n"
                 << "filter=" << fl << "\n"
                 << "crt=" << cr << "\n"
@@ -250,7 +254,8 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "secret_roster=" << (cfg.secret_roster ? 1 : 0) << "\n"
                 << "secret_boost=" << (cfg.secret_boost ? 1 : 0) << "\n"
                 << "parry=" << pr << "\n"
-                << "training=" << tr << "\n";
+                << "training=" << tr << "\n"
+                << "team_mode=" << tm << "\n";
             if (!ofs) return false;
         }
         std::error_code ec;
@@ -362,33 +367,38 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
                 step_mod(static_cast<int>(cfg.training_mode), (dir == 0 ? 1 : dir), 3));
             return MenuAction::SettingsChanged;
 
-        case 12: // Save State
+        case 12: // Team Mode (2v2 Arcade / 3v3 MvC2)
+            cfg.team_mode = (cfg.team_mode == TeamMode::Mvc2_3v3)
+                ? TeamMode::Arcade2v2 : TeamMode::Mvc2_3v3;
+            return MenuAction::SettingsChanged;
+
+        case 13: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 13: // Load State
+        case 14: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 14: // Screenshot
+        case 15: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 15: // CPS-2 Test Menu
+        case 16: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 16: // Reset Game
+        case 17: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 17: // Quit
+        case 18: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -523,6 +533,7 @@ void OverlayMenu::render_rgba(
     const char* trn_str = (cfg.training_mode == TrainingMode::P2Infinite) ? "< P2 INF + TIME >"
                         : (cfg.training_mode == TrainingMode::Full) ? "< FULL HP+SUPER >"
                         : "< OFF (ARCADE) >";
+    const char* team_str = (cfg.team_mode == TeamMode::Mvc2_3v3) ? "< 3V3 MVC2 >" : "< 2V2 ARCADE >";
 
     char load_val[32]{};
     if (status.has_savestate) {
@@ -548,6 +559,7 @@ void OverlayMenu::render_rgba(
         {"SECRET BOOST",    bst_str},
         {"SF3 PARRY",       pry_str},
         {"TRAINING MODE",   trn_str},
+        {"TEAM MODE",       team_str},
         {"SAVE STATE (F5)", "CAPTURE"},
         {"LOAD STATE (F7)", load_val},
         {"SCREENSHOT",      "SAVE PPM"},
@@ -557,7 +569,7 @@ void OverlayMenu::render_rgba(
     }};
 
     const int list_y = py + 17;
-    const int row_h = 10;
+    const int row_h = 9;
     for (int i = 0; i < kItemCount; ++i) {
         const int ry = list_y + i * row_h;
         const bool sel = (i == selected_);

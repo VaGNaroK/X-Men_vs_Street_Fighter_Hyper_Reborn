@@ -38,11 +38,13 @@ struct GamepadSnapshot {
 void sanitize_socd(PlayerInput& p) noexcept;
 
 /// Merges a normalized gamepad snapshot into `PlayerInput` using Capcom 6-button CPS-2 layout.
+/// When `assist_buttons_enabled` is true (3v3 MvC2 mode), LB/LT act as dedicated Assist 1 / Assist 2.
 void merge_gamepad_into_player(
     const GamepadSnapshot& pad,
     PlayerInput& dst,
     i16 stick_deadzone = 10000,
-    i16 trigger_threshold = 8000) noexcept;
+    i16 trigger_threshold = 8000,
+    bool assist_buttons_enabled = false) noexcept;
 
 /// SDL2 USB Gamepad / Fightstick + 2-Player Keyboard Manager with hot-plug support.
 ///
@@ -77,6 +79,10 @@ public:
     void set_swap_pads(bool swap) noexcept { swap_pads_ = swap; }
     [[nodiscard]] bool pads_swapped() const noexcept { return swap_pads_; }
 
+    /// When enabled (3v3 MvC2 mode), Gamepad LB/LT map to Assist 1 / Assist 2 instead of 3P/3K macros.
+    void set_assist_buttons_enabled(bool enabled) noexcept { assist_buttons_enabled_ = enabled; }
+    [[nodiscard]] bool assist_buttons_enabled() const noexcept { return assist_buttons_enabled_; }
+
     /// Lists human-readable names of currently connected controller slots.
     [[nodiscard]] std::vector<std::string> connected_summary() const;
     [[nodiscard]] std::size_t connected_count() const noexcept;
@@ -101,6 +107,7 @@ private:
     std::array<PadSlot, kMaxSlots> slots_{};
     bool initialized_ = false;
     bool swap_pads_ = false;
+    bool assist_buttons_enabled_ = false;
 };
 
 } // namespace xmvsf::hal

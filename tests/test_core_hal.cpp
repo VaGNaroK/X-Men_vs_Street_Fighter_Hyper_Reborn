@@ -6,6 +6,7 @@
 #include "xmvsf/core/rom_manifest.hpp"
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/overlay_menu.hpp"
 #include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/ppu_regs.hpp"
@@ -936,6 +937,141 @@ int test_training_mode() {
     return 0;
 }
 
+int test_mvc2_3v3_phase1_2() {
+    // 1. Assist 1 / Assist 2 gamepad mapping (LB/LT in 3v3 mode) & FrameInput pack/unpack bits 12..13
+    hal::GamepadSnapshot pad{};
+    pad.connected = true;
+    pad.btn_lb = true;
+    pad.trigger_l = 20000;
+    hal::PlayerInput p1_3v3{};
+    hal::merge_gamepad_into_player(pad, p1_3v3, 10000, 8000, true);
+    CHECK(p1_3v3.assist1 && p1_3v3.assist2);
+    CHECK(!p1_3v3.lp && !p1_3v3.lk); // Must NOT trigger 3P/3K macros when 3v3 assist buttons enabled!
+
+    const u16 packed = net::pack_player_input(p1_3v3);
+    CHECK((packed & net::input_bit::kAssist1) != 0u);
+    CHECK((packed & net::input_bit::kAssist2) != 0u);
+    const hal::PlayerInput unpacked = net::unpack_player_input(packed);
+    CHECK(unpacked.assist1 && unpacked.assist2);
+
+    // 2. 3-Pick Character Select interception (Pick 1 -> Pick 2 -> intercepted for Pick 3!)
+    hal::MemoryBus bus;
+    // Provide synthetic ROM so load_member_into_inactive_slot reads valid deterministic table data
+    std::vector<u8> fake_rom(0x120000u, 0u);
+    // Seed ROM metadata for Akuma (0x1E): sprite_bank=0x0F, anim_ptr=0x00101234, hitbox_ptr=0x00105678
+    fake_rom[0x08A964u + 0x1Eu + 1u] = 0x0Fu;
+    fake_rom[0x08A98Au + 0x1Eu * 2u + 0u] = 0x00u;
+    fake_rom[0x08A98Au + 0x1Eu * 2u + 1u] = 0x10u;
+    fake_rom[0x08A98Au + 0x1Eu * 2u + 2u] = 0x12u;
+    fake_rom[0x08A98Au + 0x1Eu * 2u + 3u] = 0x34u;
+    fake_rom[0x08A9D6u + 0x1Eu * 2u + 0u] = 0x00u;
+    fake_rom[0x08A9D6u + 0x1Eu * 2u + 1u] = 0x10u;
+    fake_rom[0x08A9D6u + 0x1Eu * 2u + 2u] = 0x56u;
+    fake_rom[0x08A9D6u + 0x1Eu * 2u + 3u] = 0x78u;
+    bus.load_program_rom(fake_rom, fake_rom);
+
+    hal::Mvc2TeamSystem mvc;
+    mvc.set_mode(hal::TeamMode::Mvc2_3v3);
+
+    bus.write16(0xFF5104u, 0x0004u); // Char Select
+    bus.write16(0xFF5144u, 0x0002u); // Active select subphase
+    bus.write16(0xFF5146u, 0x0000u); // Picking loop
+    bus.write8(0xFF5101u, 0x01u);    // P1 joined
+    bus.write8(0xFF5183u, 0x00u);    // P1 locked_count = 0
+    bus.write16(0xFF5184u, 0x0000u); // state_word = 0 (pick 1)
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
+
+    // P1 locks Pick 1 = Ryu (0x12), Pick 2 = Cyclops (0x02) -> state_word hits 6
+    bus.write16(0xFF4052u, 0x0012u); // Ryu
+    bus.write16(0xFF4852u, 0x0002u); // Cyclops
+    bus.write8(0xFF5183u, 0x01u);
+    bus.write16(0xFF5184u, 0x0006u);
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
+    CHECK(mvc.team(0).pick3_stage == 1u);
+    CHECK(mvc.team(0).members[0].char_id == 0x0012u);
+    CHECK(mvc.team(0).members[1].char_id == 0x0002u);
+
+    // Confirm flash ends (state_word=8, done_mask=1) -> Mvc2TeamSystem intercepts for Pick #3!
+    bus.write16(0xFF5184u, 0x0008u);
+    bus.write8(0xFF5150u, 0x01u);
+    mvc.pre_frame(bus);
+    CHECK(mvc.team(0).pick3_stage == 2u);
+    CHECK(bus.read16(0xFF5184u) == 0x0004u); // Back to active cursor!
+    CHECK((bus.read8(0xFF5150u) & 0x01u) == 0u); // Done bit cleared!
+    mvc.post_frame(bus);
+
+    // Duplicate pick (Cyclops 0x02 again) must be rejected!
+    bus.write16(0xFF4852u, 0x0002u);
+    bus.write16(0xFF5184u, 0x0006u);
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
+    CHECK(mvc.team(0).pick3_stage == 2u);
+    CHECK(bus.read16(0xFF5184u) == 0x0004u);
+
+    // Valid 3rd pick: Akuma (0x1E) -> saved in members[2] & Partner slot restored to Cyclops (0x02)!
+    bus.write16(0xFF4852u, 0x001Eu);
+    bus.write16(0xFF5184u, 0x0006u);
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
+    CHECK(mvc.team(0).pick3_stage == 3u);
+    CHECK(mvc.team(0).members[2].char_id == 0x001Eu);
+    CHECK(bus.read16(0xFF4852u) == 0x0002u); // Partner restored to Member #1 (Cyclops)!
+
+    // 3. Battle Start & 3-Member KO Auto-Promotion!
+    bus.write16(0xFF5104u, 0x0008u); // Battle mode
+    bus.write8(0xFF5000u, 0x08u);    // Live round
+    bus.write16(0xFF4210u, 0x0090u); // P1 Slot A (Ryu) = 144 HP, active
+    bus.write16(0xFF421Au, 0x0090u);
+    bus.write8(0xFF4220u, 0x00u);
+    bus.write16(0xFF4A10u, 0x0090u); // P1 Slot B (Cyclops) = 144 HP, tagged out
+    bus.write16(0xFF4A1Au, 0x0090u);
+    bus.write8(0xFF4A20u, 0x01u);
+    bus.write16(0xFF4452u, 0x0000u); // P2 Slot A (Wolverine)
+    bus.write16(0xFF4C52u, 0x0014u); // P2 Slot B (Ken)
+    bus.write16(0xFF4610u, 0x0090u);
+    bus.write16(0xFF4E10u, 0x0090u);
+    bus.write8(0xFF4620u, 0x00u);
+    bus.write8(0xFF4E20u, 0x01u);
+
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
+    CHECK(mvc.living_count(0) == 3);
+    CHECK(mvc.living_count(1) == 3);
+
+    // Simulate Ryu (Slot A) KO'd & exited off-screen while Cyclops (Slot B) tags in as new Point!
+    bus.write16(0xFF4210u, 0x0000u); // Slot A = 0 HP
+    bus.write8(0xFF4220u, 0x01u);    // Slot A tagged out (exited)
+    bus.write16(0xFF4A10u, 0x0080u); // Slot B = 128 HP
+    bus.write8(0xFF4A20u, 0x00u);    // Slot B active Point!
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
+
+    // Akuma (Member #2) must now be auto-promoted into Slot A (0xFF4000) with 144 HP & ROM tables loaded!
+    CHECK(mvc.living_count(0) == 2);
+    CHECK(mvc.team(0).members[0].role == static_cast<u8>(hal::FighterRoleState::Ko));
+    CHECK(mvc.team(0).slot_member[0] == 2u);
+    CHECK(bus.read16(0xFF4052u) == 0x001Eu);       // Akuma loaded in Slot A!
+    CHECK(bus.read16(0xFF4210u) == 0x0090u);       // Full 144 HP ready for Capcom sub_00E3FC KO-swap!
+    CHECK(bus.read8(0xFF4047u) == 0x0Fu);          // Sprite bank loaded from ROM table!
+    CHECK(bus.read32(0xFF406Cu) == 0x00101234u);   // Anim ptr loaded from ROM table!
+    CHECK(bus.read32(0xFF4068u) == 0x00105678u);   // Hitbox ptr loaded from ROM table!
+    CHECK(bus.read16(0xFF4A22u) == 0x001Eu);       // Cyclops's $222 partner char ID updated to Akuma!
+
+    // 4. Stacked 3v3 HUD rendering & Snapshot roundtrip
+    std::vector<u8> ov;
+    mvc.render_overlay_rgba(384, 224, ov, true);
+    CHECK(ov.size() == 384u * 224u * 4u);
+    const auto snap = mvc.capture();
+    mvc.reset();
+    CHECK(!mvc.needs_overlay());
+    mvc.restore(snap);
+    CHECK(mvc.needs_overlay());
+    CHECK(mvc.team(0).slot_member[0] == 2u);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -950,6 +1086,7 @@ int main() {
     if (test_secret_roster() != 0) return 1;
     if (test_parry_system() != 0) return 1;
     if (test_training_mode() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster, SF3 Parry, Training & Rollback tests passed!\n");
+    if (test_mvc2_3v3_phase1_2() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster, SF3 Parry, Training, 3v3 MvC2 & Rollback tests passed!\n");
     return 0;
 }

@@ -20,25 +20,29 @@ u16 pack_player_input(const hal::PlayerInput& p) noexcept {
     if (p.lk)    b |= input_bit::kLk;
     if (p.mk)    b |= input_bit::kMk;
     if (p.hk)    b |= input_bit::kHk;
-    if (p.start) b |= input_bit::kStart;
-    if (p.coin)  b |= input_bit::kCoin;
+    if (p.start)   b |= input_bit::kStart;
+    if (p.coin)    b |= input_bit::kCoin;
+    if (p.assist1) b |= input_bit::kAssist1;
+    if (p.assist2) b |= input_bit::kAssist2;
     return b;
 }
 
 hal::PlayerInput unpack_player_input(u16 bits) noexcept {
     hal::PlayerInput p{};
-    p.right = (bits & input_bit::kRight) != 0;
-    p.left  = (bits & input_bit::kLeft)  != 0;
-    p.down  = (bits & input_bit::kDown)  != 0;
-    p.up    = (bits & input_bit::kUp)    != 0;
-    p.lp    = (bits & input_bit::kLp)    != 0;
-    p.mp    = (bits & input_bit::kMp)    != 0;
-    p.hp    = (bits & input_bit::kHp)    != 0;
-    p.lk    = (bits & input_bit::kLk)    != 0;
-    p.mk    = (bits & input_bit::kMk)    != 0;
-    p.hk    = (bits & input_bit::kHk)    != 0;
-    p.start = (bits & input_bit::kStart) != 0;
-    p.coin  = (bits & input_bit::kCoin)  != 0;
+    p.right   = (bits & input_bit::kRight)   != 0;
+    p.left    = (bits & input_bit::kLeft)    != 0;
+    p.down    = (bits & input_bit::kDown)    != 0;
+    p.up      = (bits & input_bit::kUp)      != 0;
+    p.lp      = (bits & input_bit::kLp)      != 0;
+    p.mp      = (bits & input_bit::kMp)      != 0;
+    p.hp      = (bits & input_bit::kHp)      != 0;
+    p.lk      = (bits & input_bit::kLk)      != 0;
+    p.mk      = (bits & input_bit::kMk)      != 0;
+    p.hk      = (bits & input_bit::kHk)      != 0;
+    p.start   = (bits & input_bit::kStart)   != 0;
+    p.coin    = (bits & input_bit::kCoin)    != 0;
+    p.assist1 = (bits & input_bit::kAssist1) != 0;
+    p.assist2 = (bits & input_bit::kAssist2) != 0;
     return p;
 }
 
@@ -66,6 +70,7 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
     append_raw(&state.has_secret_roster, sizeof(state.has_secret_roster));
     append_raw(&state.has_parry, sizeof(state.has_parry));
     append_raw(&state.has_training, sizeof(state.has_training));
+    append_raw(&state.has_mvc2_team, sizeof(state.has_mvc2_team));
     append_raw(&state.bus.checksum_crc32, sizeof(state.bus.checksum_crc32));
     append_raw(&state.eeprom.mem, sizeof(state.eeprom.mem));
     append_raw(&state.eeprom.state, sizeof(state.eeprom.state));
@@ -158,6 +163,33 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
         append_raw(&state.training.in_battle, sizeof(state.training.in_battle));
     }
 
+    if (state.has_mvc2_team) {
+        for (const auto& tm : state.mvc2_team.teams) {
+            for (const auto& m : tm.members) {
+                append_raw(&m.char_id, sizeof(m.char_id));
+                append_raw(&m.alt_color, sizeof(m.alt_color));
+                append_raw(&m.is_shadow, sizeof(m.is_shadow));
+                append_raw(&m.role, sizeof(m.role));
+                append_raw(&m.assist_move_id, sizeof(m.assist_move_id));
+                append_raw(&m.green_hp, sizeof(m.green_hp));
+                append_raw(&m.red_hp, sizeof(m.red_hp));
+                append_raw(&m.assist_cooldown, sizeof(m.assist_cooldown));
+                append_raw(&m.red_regen_tick, sizeof(m.red_regen_tick));
+                append_raw(&m.initialized, sizeof(m.initialized));
+            }
+            append_raw(&tm.slot_member, sizeof(tm.slot_member));
+            append_raw(&tm.point_index, sizeof(tm.point_index));
+            append_raw(&tm.active_assist_index, sizeof(tm.active_assist_index));
+            append_raw(&tm.pick3_stage, sizeof(tm.pick3_stage));
+            append_raw(&tm.prev_picking_first, sizeof(tm.prev_picking_first));
+            append_raw(&tm.dup_warn_timer, sizeof(tm.dup_warn_timer));
+            append_raw(&tm.promo_timer, sizeof(tm.promo_timer));
+        }
+        append_raw(&state.mvc2_team.in_char_select, sizeof(state.mvc2_team.in_char_select));
+        append_raw(&state.mvc2_team.in_battle, sizeof(state.mvc2_team.in_battle));
+        append_raw(&state.mvc2_team.battle_initialized, sizeof(state.mvc2_team.battle_initialized));
+    }
+
     return core::compute_crc32(digest_buf);
 }
 
@@ -168,7 +200,8 @@ FullMachineState capture_full_state(
     const audio::AudioSystem* audio_sys,
     const hal::SecretRoster* secret_roster,
     const hal::ParrySystem* parry_sys,
-    const hal::TrainingSystem* training_sys) noexcept {
+    const hal::TrainingSystem* training_sys,
+    const hal::Mvc2TeamSystem* mvc2_team) noexcept {
     FullMachineState s{};
     s.frame_number = frame_number;
     s.bus = bus.capture_state(frame_number);
@@ -190,6 +223,10 @@ FullMachineState capture_full_state(
         s.has_training = 1u;
         s.training = training_sys->capture();
     }
+    if (mvc2_team) {
+        s.has_mvc2_team = 1u;
+        s.mvc2_team = mvc2_team->capture();
+    }
     s.checksum_crc32 = compute_full_state_crc32(s);
     return s;
 }
@@ -201,7 +238,8 @@ bool restore_full_state(
     audio::AudioSystem* audio_sys,
     hal::SecretRoster* secret_roster,
     hal::ParrySystem* parry_sys,
-    hal::TrainingSystem* training_sys) noexcept {
+    hal::TrainingSystem* training_sys,
+    hal::Mvc2TeamSystem* mvc2_team) noexcept {
     if (state.magic != 0x58565242u || state.version != 1u) {
         return false;
     }
@@ -225,6 +263,9 @@ bool restore_full_state(
     }
     if (state.has_training && training_sys) {
         training_sys->restore(state.training);
+    }
+    if (state.has_mvc2_team && mvc2_team) {
+        mvc2_team->restore(state.mvc2_team);
     }
     return true;
 }

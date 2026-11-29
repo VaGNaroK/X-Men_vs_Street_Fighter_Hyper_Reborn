@@ -3,6 +3,7 @@
 #include "xmvsf/core/rom_manifest.hpp"
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/overlay_menu.hpp"
 #include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/ppu_renderer.hpp"
@@ -52,6 +53,7 @@ void print_usage(const char* argv0) {
         << "  --native                          Run statically recompiled C++20 game code (default when built)\n"
         << "  --interpreter                     Force legacy M68k interpreter mode instead of Native C++20\n"
         << "  --training [p2|full|off]          Enable Training Mode (infinite timer + P2 infinite HP)\n"
+        << "  --3v3                             Start in 3v3 MvC2 Team Mode (3 picks, 3 KOs, Assists)\n"
         << "  --no-audio                        Disable Z80 + QSound audio subsystem\n"
         << "  --eeprom <file>                   Path to 128-byte 93C46 EEPROM NVRAM (default: <assets>/xmvsf_eeprom.bin)\n"
         << "  --no-eeprom-save                  Do not persist EEPROM NVRAM changes to disk\n"
@@ -158,6 +160,7 @@ void print_controls_help(const hal::InputManager& input_mgr) {
         << "  Secrets : On AKUMA press LEFT=Zero Chun-Li, RIGHT=Shadow (toggle Secret Roster/Boost in Pause Menu)\n"
         << "  Parry   : SF3 3rd Strike Parry (tap Forward=High/Mid/Air, Down=Low; toggle Classic/Easy/Off in Menu)\n"
         << "  Training: Infinite Timer & P2 Infinite HP (toggle P2 Inf / Full HP+Super / Off in Pause Menu)\n"
+        << "  TeamMode: 2v2 Arcade / 3v3 MvC2 (3 picks, 3 KOs, Assist 1/2 = LB/LT or Q/E; toggle in Menu)\n"
         << "  Debug   : F5=Full SaveState, F6=Swap P1/P2 Pads, F7=Rollback Restore, F12=Shot, F2=Test, ESC=Quit\n";
     const auto pads = input_mgr.connected_summary();
     if (pads.empty()) {
@@ -174,13 +177,14 @@ void print_controls_help(const hal::InputManager& input_mgr) {
 int main(int argc, char** argv) {
     fs::path assets_dir = "extracted";
     hal::RuntimeConfig rt_cfg{};
-    bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false, cli_training = false;
+    bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false, cli_training = false, cli_3v3 = false;
     bool widescreen = false;
     bool fullscreen = false;
     hal::CrtMode crt_mode = hal::CrtMode::Off;
     hal::FilterMode filter_mode = hal::FilterMode::Nearest;
     hal::AspectMode aspect_mode = hal::AspectMode::Native;
     hal::TrainingMode training_mode = hal::TrainingMode::Off;
+    hal::TeamMode team_mode = hal::TeamMode::Arcade2v2;
 #ifdef XMVSF_HAS_RECOMP
     bool native_mode = true;
 #else
@@ -248,6 +252,9 @@ int main(int argc, char** argv) {
             } else {
                 training_mode = hal::TrainingMode::P2Infinite;
             }
+        } else if (arg == "--3v3") {
+            cli_3v3 = true;
+            team_mode = hal::TeamMode::Mvc2_3v3;
         } else if (arg == "--no-audio") {
             no_audio = true;
         } else if (arg == "--eeprom" && i + 1 < argc) {
@@ -377,6 +384,7 @@ int main(int argc, char** argv) {
     if (cli_aspect)     rt_cfg.aspect_mode = aspect_mode;
     if (cli_swap)       rt_cfg.swap_pads = swap_pads;
     if (cli_training)   rt_cfg.training_mode = training_mode;
+    if (cli_3v3)        rt_cfg.team_mode = team_mode;
 
     int logical_w = rt_cfg.widescreen ? 480 : hal::kCps2NativeWidth;
     const int logical_h = hal::kCps2NativeHeight;
@@ -503,6 +511,7 @@ int main(int argc, char** argv) {
         hal::PpuRenderer renderer;
         hal::InputManager input_mgr;
         input_mgr.set_swap_pads(rt_cfg.swap_pads);
+        input_mgr.set_assist_buttons_enabled(rt_cfg.team_mode == hal::TeamMode::Mvc2_3v3);
         {
             std::string input_err;
             if (!input_mgr.init(input_err)) {
@@ -529,6 +538,8 @@ int main(int argc, char** argv) {
         parry_sys.set_mode(rt_cfg.parry_mode);
         hal::TrainingSystem training_sys;
         training_sys.set_mode(rt_cfg.training_mode);
+        hal::Mvc2TeamSystem mvc2_team;
+        mvc2_team.set_mode(rt_cfg.team_mode);
         std::vector<u8> overlay_rgba;
         int test_pulse_frames = 0;
 
@@ -548,10 +559,12 @@ int main(int argc, char** argv) {
                 audio_sys.set_muted(rt_cfg.audio_muted);
             }
             input_mgr.set_swap_pads(rt_cfg.swap_pads);
+            input_mgr.set_assist_buttons_enabled(rt_cfg.team_mode == hal::TeamMode::Mvc2_3v3);
             secret_roster.set_enabled(rt_cfg.secret_roster);
             secret_roster.set_boost_enabled(rt_cfg.secret_boost);
             parry_sys.set_mode(rt_cfg.parry_mode);
             training_sys.set_mode(rt_cfg.training_mode);
+            mvc2_team.set_mode(rt_cfg.team_mode);
             (void)hal::save_runtime_config(config_path, rt_cfg);
         };
 
@@ -602,7 +615,7 @@ int main(int argc, char** argv) {
                                 rt_cfg.filter_mode = video.cycle_filter_mode();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F5) {
-                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys);
+                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team);
                                 std::printf("[FullSave] Captured frame %llu (CRC=0x%08X, %zu KB)\n",
                                             static_cast<unsigned long long>(frame),
                                             saved_full->checksum_crc32,
@@ -612,7 +625,7 @@ int main(int argc, char** argv) {
                                 rt_cfg.swap_pads = input_mgr.pads_swapped();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F7 && saved_full) {
-                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys)) {
+                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team)) {
                                     frame = saved_full->frame_number;
                                     std::printf("[Rollback] Restored full M68k+HAL+Audio state to frame %llu!\n",
                                                 static_cast<unsigned long long>(frame));
@@ -652,11 +665,11 @@ int main(int argc, char** argv) {
                             break;
                         }
                         case hal::MenuAction::SaveState:
-                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys);
+                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team);
                             menu.set_toast("SAVED FRAME " + std::to_string(frame));
                             break;
                         case hal::MenuAction::LoadState:
-                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys)) {
+                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team)) {
                                 frame = saved_full->frame_number;
                                 std::array<hal::ObjSuppressRegion, 2> supp{};
                                 const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
@@ -691,6 +704,7 @@ int main(int argc, char** argv) {
                             secret_roster.reset();
                             parry_sys.reset();
                             training_sys.reset();
+                            mvc2_team.reset();
                             if (audio_active) {
                                 bus.set_qsound_stub_enabled(false);
                                 audio_sys.reset();
@@ -716,6 +730,7 @@ int main(int argc, char** argv) {
                         if (audio_active) audio_sys.set_sdl_paused(true);
                     } else {
                         secret_roster.pre_frame(bus);
+                        mvc2_team.pre_frame(bus);
                         parry_sys.pre_frame(bus);
                         training_sys.pre_frame(bus);
                         runner.step_frame();
@@ -725,6 +740,7 @@ int main(int argc, char** argv) {
                         }
                         secret_roster.post_frame(bus);
                         training_sys.post_frame(bus);
+                        mvc2_team.post_frame(bus);
                         if (audio_active) audio_sys.step_frame();
                         ++frame;
                         if ((frame % 60u) == 0u) {
@@ -751,10 +767,15 @@ int main(int argc, char** argv) {
                     st_info.native_func_count = dispatch.size();
                     menu.render_rgba(rt_cfg, st_info, overlay_rgba);
                     video.upload_overlay_rgba(overlay_rgba, hal::OverlayMenu::kCanvasWidth, hal::OverlayMenu::kCanvasHeight);
-                } else if (secret_roster.needs_overlay() || parry_sys.needs_overlay() || training_sys.needs_overlay()) {
+                } else if (secret_roster.needs_overlay() || parry_sys.needs_overlay() ||
+                           training_sys.needs_overlay() || mvc2_team.needs_overlay()) {
                     bool cleared = false;
                     if (secret_roster.needs_overlay()) {
                         secret_roster.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, true);
+                        cleared = true;
+                    }
+                    if (mvc2_team.needs_overlay()) {
+                        mvc2_team.render_overlay_rgba(logical_w, logical_h, overlay_rgba, !cleared);
                         cleared = true;
                     }
                     if (parry_sys.needs_overlay()) {

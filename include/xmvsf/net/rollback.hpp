@@ -5,6 +5,7 @@
 #include "xmvsf/hal/eeprom.hpp"
 #include "xmvsf/hal/input.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/secret_roster.hpp"
 #include "xmvsf/hal/training_mode.hpp"
@@ -36,8 +37,10 @@ inline constexpr u16 kHp    = 1u << 6;
 inline constexpr u16 kLk    = 1u << 7;
 inline constexpr u16 kMk    = 1u << 8;
 inline constexpr u16 kHk    = 1u << 9;
-inline constexpr u16 kStart = 1u << 10;
-inline constexpr u16 kCoin  = 1u << 11;
+inline constexpr u16 kStart   = 1u << 10;
+inline constexpr u16 kCoin    = 1u << 11;
+inline constexpr u16 kAssist1 = 1u << 12;
+inline constexpr u16 kAssist2 = 1u << 13;
 } // namespace input_bit
 
 [[nodiscard]] u16 pack_player_input(const hal::PlayerInput& p) noexcept;
@@ -56,6 +59,7 @@ struct FullMachineState {
     u8 has_secret_roster = 0;
     u8 has_parry = 0;
     u8 has_training = 0;
+    u8 has_mvc2_team = 0;
 
     hal::SaveState bus{};
     hal::Eeprom93C46::Snapshot eeprom{};
@@ -64,11 +68,12 @@ struct FullMachineState {
     hal::SecretRoster::Snapshot secret_roster{};
     hal::ParrySystem::Snapshot parry{};
     hal::TrainingSystem::Snapshot training{};
+    hal::Mvc2TeamSystem::Snapshot mvc2_team{};
 
     u32 checksum_crc32 = 0;
 };
 
-/// Captures a complete bit-exact machine snapshot (M68k + HAL + EEPROM + optional Z80/QSound + SecretRoster + Parry + Training).
+/// Captures a complete bit-exact machine snapshot (M68k + HAL + EEPROM + optional Z80/QSound + extensions).
 [[nodiscard]] FullMachineState capture_full_state(
     u64 frame_number,
     const hal::MemoryBus& bus,
@@ -76,7 +81,8 @@ struct FullMachineState {
     const audio::AudioSystem* audio_sys = nullptr,
     const hal::SecretRoster* secret_roster = nullptr,
     const hal::ParrySystem* parry_sys = nullptr,
-    const hal::TrainingSystem* training_sys = nullptr) noexcept;
+    const hal::TrainingSystem* training_sys = nullptr,
+    const hal::Mvc2TeamSystem* mvc2_team = nullptr) noexcept;
 
 /// Restores a complete bit-exact machine snapshot. Returns false if CRC-32 validation fails.
 [[nodiscard]] bool restore_full_state(
@@ -86,7 +92,8 @@ struct FullMachineState {
     audio::AudioSystem* audio_sys = nullptr,
     hal::SecretRoster* secret_roster = nullptr,
     hal::ParrySystem* parry_sys = nullptr,
-    hal::TrainingSystem* training_sys = nullptr) noexcept;
+    hal::TrainingSystem* training_sys = nullptr,
+    hal::Mvc2TeamSystem* mvc2_team = nullptr) noexcept;
 
 /// Computes deterministic CRC-32 across all mutable fields of `FullMachineState`.
 [[nodiscard]] u32 compute_full_state_crc32(const FullMachineState& state) noexcept;

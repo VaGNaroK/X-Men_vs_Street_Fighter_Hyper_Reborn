@@ -18,6 +18,8 @@ struct PlayerInput {
     bool hk    = false; ///< Button 6 (Heavy Kick)
     bool start = false;
     bool coin  = false;
+    bool assist1 = false; ///< MvC2 3v3 Assist 1 (Gamepad LB / Keyboard Q / Numpad 0)
+    bool assist2 = false; ///< MvC2 3v3 Assist 2 (Gamepad LT / Keyboard E / Numpad .)
 };
 
 /// CPS-2 2-Player / 6-Button (cps2_2p6b) I/O state mapped at 0x804000, 0x804010, 0x804020.

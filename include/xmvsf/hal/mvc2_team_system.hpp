@@ -1,0 +1,126 @@
+#pragma once
+
+#include "xmvsf/core/types.hpp"
+#include "xmvsf/hal/memory_bus.hpp"
+
+#include <array>
+#include <vector>
+
+namespace xmvsf::hal {
+
+/// Team Battle mode selectable in Pause Menu / INI config.
+enum class TeamMode : u8 {
+    Arcade2v2 = 0, // Pure Arcade XMVSF (2v2 Tag)
+    Mvc2_3v3  = 1, // Marvel vs. Capcom 2 style 3v3 Team Battle (3 picks, 3 KOs, Assists)
+};
+
+/// State machine roles for each of the 6 persistent team members (3 per side).
+enum class FighterRoleState : u8 {
+    Inactive     = 0, // CHAR_INACTIVE: off-screen reserve (passively recovers red HP)
+    Point        = 1, // CHAR_POINT: primary player-controlled fighter
+    AssistEnter  = 2, // CHAR_ASSIST_ENTER: entering arena for Assist call
+    AssistAttack = 3, // CHAR_ASSIST_ATTACK: performing signature Assist attack
+    AssistHit    = 4, // CHAR_ASSIST_HIT: interrupted by opponent (1.35x punish dmg)
+    AssistExit   = 5, // CHAR_ASSIST_EXIT: leaping out of arena back to reserve
+    TagOut       = 6, // CHAR_TAG_OUT: manual/KO tag-out transition
+    TagIn        = 7, // CHAR_TAG_IN: entering arena as new Point
+    Ko           = 8, // CHAR_KO: defeated (0 HP, cannot be called or tagged in)
+};
+
+/// Persistent state for one of the 3 fighters on a team.
+struct TeamMember {
+    u16 char_id = 0x0012u;       // Doubled XMVSF char ID ($52: 0x00..0x24)
+    u8  alt_color = 0u;          // Palette variant ($217: 0 or 1)
+    u8  is_shadow = 0u;          // 1 if Shadow (Dark Charlie 0x20 via SecretRoster)
+    u8  role = static_cast<u8>(FighterRoleState::Inactive);
+    u8  assist_move_id = 0u;     // Signature assist move index (used in Phase 3)
+    u16 green_hp = 0x0090u;      // Real current green HP (0..144)
+    u16 red_hp = 0x0090u;        // Recoverable red HP cap (0..144)
+    u16 assist_cooldown = 0u;    // Frames remaining before next Assist call
+    u8  red_regen_tick = 0u;     // Off-screen passive red-HP regen divider
+    u8  initialized = 0u;        // 1 once populated for current match
+};
+
+/// Native C++20 3v3 Team & MvC2 Assist Coordinator for XMVSF.
+///
+/// Virtualizes 6 persistent `TeamMember` fighters (3 per team) onto the 4 active CPS-2
+/// hardware fighter slots (`0xFF4000`, `0xFF4400`, `0xFF4800`, `0xFF4C00`) with:
+/// - 3-Pick Character Select flow (fully compatible with `SecretRoster` Shadow & Zero Chun-Li)
+/// - 0-frame Reserve Slot Multiplexer using Capcom's verified ROM character tables
+///   (`0x08A964`, `0x08A98A`, `0x08A9D6`, `0x08AFEC`, `0x08BC6C`) & 3-palette table (`0x1145A8`)
+/// - 3-Member KO Auto-Promotion (round continues seamlessly until all 3 fighters reach 0 HP)
+/// - Stacked 3v3 Reserve HUD (2 compact reserve bars below Point bar + 3-pick select strip)
+/// - 100% deterministic POD `Snapshot` for SaveState / LoadState / GGPO Rollback.
+class Mvc2TeamSystem {
+public:
+    struct TeamState {
+        std::array<TeamMember, 3> members{};
+        std::array<u8, 2> slot_member{0u, 1u}; // Which TeamMember (0..2) currently occupies HW Slot A [0] & Slot B [1]
+        u8 point_index = 0u;                   // Active Point member (0..2)
+        u8 active_assist_index = 0xFFu;        // Active Assist member (0..2) or 0xFF if none
+        u8 pick3_stage = 0u;                   // 0=picks 1&2, 1=wait flash2, 2=picking 3rd, 3=done
+        u8 prev_picking_first = 0u;
+        u8 dup_warn_timer = 0u;
+        u8 promo_timer = 0u;                   // Brief HUD highlight when 3rd fighter loads into partner slot
+    };
+
+    struct Snapshot {
+        std::array<TeamState, 2> teams{};
+        u8 in_char_select = 0u;
+        u8 in_battle = 0u;
+        u8 battle_initialized = 0u;
+        u8 pad = 0u;
+    };
+
+    Mvc2TeamSystem() = default;
+
+    void reset() noexcept;
+
+    void set_mode(TeamMode mode) noexcept {
+        if (mode_ != mode) {
+            mode_ = mode;
+            reset();
+        }
+    }
+    [[nodiscard]] TeamMode mode() const noexcept { return mode_; }
+    [[nodiscard]] bool is_3v3() const noexcept { return mode_ == TeamMode::Mvc2_3v3; }
+
+    /// Must be called BEFORE `runner.step_frame()` (after `secret_roster.pre_frame()`).
+    void pre_frame(MemoryBus& bus) noexcept;
+
+    /// Must be called AFTER `runner.step_frame()` and `secret_roster.post_frame()`.
+    void post_frame(MemoryBus& bus) noexcept;
+
+    /// True when the 3-Pick Select strip or Stacked 3v3 Battle HUD should be composited.
+    [[nodiscard]] bool needs_overlay() const noexcept;
+
+    /// Renders either the 3-Pick Character Select team bar OR the Stacked 3v3 Battle Reserve HUD.
+    void render_overlay_rgba(
+        int canvas_w,
+        int canvas_h,
+        std::vector<u8>& out_rgba,
+        bool clear_canvas = true) const;
+
+    /// Helper: returns short uppercase arcade name for any XMVSF doubled character ID (`$52`).
+    [[nodiscard]] static const char* char_short_name(u16 char_id2, bool is_shadow = false) noexcept;
+
+    [[nodiscard]] const TeamState& team(int t) const noexcept {
+        return state_.teams[static_cast<std::size_t>(t & 1)];
+    }
+    [[nodiscard]] int living_count(int t) const noexcept;
+
+    [[nodiscard]] Snapshot capture() const noexcept { return state_; }
+    void restore(const Snapshot& snap) noexcept { state_ = snap; }
+
+private:
+    void handle_char_select_pre(MemoryBus& bus) noexcept;
+    void handle_char_select_post(MemoryBus& bus) noexcept;
+    void init_battle_teams(MemoryBus& bus) noexcept;
+    void load_member_into_inactive_slot(MemoryBus& bus, int team_idx, int hw_slot, u8 member_idx) noexcept;
+    void load_char_cram_palettes(MemoryBus& bus, u32 cram_dest, u16 char_id2, u8 alt_color) noexcept;
+
+    TeamMode mode_ = TeamMode::Arcade2v2;
+    Snapshot state_{};
+};
+
+} // namespace xmvsf::hal

@@ -37,6 +37,7 @@ add_library(cps2_hal STATIC
     src/hal/eeprom.cpp
     src/hal/input_manager.cpp
     src/hal/memory_bus.cpp
+    src/hal/mvc2_team_system.cpp
     src/hal/overlay_menu.cpp
     src/hal/parry_system.cpp
     src/hal/ppu_regs.cpp
