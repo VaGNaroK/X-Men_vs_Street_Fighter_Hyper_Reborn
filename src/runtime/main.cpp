@@ -48,7 +48,8 @@ void print_usage(const char* argv0) {
         << "  --crt [scanlines|cabinet|off]     Select CRT/Scanlines shader mode (toggle: F3)\n"
         << "  --filter <nearest|bilinear|sharp> Select pixel smoothing filter (toggle: F8)\n"
         << "  --aspect <native|4:3|stretch>     Select display aspect mode (toggle: F4)\n"
-        << "  --native                          Run statically recompiled C++20 game code (Hybrid mode)\n"
+        << "  --native                          Run statically recompiled C++20 game code (default when built)\n"
+        << "  --interpreter                     Force legacy M68k interpreter mode instead of Native C++20\n"
         << "  --no-audio                        Disable Z80 + QSound audio subsystem\n"
         << "  --eeprom <file>                   Path to 128-byte 93C46 EEPROM NVRAM (default: <assets>/xmvsf_eeprom.bin)\n"
         << "  --no-eeprom-save                  Do not persist EEPROM NVRAM changes to disk\n"
@@ -176,7 +177,11 @@ int main(int argc, char** argv) {
     hal::CrtMode crt_mode = hal::CrtMode::Off;
     hal::FilterMode filter_mode = hal::FilterMode::Nearest;
     hal::AspectMode aspect_mode = hal::AspectMode::Native;
+#ifdef XMVSF_HAS_RECOMP
+    bool native_mode = true;
+#else
     bool native_mode = false;
+#endif
     bool no_audio = false;
     bool no_eeprom_save = false;
     fs::path eeprom_path;
@@ -227,6 +232,8 @@ int main(int argc, char** argv) {
             else aspect_mode = hal::AspectMode::Native;
         } else if (arg == "--native") {
             native_mode = true;
+        } else if (arg == "--interpreter") {
+            native_mode = false;
         } else if (arg == "--no-audio") {
             no_audio = true;
         } else if (arg == "--eeprom" && i + 1 < argc) {
