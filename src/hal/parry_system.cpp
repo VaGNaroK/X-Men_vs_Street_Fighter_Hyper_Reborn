@@ -27,7 +27,7 @@ constexpr u32 kOffAccX         = 0x0018u; // long: 16.16 X accel
 constexpr u32 kOffAnimTimer    = 0x003Eu; // word: animation frame countdown (sub_001AC2)
 constexpr u32 kOffHitstop      = 0x0085u; // byte: hitstop freeze timer (sub_014BA4)
 constexpr u32 kOffStateAction  = 0x00A0u; // byte: 0x24 = Ground Guard, 0x26 = Air Guard
-constexpr u32 kOffFacing       = 0x00A3u; // byte: 0 = facing right, !=0 = facing left
+constexpr u32 kOffFacing       = 0x00A3u; // byte: 1 = facing right (opp_x >= my_x), 0 = facing left (sub_012604)
 constexpr u32 kOffPosture      = 0x00A4u; // byte: 0 = stand, 2 = crouch, 4 = airborne, 6 = downed
 constexpr u32 kOffGuardCnt     = 0x011Cu; // byte: incremented by sub_01576C on every guard contact!
 constexpr u32 kOffGuardTimer   = 0x013Au; // byte: guard/pushblock timer (set 0x14 by sub_015916)
@@ -234,9 +234,9 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
         return;
     }
 
-    const u8 ground_win = (mode_ == ParryMode::Easy) ? 12u : 10u;
-    const u8 air_win    = (mode_ == ParryMode::Easy) ? 9u  : 7u;
-    const u8 miss_cd    = (mode_ == ParryMode::Easy) ? 10u : 14u;
+    const u8 ground_win = (mode_ == ParryMode::Easy) ? 15u : 10u;
+    const u8 air_win    = (mode_ == ParryMode::Easy) ? 12u : 8u;
+    const u8 miss_cd    = (mode_ == ParryMode::Easy) ? 6u  : 10u;
 
     for (int p = 0; p < 2; ++p) {
         const std::size_t pi = static_cast<std::size_t>(p);
@@ -249,6 +249,8 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
             state_.armed_slot[pi] = 0xFFu;
         }
 
+        const u8 hitstop = bus.read8(fbase + kOffHitstop);
+
         if (state_.flash_timer[pi] > 0u) --state_.flash_timer[pi];
         if (state_.chain_timer[pi] > 0u) {
             if (--state_.chain_timer[pi] == 0u) {
@@ -256,7 +258,9 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
             }
         }
         if (state_.cooldown_frames[pi] > 0u) --state_.cooldown_frames[pi];
-        if (state_.window_frames[pi] > 0u) {
+        // Preserve active Parry window during Hitstop / Parry Freeze ($85 > 0) so players can
+        // cleanly buffer the next tap on multi-hit Super chains (authentic SF3: 3rd Strike feel).
+        if (hitstop == 0u && state_.window_frames[pi] > 0u) {
             if (--state_.window_frames[pi] == 0u) {
                 state_.window_type[pi] = static_cast<u8>(WindowType::None);
             }
@@ -264,11 +268,12 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
 
         const u16 hp = bus.read16(fbase + kOffFighterHp);
         const PlayerInput& pinp = (p == 0) ? bus.input().p1 : bus.input().p2;
-        const bool facing_left = (bus.read8(fbase + kOffFacing) != 0u);
-        const bool forward = facing_left ? pinp.left : pinp.right;
-        const bool back    = facing_left ? pinp.right : pinp.left;
+        // Verified in recomp_out/ sub_012604 (012610..012620) & 00C1A8..00C1B2:
+        // $A3(A6) == 1 when opponent_x >= my_x (facing RIGHT), 0 when facing LEFT.
+        const bool facing_right = (bus.read8(fbase + kOffFacing) != 0u);
+        const bool forward = facing_right ? pinp.right : pinp.left;
+        const bool back    = facing_right ? pinp.left  : pinp.right;
         const bool down    = pinp.down;
-        const bool up      = pinp.up;
         const bool any_atk = pinp.lp || pinp.mp || pinp.hp || pinp.lk || pinp.mk || pinp.hk;
         const bool airborne = (bus.read8(fbase + kOffPosture) == 0x04u);
 
@@ -283,7 +288,7 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
             state_.window_frames[pi] = 0u;
             state_.window_type[pi] = static_cast<u8>(WindowType::None);
         } else if (state_.cooldown_frames[pi] == 0u) {
-            if (edge_forward && (airborne || (!down && !up))) {
+            if (edge_forward && (airborne || !down)) {
                 const u8 w = airborne ? air_win : ground_win;
                 state_.window_frames[pi]   = w;
                 state_.window_type[pi]     = static_cast<u8>(WindowType::HighMid);

@@ -13,8 +13,8 @@ namespace xmvsf::hal {
 /// Street Fighter III: 3rd Strike Parry timing modes.
 enum class ParryMode : u8 {
     Off     = 0, // Pure Arcade XMVSF (Parry disabled)
-    Classic = 1, // Authentic SF3: 3rd Strike timing (10f ground / 7f air)
-    Easy    = 2, // Accessible timing (12f ground / 9f air)
+    Classic = 1, // Authentic SF3: 3rd Strike timing (10f ground / 8f air)
+    Easy    = 2, // Accessible Turbo-tuned timing (15f ground / 12f air)
 };
 
 /// Native C++20 Street Fighter III: 3rd Strike Parry Subsystem for XMVSF.

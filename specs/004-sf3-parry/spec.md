@@ -18,7 +18,7 @@ Integrate the iconic *Street Fighter III: 3rd Strike* **Parry** system into *X-M
   - `+0x3E`: Animation timer (set to `1` on parry to cancel blockstun immediately)
   - `+0x4E` / `+0x85`: Hitstop / freeze timers (`12f` defender, `16f` attacker)
   - `+0xA0`: Action state (`0x24` ground guard, `0x26` air guard)
-  - `+0xA3`: Facing direction
+  - `+0xA3`: Facing direction (`1` = facing right when `opp_x >= my_x`, `0` = facing left; verified in `sub_012604`)
   - `+0xA4`: Posture (`0x04` airborne)
   - `+0xD5`: Hitstun state
   - `+0xE2`: Incoming attack height (`0x02` high, `0x04` low, `0x00` mid)
@@ -30,13 +30,14 @@ Integrate the iconic *Street Fighter III: 3rd Strike* **Parry** system into *X-M
 
 ## 3. Functional Requirements
 - **FR-001 (Modes & Timing Windows)**: Configurable in Pause Menu (`SF3 PARRY` / `parry=` in `xmvsf_config.ini`):
-  - `Classic`: `10f` ground / `7f` air window
-  - `Easy`: `12f` ground / `9f` air window
+  - `Classic`: `10f` ground / `8f` air window (`10f` whiff cooldown)
+  - `Easy`: `15f` ground / `12f` air window (`6f` whiff cooldown)
   - `Off`: Completely disabled (`$147` untouched)
-- **FR-002 (Directional Inputs & Cancels)**:
-  - Tap **Forward** (relative to `$A3` facing) to arm High/Mid/Air Parry.
+- **FR-002 (Directional Inputs, Freeze Buffering & Cancels)**:
+  - Tap **Forward** (relative to `$A3` facing: `Right` when `$A3 != 0`, `Left` when `$A3 == 0`) to arm High/Mid/Air Parry (tolerates accidental `Up` diagonal on D-Pad/thumbstick).
   - Tap **Down** (grounded) to arm Low Parry.
-  - Pressing any attack button cancels an active parry window; cooldown prevents mash-parrying except during chained Multi-Hit Super Parries.
+  - Active Parry windows do **not** decay during Hitstop / Parry Freeze (`$85 > 0`), allowing authentic SF3 freeze-buffering for multi-hit Super Parries.
+  - Pressing any attack button or Back cancels an active parry window; cooldown prevents mash-parrying except during chained Multi-Hit Super Parries.
 - **FR-003 (Zero Damage, Pushback Cancel & Frame Advantage)**:
   - On contact while armed for the matching attack height (`$E2`), restore `$210`/`$21A` (0 damage & 0 chip damage), cancel pushback, clear blockstun (`$3E=1`, `$13A/$F1/$E4=0`), apply `12f` defender / `16f` attacker Parry Freeze (`$4E`/`$85`), and grant `+14` Super meter (`$212`).
 - **FR-004 (Multi-Hit Super Parry Chains)**:

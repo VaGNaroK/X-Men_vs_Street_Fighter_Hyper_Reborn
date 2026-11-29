@@ -741,26 +741,39 @@ int test_parry_system() {
     hal::ParrySystem parry;
     parry.set_mode(hal::ParryMode::Classic);
 
-    // Setup live battle round with P1 (facing right) vs P2
+    // Setup live battle round with P1 (facing right: $A3 == 1 per sub_012604) vs P2 (facing left: $A3 == 0)
     bus.write16(0xFF5104u, 0x0008u); // Battle mode
     bus.write8(0xFF5000u, 0x08u);    // Live round
     bus.write8(0xFF4220u, 0x00u);    // P1 Point active
     bus.write8(0xFF4620u, 0x00u);    // P2 Point active
-    bus.write8(0xFF40A3u, 0x00u);    // P1 facing right (Forward = Right)
+    bus.write8(0xFF40A3u, 0x01u);    // P1 facing right ($A3=1 -> Forward = Right, Back = Left)
+    bus.write8(0xFF44A3u, 0x00u);    // P2 facing left  ($A3=0 -> Forward = Left,  Back = Right)
     bus.write8(0xFF40A4u, 0x00u);    // P1 standing
+    bus.write8(0xFF44A4u, 0x00u);    // P2 standing
     bus.write16(0xFF4210u, 0x0090u); // P1 HP = 144
     bus.write16(0xFF421Au, 0x0090u); // P1 Red Cap = 144
     bus.write16(0xFF5040u, 0x0090u); // P1 HUD HP = 144
+    bus.write16(0xFF4610u, 0x0090u); // P2 HP = 144
     bus.write16(0xFF4212u, 0x0000u); // P1 Super Gauge = 0
     bus.write8(0xFF4214u, 0x00u);    // P1 Super Level = 0
     bus.write8(0xFF411Cu, 0x00u);    // P1 guard counter = 0
 
-    // 1. Tap Forward -> opens 10-frame High/Mid Parry window and arms Capcom $147 hook!
+    // 0. Tapping Back (Left when facing right) must NOT arm Parry!
+    bus.input() = hal::InputState{};
+    bus.input().p1.left = true;
+    parry.pre_frame(bus);
+    CHECK(parry.window_frames(0) == 0u);
+    CHECK(bus.read8(0xFF4147u) == 0u);
+
+    // 1. Tap Forward (Right for P1, Left for P2) -> opens 10-frame High/Mid Parry window and arms $147!
     bus.input() = hal::InputState{};
     bus.input().p1.right = true;
+    bus.input().p2.left = true;
     parry.pre_frame(bus);
     CHECK(parry.window_frames(0) == 10u);
-    CHECK(bus.read8(0xFF4147u) == 2u); // $147 armed!
+    CHECK(parry.window_frames(1) == 10u);
+    CHECK(bus.read8(0xFF4147u) == 2u); // P1 $147 armed!
+    CHECK(bus.read8(0xFF4547u) == 2u); // P2 $147 armed!
 
     // Simulate incoming Mid special hit contacting guard ($11C increments + 4 chip dmg + blockstun!)
     bus.write8(0xFF411Cu, 0x01u);    // guard contact!
@@ -793,13 +806,18 @@ int test_parry_system() {
     parry.render_overlay_rgba(384, 224, ov, true);
     CHECK(ov.size() == 384u * 224u * 4u);
 
-    // 3. Instant Chain Parry (cooldown was reset on Parry #1 -> immediate Low Parry on next tap!)
+    // 3. Instant Chain Parry buffered DURING Parry Freeze ($85 == 12): window must NOT decay while frozen!
     bus.input() = hal::InputState{};
     parry.pre_frame(bus);
     parry.post_frame(bus);
     bus.input().p1.down = true;
     parry.pre_frame(bus);
     CHECK(parry.window_frames(0) == 10u);
+    // Advance another frame while still in Parry Freeze ($85 > 0) -> window stays at 10!
+    bus.input() = hal::InputState{};
+    parry.pre_frame(bus);
+    CHECK(parry.window_frames(0) == 10u);
+    bus.write8(0xFF4085u, 0x00u); // Freeze ends
     bus.write8(0xFF411Cu, 0x02u); // 2nd guard contact!
     bus.write8(0xFF40E2u, 0x04u); // Low sweep!
     const u8 chain2 = parry.post_frame(bus);
@@ -807,6 +825,7 @@ int test_parry_system() {
     CHECK(parry.chain_count(0) == 2u);
 
     // 4. Attack button immediately cancels Parry window & clears $147 so punches are never eaten!
+    bus.write8(0xFF4085u, 0x00u);
     bus.input() = hal::InputState{};
     parry.pre_frame(bus);
     bus.input().p1.right = true;
@@ -817,12 +836,21 @@ int test_parry_system() {
     CHECK(parry.window_frames(0) == 0u);
     CHECK(bus.read8(0xFF4147u) == 0u);
 
-    // 5. Snapshot roundtrip
+    // 5. Easy mode grants 15f ground / 12f air window
+    parry.set_mode(hal::ParryMode::Easy);
+    parry.reset();
+    bus.input() = hal::InputState{};
+    bus.input().p1.right = true;
+    parry.pre_frame(bus);
+    CHECK(parry.window_frames(0) == 15u);
+
+    // 6. Snapshot roundtrip
+    parry.set_mode(hal::ParryMode::Classic);
     const auto snap = parry.capture();
     parry.reset();
-    CHECK(parry.total_parries() == 0u);
+    CHECK(parry.window_frames(0) == 0u);
     parry.restore(snap);
-    CHECK(parry.total_parries() == 2u);
+    CHECK(parry.window_frames(0) == 15u);
     return 0;
 }
 

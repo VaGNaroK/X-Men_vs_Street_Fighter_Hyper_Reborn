@@ -505,7 +505,7 @@ void OverlayMenu::render_rgba(
     const char* bst_str = !cfg.secret_roster ? "DISABLED"
                         : (cfg.secret_boost ? "< ON (+DMG/SPD) >" : "< OFF (NORMAL) >");
     const char* pry_str = (cfg.parry_mode == ParryMode::Off) ? "< OFF (ARCADE) >"
-                        : (cfg.parry_mode == ParryMode::Easy) ? "< EASY (12F) >"
+                        : (cfg.parry_mode == ParryMode::Easy) ? "< EASY (15F) >"
                         : "< CLASSIC (10F) >";
 
     char load_val[32]{};
