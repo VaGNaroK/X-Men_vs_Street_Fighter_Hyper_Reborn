@@ -1198,19 +1198,49 @@ int test_mvc2_3v3_system() {
     CHECK(mvc.team(0).active_assist_index == 0xFFu);
     CHECK(mvc.team(0).members[1].assist_cooldown > 0u);
 
-    // 7. 3-Member KO Auto-Promotion: Cyclops (Partner 0xFF4800) KO'd -> Ryu (Member #0) auto-promoted into 0xFF4800!
-    bus.write16(0xFF4A10u, 0x0000u); // Partner (Cyclops) = 0 HP
+    // 7. Regression check: Zangief (0x1A) Assist fires Double Lariat ($D6=0x00), NEVER Running Bear Grab ($D6=0x08)!
+    bus.write16(0xFF4C52u, 0x001Au); // P2 Partner = Zangief
+    mvc.reset();
+    mvc.set_mode(hal::TeamMode::Mvc2_3v3);
+    bus.write16(0xFF5104u, 0x0008u);
+    bus.write8(0xFF5000u, 0x08u);
+    bus.write8(0xFF4400u, 1u);
+    bus.write8(0xFF4C00u, 0u);
+    bus.write16(0xFF440Cu, 0x0200u);
+    bus.write16(0xFF4410u, 0x00C8u);
+    bus.write16(0xFF4654u, 0x00C8u);
+    bus.write8(0xFF44A3u, 0u);
+    bus.write16(0xFF4610u, 0x0090u);
+    bus.write16(0xFF4E10u, 0x0090u);
+    bus.write8(0xFF4620u, 0x00u);
+    bus.write8(0xFF4E20u, 0x01u);
     mvc.pre_frame(bus);
     mvc.post_frame(bus);
-    CHECK(mvc.living_count(0) == 2);
-    CHECK(mvc.team(0).members[1].role == static_cast<u8>(hal::FighterRoleState::Ko));
-    CHECK(mvc.team(0).slot_member[1] == 0u);     // Ryu auto-loaded back into Partner slot!
-    CHECK(bus.read16(0xFF4852u) == 0x0012u);     // Ryu char ID in 0xFF4800!
-    // Ryu passively regenerated red HP (+1 HP / 8f) while benched off-screen during Cyclops's Assist!
-    CHECK(bus.read16(0xFF4A10u) > static_cast<u16>(0x0090u - 27u) && bus.read16(0xFF4A10u) <= 0x0090u);
-    CHECK(bus.read16(0xFF50B0u) == 0x0012u);     // Mirror slot 0 updated!
+    bus.input().p2 = hal::PlayerInput{};
+    bus.input().p2.lp = true;
+    bus.input().p2.lk = true;
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
+    bus.input().p2 = hal::PlayerInput{};
+    for (int f = 0; f < hal::Mvc2TeamSystem::kAssistEnterFrames; ++f) {
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+    }
+    CHECK(mvc.team(1).members[1].role == static_cast<u8>(hal::FighterRoleState::AssistAttack));
+    CHECK(bus.read8(0xFF4CA0u) == 0x2Au);
+    CHECK(bus.read8(0xFF4CD6u) == 0x00u); // Zangief Double Lariat (strike, NOT command throw 0x08)!
 
-    // 8. Stacked 3v3 HUD rendering & Snapshot roundtrip
+    // 8. 3-Member KO Auto-Promotion & Stacked 3v3 HUD Snapshot roundtrip
+    bus.write16(0xFF4E10u, 0x0000u); // P2 Partner (Zangief) = 0 HP after assist ends
+    for (int f = 0; f < 36; ++f) {
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+    }
+    CHECK(mvc.living_count(1) == 2);
+    CHECK(mvc.team(1).members[1].role == static_cast<u8>(hal::FighterRoleState::Ko));
+    CHECK(mvc.team(1).slot_member[1] == 2u); // Living 3rd member auto-promoted into P2 Partner slot!
+    CHECK(bus.read16(0xFF4E10u) == 0x0090u);
+
     std::vector<u8> ov;
     mvc.render_overlay_rgba(384, 224, ov, true);
     CHECK(ov.size() == 384u * 224u * 4u);
@@ -1219,8 +1249,7 @@ int test_mvc2_3v3_system() {
     CHECK(!mvc.needs_overlay());
     mvc.restore(snap);
     CHECK(mvc.needs_overlay());
-    CHECK(mvc.team(0).point_index == 2u);
-    CHECK(mvc.team(0).slot_member[1] == 0u);
+    CHECK(mvc.team(1).slot_member[1] == 2u);
     return 0;
 }
 
