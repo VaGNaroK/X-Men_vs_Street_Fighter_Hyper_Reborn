@@ -1,0 +1,351 @@
+#include "xmvsf/hal/training_mode.hpp"
+#include "xmvsf/hal/ppu_regs.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdio>
+#include <string>
+
+namespace xmvsf::hal {
+
+namespace {
+
+// ============================================================================
+// Verified XMVSF (Euro 961023) CPS-2 Work RAM Addresses (A5 = 0xFF8000)
+// ============================================================================
+constexpr u32 kAddrRoundState = 0xFF5000u; // -$3000(A5): 0x08 = active live fight
+constexpr u32 kAddrTimerBcd   = 0xFF5008u; // -$2FF8(A5): Round timer BCD (0x99 = 99s, verified 00A4AC)
+constexpr u32 kAddrTimerSub   = 0xFF5009u; // -$2FF7(A5): Timer sub-second frame counter (0x28, verified 00A4B2)
+constexpr u32 kAddrGameMode   = 0xFF5104u; // -$2EFC(A5): 0x08 = Battle
+constexpr std::array<u32, 4> kAddrFighterBase = {0xFF4000u, 0xFF4400u, 0xFF4800u, 0xFF4C00u};
+constexpr std::array<u32, 2> kAddrTeamActiveHp = {0xFF5040u, 0xFF5044u};
+
+// Fighter struct offsets verified from recomp_out/
+constexpr u32 kOffHurtState    = 0x0006u; // word: 0x08 / 0x0C = hurt / dizzy
+constexpr u32 kOffPosture      = 0x00A4u; // byte: 0x06 = downed
+constexpr u32 kOffHitstun      = 0x00D5u; // byte: !=0 when in hitstun
+constexpr u32 kOffGuardFlag    = 0x00F1u; // byte: !=0 when in guardstun
+constexpr u32 kOffFighterHp    = 0x0210u; // word: real green HP (0..144)
+constexpr u32 kOffSuperGauge   = 0x0212u; // word: 0..143
+constexpr u32 kOffSuperLevel   = 0x0214u; // byte: 0..3
+constexpr u32 kOffFighterRedHp = 0x021Au; // word: red recoverable HP cap (0..144)
+constexpr u32 kOffTaggedOut    = 0x0220u; // byte: 0 = active on-screen, !=0 = tagged out
+
+constexpr u16 kMaxHp           = 0x0090u; // 144
+constexpr u16 kSafetyFloorHp   = 56u;     // Refill before step_frame if below this so no hit can KO
+constexpr u16 kRegenDelayFrames = 45u;    // ~0.75s out of hitstun before smoothly regenerating HP
+constexpr u16 kRegenRatePerFrame = 6u;    // +6 HP/frame smooth refill (~0.3s to 100%)
+constexpr u8  kMaxSuperStock   = 3u;
+
+[[nodiscard]] int find_active_fighter_slot(const MemoryBus& bus, int team) noexcept {
+    const int s0 = team & 1;
+    const int s1 = 2 + (team & 1);
+    if (bus.read8(kAddrFighterBase[static_cast<std::size_t>(s0)] + kOffTaggedOut) == 0u) return s0;
+    if (bus.read8(kAddrFighterBase[static_cast<std::size_t>(s1)] + kOffTaggedOut) == 0u) return s1;
+    return s0;
+}
+
+[[nodiscard]] bool is_fighter_busy(const MemoryBus& bus, u32 fbase) noexcept {
+    if (bus.read8(fbase + kOffHitstun) != 0u) return true;
+    if (bus.read8(fbase + kOffGuardFlag) != 0u) return true;
+    if (bus.read8(fbase + kOffPosture) == 0x06u) return true;
+    const u16 hurt = bus.read16(fbase + kOffHurtState);
+    return (hurt == 0x0008u || hurt == 0x000Cu);
+}
+
+void set_fighter_full_hp(MemoryBus& bus, int slot, int team, bool sync_hud) noexcept {
+    const u32 fbase = kAddrFighterBase[static_cast<std::size_t>(slot)];
+    bus.write16(fbase + kOffFighterHp, kMaxHp);
+    bus.write16(fbase + kOffFighterRedHp, kMaxHp);
+    if (sync_hud) {
+        bus.write16(kAddrTeamActiveHp[static_cast<std::size_t>(team & 1)], kMaxHp);
+    }
+}
+
+// ============================================================================
+// Compact 5x7 Arcade Pixel Font for Bottom-Center Training HUD
+// ============================================================================
+struct Glyph5 {
+    char ch;
+    std::array<u8, 7> rows;
+};
+
+constexpr std::array<Glyph5, 32> kTrainFont = {{
+    {' ', {0x00,0x00,0x00,0x00,0x00,0x00,0x00}},
+    {':', {0x00,0x04,0x00,0x00,0x00,0x04,0x00}},
+    {'0', {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}},
+    {'1', {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}},
+    {'2', {0x0E,0x11,0x01,0x06,0x08,0x10,0x1F}},
+    {'3', {0x0E,0x11,0x01,0x06,0x01,0x11,0x0E}},
+    {'4', {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}},
+    {'5', {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}},
+    {'6', {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}},
+    {'7', {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}},
+    {'8', {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}},
+    {'9', {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}},
+    {'A', {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}},
+    {'D', {0x1C,0x12,0x11,0x11,0x11,0x12,0x1C}},
+    {'E', {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}},
+    {'F', {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}},
+    {'G', {0x0E,0x11,0x10,0x17,0x11,0x11,0x0E}},
+    {'H', {0x11,0x11,0x11,0x1F,0x11,0x11,0x11}},
+    {'I', {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}},
+    {'L', {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}},
+    {'M', {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}},
+    {'N', {0x11,0x19,0x15,0x13,0x11,0x11,0x11}},
+    {'O', {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}},
+    {'P', {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}},
+    {'R', {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}},
+    {'S', {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}},
+    {'T', {0x1F,0x04,0x04,0x04,0x04,0x04,0x04}},
+    {'U', {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}},
+    {'+', {0x00,0x04,0x04,0x1F,0x04,0x04,0x00}},
+    {'-', {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}},
+    {'/', {0x01,0x02,0x02,0x04,0x08,0x08,0x10}},
+    {'X', {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}},
+}};
+
+const std::array<u8, 7>& glyph5(char raw) noexcept {
+    const char ch = static_cast<char>(std::toupper(static_cast<unsigned char>(raw)));
+    for (const auto& g : kTrainFont) {
+        if (g.ch == ch) return g.rows;
+    }
+    return kTrainFont[0].rows;
+}
+
+struct Col4 { u8 r, g, b, a; };
+
+void put_px(std::vector<u8>& buf, int w, int h, int x, int y, Col4 c) noexcept {
+    if (x < 0 || y < 0 || x >= w || y >= h || c.a == 0u) return;
+    const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4u;
+    if (c.a == 255u || buf[off + 3u] == 0u) {
+        buf[off + 0u] = c.r;
+        buf[off + 1u] = c.g;
+        buf[off + 2u] = c.b;
+        buf[off + 3u] = c.a;
+        return;
+    }
+    const u32 sa = c.a;
+    const u32 inv = 255u - sa;
+    buf[off + 0u] = static_cast<u8>((c.r * sa + buf[off + 0u] * inv) / 255u);
+    buf[off + 1u] = static_cast<u8>((c.g * sa + buf[off + 1u] * inv) / 255u);
+    buf[off + 2u] = static_cast<u8>((c.b * sa + buf[off + 2u] * inv) / 255u);
+    buf[off + 3u] = static_cast<u8>(std::min<u32>(255u, sa + (buf[off + 3u] * inv) / 255u));
+}
+
+void fill_rect(std::vector<u8>& buf, int w, int h, int x0, int y0, int rw, int rh, Col4 c) noexcept {
+    const int x1 = std::min(w, x0 + rw);
+    const int y1 = std::min(h, y0 + rh);
+    for (int y = std::max(0, y0); y < y1; ++y) {
+        for (int x = std::max(0, x0); x < x1; ++x) {
+            put_px(buf, w, h, x, y, c);
+        }
+    }
+}
+
+void stroke_rect(std::vector<u8>& buf, int w, int h, int x0, int y0, int rw, int rh, Col4 c) noexcept {
+    fill_rect(buf, w, h, x0, y0, rw, 1, c);
+    fill_rect(buf, w, h, x0, y0 + rh - 1, rw, 1, c);
+    fill_rect(buf, w, h, x0, y0, 1, rh, c);
+    fill_rect(buf, w, h, x0 + rw - 1, y0, 1, rh, c);
+}
+
+void draw_str5(std::vector<u8>& buf, int w, int h, int x, int y, const std::string& s, Col4 fg) noexcept {
+    int cx = x;
+    const Col4 sh{6, 12, 24, 235};
+    for (char ch : s) {
+        const auto& rows = glyph5(ch);
+        for (int ry = 0; ry < 7; ++ry) {
+            const u8 bits = rows[static_cast<std::size_t>(ry)];
+            for (int rx = 0; rx < 5; ++rx) {
+                if ((bits & (0x10u >> rx)) != 0u) {
+                    put_px(buf, w, h, cx + rx + 1, y + ry + 1, sh);
+                    put_px(buf, w, h, cx + rx, y + ry, fg);
+                }
+            }
+        }
+        cx += 6;
+    }
+}
+
+} // namespace
+
+void TrainingSystem::reset() noexcept {
+    state_ = Snapshot{};
+}
+
+void TrainingSystem::pre_frame(MemoryBus& bus) noexcept {
+    if (mode_ == TrainingMode::Off) {
+        state_.in_battle = 0u;
+        return;
+    }
+
+    const u16 game_mode   = bus.read16(kAddrGameMode);
+    const u8  round_state = bus.read8(kAddrRoundState);
+    if (game_mode != 0x0008u || round_state != 0x08u) {
+        state_.in_battle = 0u;
+        state_.idle_frames = {0u, 0u};
+        state_.p2_combo_dmg = 0u;
+        state_.p2_last_combo_dmg = 0u;
+        state_.p2_last_hit_dmg = 0u;
+        state_.dmg_display_timer = 0u;
+        return;
+    }
+
+    state_.in_battle = 1u;
+
+    // 1. Infinite Round Timer (99s, verified at 00A4AC/00A4B2)
+    bus.write8(kAddrTimerBcd, 0x99u);
+    bus.write8(kAddrTimerSub, 0x28u);
+
+    // 2. Enforce anti-KO HP safety floor for protected teams & snapshot pre-step HP
+    for (int team = 0; team < 2; ++team) {
+        const bool protected_team = (team == 1) || (mode_ == TrainingMode::Full);
+        const int active_slot = find_active_fighter_slot(bus, team);
+        const int partner_slot = (active_slot < 2) ? (active_slot + 2) : (active_slot - 2);
+        const u32 active_base = kAddrFighterBase[static_cast<std::size_t>(active_slot)];
+
+        if (protected_team) {
+            // Keep tagged-out partner topped up so tag-ins are always 100% healthy
+            set_fighter_full_hp(bus, partner_slot, team, false);
+
+            // Safety floor before frame step: guarantees no single hit/Super can ever trigger KO!
+            u16 hp = bus.read16(active_base + kOffFighterHp);
+            if (hp < kSafetyFloorHp || hp > kMaxHp) {
+                set_fighter_full_hp(bus, active_slot, team, true);
+                hp = kMaxHp;
+            }
+            state_.pre_hp[static_cast<std::size_t>(team)] = hp;
+        } else {
+            state_.pre_hp[static_cast<std::size_t>(team)] = bus.read16(active_base + kOffFighterHp);
+        }
+    }
+}
+
+void TrainingSystem::post_frame(MemoryBus& bus) noexcept {
+    if (mode_ == TrainingMode::Off || state_.in_battle == 0u) return;
+
+    const u16 game_mode   = bus.read16(kAddrGameMode);
+    const u8  round_state = bus.read8(kAddrRoundState);
+    if (game_mode != 0x0008u || round_state != 0x08u) {
+        state_.in_battle = 0u;
+        return;
+    }
+
+    // Keep Round Timer frozen post-step as well
+    bus.write8(kAddrTimerBcd, 0x99u);
+    bus.write8(kAddrTimerSub, 0x28u);
+
+    if (state_.dmg_display_timer > 0u) {
+        --state_.dmg_display_timer;
+    }
+
+    for (int team = 0; team < 2; ++team) {
+        const std::size_t ti = static_cast<std::size_t>(team);
+        const bool protected_team = (team == 1) || (mode_ == TrainingMode::Full);
+        if (!protected_team) continue;
+
+        const int active_slot = find_active_fighter_slot(bus, team);
+        const u32 fbase = kAddrFighterBase[static_cast<std::size_t>(active_slot)];
+        u16 cur_hp = bus.read16(fbase + kOffFighterHp);
+        const u16 old_hp = state_.pre_hp[ti];
+
+        bool took_damage = false;
+        if (old_hp <= kMaxHp && cur_hp < old_hp) {
+            const u16 dmg = static_cast<u16>(old_hp - cur_hp);
+            if (dmg <= 90u) {
+                took_damage = true;
+                if (team == 1) {
+                    state_.p2_combo_dmg = static_cast<u16>(std::min<u32>(999u, state_.p2_combo_dmg + dmg));
+                    state_.p2_last_hit_dmg = dmg;
+                    state_.dmg_display_timer = 150u;
+                }
+            }
+        }
+
+        // Absolute KO guard: never allow HP to sit at 0 after any hit!
+        if (cur_hp == 0u || cur_hp > kMaxHp) {
+            set_fighter_full_hp(bus, active_slot, team, true);
+            cur_hp = kMaxHp;
+        }
+
+        if (took_damage || is_fighter_busy(bus, fbase)) {
+            state_.idle_frames[ti] = 0u;
+        } else {
+            if (state_.idle_frames[ti] < 0xFFFFu) {
+                ++state_.idle_frames[ti];
+            }
+            if (state_.idle_frames[ti] >= kRegenDelayFrames) {
+                if (team == 1 && state_.p2_combo_dmg > 0u) {
+                    state_.p2_last_combo_dmg = state_.p2_combo_dmg;
+                    state_.p2_combo_dmg = 0u;
+                }
+                if (cur_hp < kMaxHp) {
+                    const u16 next_hp = static_cast<u16>(std::min<u32>(kMaxHp, static_cast<u32>(cur_hp) + kRegenRatePerFrame));
+                    bus.write16(fbase + kOffFighterHp, next_hp);
+                    bus.write16(kAddrTeamActiveHp[ti], next_hp);
+                }
+                const u16 cur_red = bus.read16(fbase + kOffFighterRedHp);
+                if (cur_red < kMaxHp) {
+                    const u16 next_red = static_cast<u16>(std::min<u32>(kMaxHp, static_cast<u32>(cur_red) + kRegenRatePerFrame));
+                    bus.write16(fbase + kOffFighterRedHp, next_red);
+                }
+            }
+        }
+    }
+
+    // In Full Training Mode, keep both teams' Super Combo gauge topped up at LV 3!
+    if (mode_ == TrainingMode::Full) {
+        for (int team = 0; team < 2; ++team) {
+            const u32 team_base = kAddrFighterBase[static_cast<std::size_t>(team)];
+            bus.write8(team_base + kOffSuperLevel, kMaxSuperStock);
+            bus.write16(team_base + kOffSuperGauge, 0u);
+        }
+    }
+}
+
+bool TrainingSystem::needs_overlay() const noexcept {
+    return mode_ != TrainingMode::Off && state_.in_battle != 0u;
+}
+
+void TrainingSystem::render_overlay_rgba(
+    int canvas_w,
+    int canvas_h,
+    std::vector<u8>& out_rgba,
+    bool clear_canvas) const {
+    if (canvas_w <= 0 || canvas_h <= 0) return;
+    const std::size_t needed = static_cast<std::size_t>(canvas_w) * static_cast<std::size_t>(canvas_h) * 4u;
+    if (clear_canvas || out_rgba.size() != needed) {
+        out_rgba.assign(needed, 0u);
+    }
+    if (!needs_overlay()) return;
+
+    char label[40]{};
+    const u16 shown_dmg = (state_.p2_combo_dmg > 0u) ? state_.p2_combo_dmg : state_.p2_last_combo_dmg;
+    if (state_.dmg_display_timer > 0u && shown_dmg > 0u) {
+        std::snprintf(label, sizeof(label), "DMG:%u HIT:%u",
+                      static_cast<unsigned>(shown_dmg),
+                      static_cast<unsigned>(state_.p2_last_hit_dmg));
+    } else if (mode_ == TrainingMode::Full) {
+        std::snprintf(label, sizeof(label), "TRAIN:FULL");
+    } else {
+        std::snprintf(label, sizeof(label), "TRAINING");
+    }
+
+    const std::string txt(label);
+    const int bw = static_cast<int>(txt.size()) * 6 + 10;
+    const int bh = 11;
+    const int bx = (canvas_w - bw) / 2;
+    const int by = canvas_h - 14;
+
+    fill_rect(out_rgba, canvas_w, canvas_h, bx, by, bw, bh, Col4{10, 22, 42, 200});
+    const Col4 border = (mode_ == TrainingMode::Full) ? Col4{255, 212, 64, 220} : Col4{88, 228, 160, 220};
+    stroke_rect(out_rgba, canvas_w, canvas_h, bx, by, bw, bh, border);
+    const Col4 fg = (state_.dmg_display_timer > 0u && shown_dmg > 0u)
+        ? Col4{255, 242, 120, 255}
+        : Col4{142, 255, 196, 255};
+    draw_str5(out_rgba, canvas_w, canvas_h, bx + 5, by + 2, txt, fg);
+}
+
+} // namespace xmvsf::hal

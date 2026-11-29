@@ -7,6 +7,7 @@
 #include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/ppu_renderer.hpp"
 #include "xmvsf/hal/secret_roster.hpp"
+#include "xmvsf/hal/training_mode.hpp"
 #include "xmvsf/hal/video_gl.hpp"
 #include "xmvsf/m68k/cpu_context.hpp"
 #include "xmvsf/m68k/hybrid_runner.hpp"
@@ -50,6 +51,7 @@ void print_usage(const char* argv0) {
         << "  --aspect <native|4:3|stretch>     Select display aspect mode (toggle: F4)\n"
         << "  --native                          Run statically recompiled C++20 game code (default when built)\n"
         << "  --interpreter                     Force legacy M68k interpreter mode instead of Native C++20\n"
+        << "  --training [p2|full|off]          Enable Training Mode (infinite timer + P2 infinite HP)\n"
         << "  --no-audio                        Disable Z80 + QSound audio subsystem\n"
         << "  --eeprom <file>                   Path to 128-byte 93C46 EEPROM NVRAM (default: <assets>/xmvsf_eeprom.bin)\n"
         << "  --no-eeprom-save                  Do not persist EEPROM NVRAM changes to disk\n"
@@ -155,6 +157,7 @@ void print_controls_help(const hal::InputManager& input_mgr) {
         << "  Menu    : Hold START 3s (Gamepad/Keys) or press TAB -> Pause & Quick Settings Menu (auto-saved!)\n"
         << "  Secrets : On AKUMA press LEFT=Zero Chun-Li, RIGHT=Shadow (toggle Secret Roster/Boost in Pause Menu)\n"
         << "  Parry   : SF3 3rd Strike Parry (tap Forward=High/Mid/Air, Down=Low; toggle Classic/Easy/Off in Menu)\n"
+        << "  Training: Infinite Timer & P2 Infinite HP (toggle P2 Inf / Full HP+Super / Off in Pause Menu)\n"
         << "  Debug   : F5=Full SaveState, F6=Swap P1/P2 Pads, F7=Rollback Restore, F12=Shot, F2=Test, ESC=Quit\n";
     const auto pads = input_mgr.connected_summary();
     if (pads.empty()) {
@@ -171,12 +174,13 @@ void print_controls_help(const hal::InputManager& input_mgr) {
 int main(int argc, char** argv) {
     fs::path assets_dir = "extracted";
     hal::RuntimeConfig rt_cfg{};
-    bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false;
+    bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false, cli_training = false;
     bool widescreen = false;
     bool fullscreen = false;
     hal::CrtMode crt_mode = hal::CrtMode::Off;
     hal::FilterMode filter_mode = hal::FilterMode::Nearest;
     hal::AspectMode aspect_mode = hal::AspectMode::Native;
+    hal::TrainingMode training_mode = hal::TrainingMode::Off;
 #ifdef XMVSF_HAS_RECOMP
     bool native_mode = true;
 #else
@@ -234,6 +238,16 @@ int main(int argc, char** argv) {
             native_mode = true;
         } else if (arg == "--interpreter") {
             native_mode = false;
+        } else if (arg == "--training") {
+            cli_training = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                const std::string tm = argv[++i];
+                if (tm == "full" || tm == "2") training_mode = hal::TrainingMode::Full;
+                else if (tm == "off" || tm == "0") training_mode = hal::TrainingMode::Off;
+                else training_mode = hal::TrainingMode::P2Infinite;
+            } else {
+                training_mode = hal::TrainingMode::P2Infinite;
+            }
         } else if (arg == "--no-audio") {
             no_audio = true;
         } else if (arg == "--eeprom" && i + 1 < argc) {
@@ -362,6 +376,7 @@ int main(int argc, char** argv) {
     if (cli_filter)     rt_cfg.filter_mode = filter_mode;
     if (cli_aspect)     rt_cfg.aspect_mode = aspect_mode;
     if (cli_swap)       rt_cfg.swap_pads = swap_pads;
+    if (cli_training)   rt_cfg.training_mode = training_mode;
 
     int logical_w = rt_cfg.widescreen ? 480 : hal::kCps2NativeWidth;
     const int logical_h = hal::kCps2NativeHeight;
@@ -512,6 +527,8 @@ int main(int argc, char** argv) {
         secret_roster.set_boost_enabled(rt_cfg.secret_boost);
         hal::ParrySystem parry_sys;
         parry_sys.set_mode(rt_cfg.parry_mode);
+        hal::TrainingSystem training_sys;
+        training_sys.set_mode(rt_cfg.training_mode);
         std::vector<u8> overlay_rgba;
         int test_pulse_frames = 0;
 
@@ -534,6 +551,7 @@ int main(int argc, char** argv) {
             secret_roster.set_enabled(rt_cfg.secret_roster);
             secret_roster.set_boost_enabled(rt_cfg.secret_boost);
             parry_sys.set_mode(rt_cfg.parry_mode);
+            training_sys.set_mode(rt_cfg.training_mode);
             (void)hal::save_runtime_config(config_path, rt_cfg);
         };
 
@@ -584,7 +602,7 @@ int main(int argc, char** argv) {
                                 rt_cfg.filter_mode = video.cycle_filter_mode();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F5) {
-                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys);
+                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys);
                                 std::printf("[FullSave] Captured frame %llu (CRC=0x%08X, %zu KB)\n",
                                             static_cast<unsigned long long>(frame),
                                             saved_full->checksum_crc32,
@@ -594,7 +612,7 @@ int main(int argc, char** argv) {
                                 rt_cfg.swap_pads = input_mgr.pads_swapped();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F7 && saved_full) {
-                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys)) {
+                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys)) {
                                     frame = saved_full->frame_number;
                                     std::printf("[Rollback] Restored full M68k+HAL+Audio state to frame %llu!\n",
                                                 static_cast<unsigned long long>(frame));
@@ -634,11 +652,11 @@ int main(int argc, char** argv) {
                             break;
                         }
                         case hal::MenuAction::SaveState:
-                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys);
+                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys);
                             menu.set_toast("SAVED FRAME " + std::to_string(frame));
                             break;
                         case hal::MenuAction::LoadState:
-                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys)) {
+                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys)) {
                                 frame = saved_full->frame_number;
                                 std::array<hal::ObjSuppressRegion, 2> supp{};
                                 const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
@@ -672,6 +690,7 @@ int main(int argc, char** argv) {
                             bus.eeprom().restore(eep_snap);
                             secret_roster.reset();
                             parry_sys.reset();
+                            training_sys.reset();
                             if (audio_active) {
                                 bus.set_qsound_stub_enabled(false);
                                 audio_sys.reset();
@@ -698,12 +717,14 @@ int main(int argc, char** argv) {
                     } else {
                         secret_roster.pre_frame(bus);
                         parry_sys.pre_frame(bus);
+                        training_sys.pre_frame(bus);
                         runner.step_frame();
                         const u8 parry_chain = parry_sys.post_frame(bus);
                         if (parry_chain > 0u && audio_active) {
                             audio_sys.trigger_parry_sfx(parry_chain);
                         }
                         secret_roster.post_frame(bus);
+                        training_sys.post_frame(bus);
                         if (audio_active) audio_sys.step_frame();
                         ++frame;
                         if ((frame % 60u) == 0u) {
@@ -730,7 +751,7 @@ int main(int argc, char** argv) {
                     st_info.native_func_count = dispatch.size();
                     menu.render_rgba(rt_cfg, st_info, overlay_rgba);
                     video.upload_overlay_rgba(overlay_rgba, hal::OverlayMenu::kCanvasWidth, hal::OverlayMenu::kCanvasHeight);
-                } else if (secret_roster.needs_overlay() || parry_sys.needs_overlay()) {
+                } else if (secret_roster.needs_overlay() || parry_sys.needs_overlay() || training_sys.needs_overlay()) {
                     bool cleared = false;
                     if (secret_roster.needs_overlay()) {
                         secret_roster.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, true);
@@ -738,6 +759,10 @@ int main(int argc, char** argv) {
                     }
                     if (parry_sys.needs_overlay()) {
                         parry_sys.render_overlay_rgba(logical_w, logical_h, overlay_rgba, !cleared);
+                        cleared = true;
+                    }
+                    if (training_sys.needs_overlay()) {
+                        training_sys.render_overlay_rgba(logical_w, logical_h, overlay_rgba, !cleared);
                     }
                     video.upload_overlay_rgba(overlay_rgba, logical_w, logical_h);
                 } else {

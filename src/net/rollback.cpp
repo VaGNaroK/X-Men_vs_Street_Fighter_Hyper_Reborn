@@ -65,6 +65,7 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
     append_raw(&state.has_audio, sizeof(state.has_audio));
     append_raw(&state.has_secret_roster, sizeof(state.has_secret_roster));
     append_raw(&state.has_parry, sizeof(state.has_parry));
+    append_raw(&state.has_training, sizeof(state.has_training));
     append_raw(&state.bus.checksum_crc32, sizeof(state.bus.checksum_crc32));
     append_raw(&state.eeprom.mem, sizeof(state.eeprom.mem));
     append_raw(&state.eeprom.state, sizeof(state.eeprom.state));
@@ -147,6 +148,16 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
         append_raw(&state.parry.total_parries, sizeof(state.parry.total_parries));
     }
 
+    if (state.has_training) {
+        append_raw(&state.training.pre_hp, sizeof(state.training.pre_hp));
+        append_raw(&state.training.idle_frames, sizeof(state.training.idle_frames));
+        append_raw(&state.training.p2_combo_dmg, sizeof(state.training.p2_combo_dmg));
+        append_raw(&state.training.p2_last_combo_dmg, sizeof(state.training.p2_last_combo_dmg));
+        append_raw(&state.training.p2_last_hit_dmg, sizeof(state.training.p2_last_hit_dmg));
+        append_raw(&state.training.dmg_display_timer, sizeof(state.training.dmg_display_timer));
+        append_raw(&state.training.in_battle, sizeof(state.training.in_battle));
+    }
+
     return core::compute_crc32(digest_buf);
 }
 
@@ -156,7 +167,8 @@ FullMachineState capture_full_state(
     const m68k::HybridRunner& runner,
     const audio::AudioSystem* audio_sys,
     const hal::SecretRoster* secret_roster,
-    const hal::ParrySystem* parry_sys) noexcept {
+    const hal::ParrySystem* parry_sys,
+    const hal::TrainingSystem* training_sys) noexcept {
     FullMachineState s{};
     s.frame_number = frame_number;
     s.bus = bus.capture_state(frame_number);
@@ -174,6 +186,10 @@ FullMachineState capture_full_state(
         s.has_parry = 1u;
         s.parry = parry_sys->capture();
     }
+    if (training_sys) {
+        s.has_training = 1u;
+        s.training = training_sys->capture();
+    }
     s.checksum_crc32 = compute_full_state_crc32(s);
     return s;
 }
@@ -184,7 +200,8 @@ bool restore_full_state(
     m68k::HybridRunner& runner,
     audio::AudioSystem* audio_sys,
     hal::SecretRoster* secret_roster,
-    hal::ParrySystem* parry_sys) noexcept {
+    hal::ParrySystem* parry_sys,
+    hal::TrainingSystem* training_sys) noexcept {
     if (state.magic != 0x58565242u || state.version != 1u) {
         return false;
     }
@@ -205,6 +222,9 @@ bool restore_full_state(
     }
     if (state.has_parry && parry_sys) {
         parry_sys->restore(state.parry);
+    }
+    if (state.has_training && training_sys) {
+        training_sys->restore(state.training);
     }
     return true;
 }

@@ -3,6 +3,7 @@
 #include "xmvsf/core/types.hpp"
 #include "xmvsf/hal/input.hpp"
 #include "xmvsf/hal/parry_system.hpp"
+#include "xmvsf/hal/training_mode.hpp"
 #include "xmvsf/hal/video_gl.hpp"
 
 #include <filesystem>
@@ -23,6 +24,7 @@ struct RuntimeConfig {
     bool secret_roster = true;
     bool secret_boost = true;
     ParryMode parry_mode = ParryMode::Classic;
+    TrainingMode training_mode = TrainingMode::Off;
 };
 
 [[nodiscard]] bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) noexcept;
@@ -100,7 +102,7 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 17;
+    static constexpr int kItemCount = 18;
 
     [[nodiscard]] MenuAction activate_or_adjust(int item, int dir, RuntimeConfig& cfg) noexcept;
 

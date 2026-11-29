@@ -1,0 +1,84 @@
+#pragma once
+
+#include "xmvsf/core/types.hpp"
+#include "xmvsf/hal/memory_bus.hpp"
+
+#include <array>
+#include <vector>
+
+namespace xmvsf::hal {
+
+/// In-game Training Mode options selectable via Pause Menu / INI config.
+enum class TrainingMode : u8 {
+    Off        = 0, // Pure Arcade XMVSF (normal timer & KO rules)
+    P2Infinite = 1, // Infinite Round Timer (99) + P2 Infinite HP (anti-KO + post-combo regen)
+    Full       = 2, // Infinite Round Timer + P1 & P2 Infinite HP + Max LV3 Super Meter
+};
+
+/// Native C++20 Training Mode Subsystem for XMVSF.
+///
+/// Verified CPS-2 RAM hooks (`A5 = 0xFF8000`):
+/// - `0xFF5008` (`-$2FF8(A5)`): Round timer BCD (locked to `0x99` = 99s)
+/// - `0xFF5009` (`-$2FF7(A5)`): Timer sub-second frame counter (locked to `0x28`)
+/// - Fighter `$210` (green HP), `$21A` (red cap), `$212/$214` (Super gauge/stock)
+///
+/// Features:
+/// - Anti-KO safety floor before every frame so protected fighters never trigger KO mid-combo
+/// - Smooth post-combo regeneration (`+6 HP/frame` after 45 frames out of hitstun) so real
+///   normal/special/SecretBoost damage is clearly visible on the life bar & compact HUD
+/// - 100% deterministic POD `Snapshot` for SaveState / LoadState / GGPO Rollback.
+class TrainingSystem {
+public:
+    struct Snapshot {
+        std::array<u16, 2> pre_hp{0x0090u, 0x0090u};
+        std::array<u16, 2> idle_frames{};
+        u16 p2_combo_dmg = 0;
+        u16 p2_last_combo_dmg = 0;
+        u16 p2_last_hit_dmg = 0;
+        u8  dmg_display_timer = 0;
+        u8  in_battle = 0;
+    };
+
+    TrainingSystem() = default;
+
+    void reset() noexcept;
+
+    void set_mode(TrainingMode mode) noexcept {
+        mode_ = mode;
+        if (mode_ == TrainingMode::Off) reset();
+    }
+    [[nodiscard]] TrainingMode mode() const noexcept { return mode_; }
+    [[nodiscard]] bool is_enabled() const noexcept { return mode_ != TrainingMode::Off; }
+
+    /// Must be called BEFORE `runner.step_frame()` (after `parry_sys.pre_frame()`).
+    /// Locks timer to 99, enforces anti-KO HP safety floor, tops up tagged-out partners,
+    /// and snapshots pre-step HP for exact damage measurement.
+    void pre_frame(MemoryBus& bus) noexcept;
+
+    /// Must be called AFTER `runner.step_frame()`, `parry_sys.post_frame()`, and `secret_roster.post_frame()`.
+    /// Tracks real damage dealt to P2 (including SecretBoost), prevents single-hit KO,
+    /// regenerates HP smoothly once out of hitstun, and refills Super Meter in `Full` mode.
+    void post_frame(MemoryBus& bus) noexcept;
+
+    /// True when the compact bottom-center Training Mode / Damage HUD should be drawn.
+    [[nodiscard]] bool needs_overlay() const noexcept;
+
+    /// Renders a sleek bottom-center Training Mode & Combo Damage badge into RGBA8 canvas.
+    void render_overlay_rgba(
+        int canvas_w,
+        int canvas_h,
+        std::vector<u8>& out_rgba,
+        bool clear_canvas = true) const;
+
+    [[nodiscard]] u16 p2_combo_damage() const noexcept { return state_.p2_combo_dmg; }
+    [[nodiscard]] u16 p2_last_hit_damage() const noexcept { return state_.p2_last_hit_dmg; }
+
+    [[nodiscard]] Snapshot capture() const noexcept { return state_; }
+    void restore(const Snapshot& snap) noexcept { state_ = snap; }
+
+private:
+    TrainingMode mode_ = TrainingMode::Off;
+    Snapshot state_{};
+};
+
+} // namespace xmvsf::hal

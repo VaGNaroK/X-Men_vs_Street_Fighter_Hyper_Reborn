@@ -11,6 +11,7 @@
 #include "xmvsf/hal/ppu_regs.hpp"
 #include "xmvsf/hal/ppu_renderer.hpp"
 #include "xmvsf/hal/secret_roster.hpp"
+#include "xmvsf/hal/training_mode.hpp"
 #include "xmvsf/hal/video_gl.hpp"
 #include "xmvsf/m68k/cfg_analyzer.hpp"
 #include "xmvsf/m68k/cpu_context.hpp"
@@ -854,6 +855,85 @@ int test_parry_system() {
     return 0;
 }
 
+int test_training_mode() {
+    hal::MemoryBus bus;
+    hal::TrainingSystem train;
+    train.set_mode(hal::TrainingMode::P2Infinite);
+
+    // Setup live battle round with low timer and damaged P2
+    bus.write16(0xFF5104u, 0x0008u); // Battle mode
+    bus.write8(0xFF5000u, 0x08u);    // Live round
+    bus.write8(0xFF5008u, 0x12u);    // Timer dropped to 12s
+    bus.write8(0xFF5009u, 0x03u);    // Sub-second timer low
+    bus.write8(0xFF4220u, 0x00u);    // P1 Point active
+    bus.write8(0xFF4620u, 0x00u);    // P2 Point active
+    bus.write16(0xFF4210u, 0x0090u); // P1 HP = 144
+    bus.write16(0xFF4610u, 0x0090u); // P2 Point HP = 144
+    bus.write16(0xFF461Au, 0x0090u); // P2 Red HP = 144
+    bus.write16(0xFF4E10u, 0x0020u); // P2 Partner low HP = 32
+    bus.write16(0xFF5044u, 0x0090u); // P2 HUD HP = 144
+
+    // 1. Timer locked to 99s (0x99 / 0x28) & P2 partner topped up to 144
+    train.pre_frame(bus);
+    CHECK(bus.read8(0xFF5008u) == 0x99u);
+    CHECK(bus.read8(0xFF5009u) == 0x28u);
+    CHECK(bus.read16(0xFF4E10u) == 0x0090u); // Tagged-out P2 partner topped up!
+
+    // Simulate P1 landing a 24 HP hit on P2 while in hitstun ($D5 = 1)
+    bus.write16(0xFF4610u, 0x0078u); // 144 - 24 = 120
+    bus.write16(0xFF461Au, 0x0084u);
+    bus.write8(0xFF44D5u, 0x01u);    // P2 in hitstun
+    train.post_frame(bus);
+    CHECK(train.p2_combo_damage() == 24u);
+    CHECK(train.p2_last_hit_damage() == 24u);
+    CHECK(bus.read16(0xFF4610u) == 0x0078u); // Real damage stays visible during hitstun!
+    CHECK(train.needs_overlay());
+
+    // 2. Anti-KO safety floor: if P2 drops below 56 HP before next frame, auto-refill to 144 so P2 never KOs!
+    bus.write16(0xFF4610u, 0x0028u); // 40 HP (< 56 safety floor)
+    train.pre_frame(bus);
+    CHECK(bus.read16(0xFF4610u) == 0x0090u);
+    CHECK(bus.read16(0xFF5044u) == 0x0090u);
+    // Simulate a lethal hit setting HP to 0 in a single frame -> instant KO prevention!
+    bus.write16(0xFF4610u, 0x0000u);
+    train.post_frame(bus);
+    CHECK(bus.read16(0xFF4610u) == 0x0090u);
+
+    // 3. Post-combo smooth HP regeneration once out of hitstun for 45+ frames
+    bus.write8(0xFF44D5u, 0x00u);    // Hitstun ended
+    bus.write16(0xFF4610u, 0x0078u); // 120 HP
+    bus.write16(0xFF461Au, 0x0080u); // 128 Red HP
+    for (int f = 0; f < 55; ++f) {
+        train.pre_frame(bus);
+        train.post_frame(bus);
+    }
+    CHECK(bus.read16(0xFF4610u) == 0x0090u); // Regenerated cleanly back to 144!
+    CHECK(bus.read16(0xFF461Au) == 0x0090u);
+    CHECK(bus.read16(0xFF5044u) == 0x0090u);
+
+    // 4. Full mode: keeps both teams' HP protected AND Super Level at LV 3!
+    train.set_mode(hal::TrainingMode::Full);
+    bus.write16(0xFF4210u, 0x0020u); // P1 low HP = 32
+    bus.write8(0xFF4214u, 0x00u);    // P1 Super LV 0
+    bus.write8(0xFF4614u, 0x00u);    // P2 Super LV 0
+    train.pre_frame(bus);
+    CHECK(bus.read16(0xFF4210u) == 0x0090u); // P1 protected too!
+    train.post_frame(bus);
+    CHECK(bus.read8(0xFF4214u) == 3u); // P1 LV 3 Super!
+    CHECK(bus.read8(0xFF4614u) == 3u); // P2 LV 3 Super!
+
+    // 5. Overlay rendering & Snapshot roundtrip
+    std::vector<u8> ov;
+    train.render_overlay_rgba(384, 224, ov, true);
+    CHECK(ov.size() == 384u * 224u * 4u);
+    const auto snap = train.capture();
+    train.reset();
+    CHECK(!train.needs_overlay());
+    train.restore(snap);
+    CHECK(train.needs_overlay());
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -867,6 +947,7 @@ int main() {
     if (test_gamepad_and_2p_input() != 0) return 1;
     if (test_secret_roster() != 0) return 1;
     if (test_parry_system() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster, SF3 Parry & Rollback tests passed!\n");
+    if (test_training_mode() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster, SF3 Parry, Training & Rollback tests passed!\n");
     return 0;
 }

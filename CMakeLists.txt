@@ -42,6 +42,7 @@ add_library(cps2_hal STATIC
     src/hal/ppu_regs.cpp
     src/hal/ppu_renderer.cpp
     src/hal/secret_roster.cpp
+    src/hal/training_mode.cpp
     src/hal/video_gl.cpp
 )
 target_include_directories(cps2_hal PUBLIC
