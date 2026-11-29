@@ -160,6 +160,12 @@ void M68kContext::push16(u16 v) noexcept {
 }
 
 void M68kContext::push32(u32 v) noexcept {
+    if (v == 0x00BE8Cu && mvc2_assist_shield_mask != 0u) [[unlikely]] {
+        // Shield active MvC2 Assist partner slot(s) from Capcom's vanilla Variable-Combo
+        // partner auto-swap routine (sub_011C40), while keeping native Tag-In & Var-Combo intact.
+        if ((mvc2_assist_shield_mask & 1u) != 0u) bus->write8(0xFF4800u, 0u);
+        if ((mvc2_assist_shield_mask & 2u) != 0u) bus->write8(0xFF4C00u, 0u);
+    }
     a[7] -= 4u;
     bus->write32(a[7], v);
 }

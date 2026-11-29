@@ -43,6 +43,7 @@ struct M68kContext {
     u64 cycles = 0;
     u64 cycle_limit = ~0ull;
     u8 pending_irq_mask = 0;
+    u8 mvc2_assist_shield_mask = 0; ///< Bit 0 = P1 Assist active, Bit 1 = P2 Assist active (shields partner slot from sub_011C40)
     bool stopped = false;
     bool yield_requested = false;
 
@@ -140,7 +141,13 @@ struct M68kContext {
     [[nodiscard]] u32 bset_op(u32 val, u32 bit_num, bool is_reg) noexcept;
 
     // Control flow, cooperative frame yield, & exceptions
-    void rts() noexcept { pc = pop32(); }
+    void rts() noexcept {
+        pc = pop32();
+        if (pc == 0x00BE8Cu && mvc2_assist_shield_mask != 0u) [[unlikely]] {
+            if ((mvc2_assist_shield_mask & 1u) != 0u) bus->write8(0xFF4800u, 1u);
+            if ((mvc2_assist_shield_mask & 2u) != 0u) bus->write8(0xFF4C00u, 1u);
+        }
+    }
     void rte() noexcept { const u16 new_sr = pop16(); pc = pop32(); set_sr(new_sr); }
     void rtr() noexcept { set_ccr(static_cast<u8>(pop16() & 0xFFu)); pc = pop32(); }
     void trap_exception(u32 vector_num, u32 next_pc) noexcept;

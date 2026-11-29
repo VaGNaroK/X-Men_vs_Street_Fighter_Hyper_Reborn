@@ -55,13 +55,21 @@ class Mvc2TeamSystem {
 public:
     struct TeamState {
         std::array<TeamMember, 3> members{};
-        std::array<u8, 2> slot_member{0u, 1u}; // Which TeamMember (0..2) currently occupies HW Slot A [0] & Slot B [1]
+        std::array<u8, 2> slot_member{0u, 1u}; // [0] = member in Point HW slot (FF4000/FF4400), [1] = Partner HW slot (FF4800/FF4C00)
         u8 point_index = 0u;                   // Active Point member (0..2)
         u8 active_assist_index = 0xFFu;        // Active Assist member (0..2) or 0xFF if none
         u8 pick3_stage = 0u;                   // 0=picks 1&2, 1=wait flash2, 2=picking 3rd, 3=done
         u8 prev_picking_first = 0u;
         u8 dup_warn_timer = 0u;
         u8 promo_timer = 0u;                   // Brief HUD highlight when 3rd fighter loads into partner slot
+        u8 prev_point_220 = 0u;                // Tracks $220(Point) toggle to detect Capcom sub_010250 swaps
+        std::array<u8, 2> assist_hold_frames{0u, 0u}; // Consecutive hold frames on Assist 1 (LB) & Assist 2 (LT)
+        std::array<u8, 2> assist_consumed{0u, 0u};    // 1 after hold triggered Tag-In (prevents Tap on release)
+        u8 tag_pulse_frames = 0u;              // Remaining frames to pulse clean HP+HK into native sub_013AA8
+        u8 assist_timer = 0u;                  // Frame counter within current AssistEnter/Attack/Exit phase
+        u16 assist_prev_hp = 0x0090u;          // Partner HP before current frame (for 1.35x punish delta)
+        u8 assist_was_hit = 0u;                // 1 if Assist was interrupted (strips exit invuln, extends cooldown)
+        u8 assist_dir = 1u;                    // Facing direction (1 = right, 0 = left) at Assist spawn
     };
 
     struct Snapshot {
@@ -104,10 +112,21 @@ public:
     /// Helper: returns short uppercase arcade name for any XMVSF doubled character ID (`$52`).
     [[nodiscard]] static const char* char_short_name(u16 char_id2, bool is_shadow = false) noexcept;
 
+    static constexpr u8  kHoldTagFrames       = 12u;  ///< Hold LB/LT >= 12f (~200ms) -> Direct Manual Tag-In
+    static constexpr u8  kAssistEnterFrames   = 6u;   ///< Drop-in entrance frames before firing signature special
+    static constexpr u8  kAssistMaxAttackFrms = 72u;  ///< Safety timeout before leaping out
+    static constexpr u8  kAssistExitFrames    = 14u;  ///< Leap-out exit arc frames
+    static constexpr u16 kAssistCooldownNorm  = 120u; ///< 2.0s normal Assist cooldown
+    static constexpr u16 kAssistCooldownHit   = 240u; ///< 4.0s extended Assist cooldown when punished
+
     [[nodiscard]] const TeamState& team(int t) const noexcept {
         return state_.teams[static_cast<std::size_t>(t & 1)];
     }
     [[nodiscard]] int living_count(int t) const noexcept;
+
+    /// Bitmask of teams with an active on-screen MvC2 Assist (bit 0 = P1, bit 1 = P2).
+    /// Wired into `M68kContext::mvc2_assist_shield_mask` before `runner.step_frame()`.
+    [[nodiscard]] u8 active_assist_mask() const noexcept;
 
     [[nodiscard]] Snapshot capture() const noexcept { return state_; }
     void restore(const Snapshot& snap) noexcept { state_ = snap; }
@@ -116,7 +135,11 @@ private:
     void handle_char_select_pre(MemoryBus& bus) noexcept;
     void handle_char_select_post(MemoryBus& bus) noexcept;
     void init_battle_teams(MemoryBus& bus) noexcept;
-    void load_member_into_inactive_slot(MemoryBus& bus, int team_idx, int hw_slot, u8 member_idx) noexcept;
+    void handle_battle_inputs_pre(MemoryBus& bus) noexcept;
+    void update_assist_fsm_post(MemoryBus& bus, int team_idx) noexcept;
+    void begin_assist_call(MemoryBus& bus, int team_idx, u8 target_member) noexcept;
+    void trigger_direct_tag_in(MemoryBus& bus, int team_idx, u8 target_member) noexcept;
+    void load_member_into_partner_slot(MemoryBus& bus, int team_idx, u8 member_idx) noexcept;
     void load_char_cram_palettes(MemoryBus& bus, u32 cram_dest, u16 char_id2, u8 alt_color) noexcept;
 
     TeamMode mode_ = TeamMode::Arcade2v2;

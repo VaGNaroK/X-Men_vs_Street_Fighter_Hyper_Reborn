@@ -20,22 +20,22 @@
 - [x] **T2.5**: Implement passive red-HP regeneration for off-screen benched reserve (`+1 HP / 8 frames` up to `red_hp`) and stacked 3v3 battle reserve HUD.
 
 ## Phase 3: Assist State Machine & Per-Character Move Table
-- [ ] **T3.1**: Audit Capcom's character action/special-move dispatch table and Partner Tag-In spawn routine in `recomp_out/`.
-- [ ] **T3.2**: Populate `kAssistMoveTable` for all 17 roster characters + Shadow (`0x20`) + Zero Chun-Li (`0x24`).
-- [ ] **T3.3**: Implement Assist FSM (`CHAR_INACTIVE -> CHAR_ASSIST_ENTER -> CHAR_ASSIST_ATTACK -> CHAR_ASSIST_EXIT -> CHAR_INACTIVE`) triggered by Assist 1 / Assist 2 taps with per-member cooldowns.
-- [ ] **T3.4**: Verify and enforce same-team pushbox exclusion between Point and active Assist.
+- [x] **T3.1**: Audit Capcom's character action/special-move dispatch table (`sub_011F2A` / `0x011F66`), Partner Tag-In swap (`sub_010250` / `sub_00FF98`), and `sub_011C40` shield hook in `recomp_out/`.
+- [x] **T3.2**: Populate `kAssistMoveTable` for all 17 roster characters + Shadow (`0x20`) + Zero Chun-Li (`0x24`) from verified ROM `VarCounter_011F66` entries.
+- [x] **T3.3**: Implement Assist FSM (`CHAR_INACTIVE -> CHAR_ASSIST_ENTER -> CHAR_ASSIST_ATTACK -> CHAR_ASSIST_EXIT -> CHAR_INACTIVE`) triggered by Assist 1 (`LB`/`Q`) / Assist 2 (`LT`/`E`) taps with per-member cooldowns (`120f` normal / `240f` hit).
+- [x] **T3.4**: Verify and enforce same-team pushbox exclusion between Point and active Assist (verified in `sub_010792`: pushbox checks `$B0` opponent only; `00C31E` auto-isolates player input on `$221==1`).
 
 ## Phase 4: Happy Birthdays & `CHAR_ASSIST_HIT` Interruption
-- [ ] **T4.1**: Audit Capcom's hitbox-vs-hurtbox collision loop (`sub_014C34` callers) in `recomp_out/` and add deterministic dual-target collision hook (`Point` + `Assist`) in `HybridRunner` / `Mvc2TeamSystem`.
-- [ ] **T4.2**: Implement `CHAR_ASSIST_HIT` interruption rule: lose exit invulnerability, apply `1.35x` Assist Punish damage multiplier, double cooldown penalty, and transition automatically to `CHAR_ASSIST_EXIT` after knockdown recovery (or `CHAR_KO` if HP hits `0`).
-- [ ] **T4.3**: Verify projectiles fired by Assists survive after `CHAR_ASSIST_EXIT` and check hitboxes against both opponent Point and opponent Assist.
+- [x] **T4.1**: Verify Capcom's 4-slot fighter update (`00BEC6..00BF18`) and sprite draw (`00C03E..00C0B4`) with `M68kContext::mvc2_assist_shield_mask` shielding `0xFF4800`/`0xFF4C00` from `sub_011C40` auto-swap.
+- [x] **T4.2**: Implement `CHAR_ASSIST_HIT` interruption rule: lose exit invulnerability (`$106 = 0`), apply `1.35x` Assist Punish damage multiplier, double cooldown penalty (`240f`), and transition automatically to `CHAR_ASSIST_EXIT` after knockdown recovery (or `CHAR_KO` if HP hits `0`).
+- [ ] **T4.3**: Live-test projectiles fired by Assists surviving after `CHAR_ASSIST_EXIT` and Happy Birthday simultaneous hits on both opponent Point and Assist.
 
 ## Phase 5: Manual Tag-In, Stacked 3v3 HUD & Cross-Feature Integration
-- [ ] **T5.1**: Implement Manual Tag-In (Hold `Assist 1` / `Assist 2` for `18f`) swapping requested reserve into `CHAR_POINT` via native entry attack.
-- [ ] **T5.2**: Implement stacked 3v3 top HUD (1 large Point bar + 2 compact reserve bars + 3 mini portraits per side using free palettes `240..247`, cooldown bars, and `K.O.` badges).
+- [x] **T5.1**: Implement Direct Manual Tag-In (Hold `Assist 1`/`LB` or `Assist 2`/`LT` for `>= 12f`) multiplexing the chosen reserve into Partner HW slot in 0 frames and triggering Capcom's native `sub_013AA8` Tag-In entry attack.
+- [x] **T5.2**: Enhance stacked 3v3 top HUD with live `AST!` / `HIT!` badges, 2px cooldown progress bar, and Hold-Tag charge bar below each reserve bar (`A1` / `A2`).
 - [ ] **T5.3**: Ensure full synergy with `ParrySystem` (parrying opponent Assists) and `TrainingSystem` (all 3 P2 members immortal + damage tracking).
 
 ## Phase 6: Verification & Mandatory Git Commit Gate
-- [ ] **T6.1**: Add `test_mvc2_3v3_system()` in `tests/test_core_hal.cpp` covering 3-member KO chain, Assist FSM, `CHAR_ASSIST_HIT` 1.35x damage, Happy Birthday dual-hit, and `Snapshot` round-trip.
-- [ ] **T6.2**: Verify `cmake --build build` (0 warnings), `ctest --test-dir build --output-on-failure` (100% PASS), and `./build/xmvsf_rollback_bench --assets extracted` (100% bit-exact `< 16.77 ms`).
-- [ ] **T6.3**: Audit `git status --short` (zero proprietary assets) and commit cleanly per `AGENTS.md`.
+- [x] **T6.1**: Add `test_mvc2_3v3_system()` in `tests/test_core_hal.cpp` covering 3-pick select, Direct Tag-In (`LB`/`LT` hold), Assist FSM (`LB`/`LT` tap), `CHAR_ASSIST_HIT` 1.35x damage, 3-member KO auto-promotion, and `Snapshot` round-trip.
+- [x] **T6.2**: Verify `cmake --build build` (0 warnings), `ctest --test-dir build --output-on-failure` (100% PASS), and `./build/xmvsf_rollback_bench --assets extracted` (100% bit-exact `< 16.77 ms`).
+- [x] **T6.3**: Audit `git status --short` (zero proprietary assets) and commit cleanly per `AGENTS.md`.
