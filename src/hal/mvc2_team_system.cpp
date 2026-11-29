@@ -538,6 +538,8 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
 
         // 1. Handle ongoing Direct Tag-In HP+HK synthetic pulse (1f release + 2f clean press)
+        //    or LB/LT quick-tap 3P (Forward Dash) / 3K (Super Jump) pulses.
+        const bool suppress_chord = (tm.tag_pulse_frames > 0u || tm.macro_3p_frames > 0u || tm.macro_3k_frames > 0u);
         if (tm.tag_pulse_frames > 0u) {
             if (tm.tag_pulse_frames == 3u) {
                 pinp.hp = false;
@@ -551,6 +553,16 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                 pinp.hk = true;
             }
             --tm.tag_pulse_frames;
+        } else if (tm.macro_3p_frames > 0u) {
+            pinp.lp = true;
+            pinp.mp = true;
+            pinp.hp = true;
+            --tm.macro_3p_frames;
+        } else if (tm.macro_3k_frames > 0u) {
+            pinp.lk = true;
+            pinp.mk = true;
+            pinp.hk = true;
+            --tm.macro_3k_frames;
         }
 
         // 2. Drive Assist pre-frame entrance / special launch / exit motion
@@ -629,7 +641,13 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
             }
         }
 
-        // 3. Classify Assist 1 (LB) & Assist 2 (LT): Tap (<12f) = Assist Call, Hold (>=12f) = Direct Tag-In!
+        // 3. Classify Controls in 3v3 Mode:
+        //    - LP + LK (rising edge)       -> MvC2 Assist 1 (A1) Call
+        //    - MP + MK (rising edge)       -> MvC2 Assist 2 (A2) Call
+        //    - Hold LB (>= 12f, ~200ms)    -> Direct Manual Tag-In to A1
+        //    - Hold LT (>= 12f, ~200ms)    -> Direct Manual Tag-In to A2
+        //    - Quick Tap LB (< 12f release)-> 3P Macro (LP+MP+HP: Forward Dash / Advancing Guard)
+        //    - Quick Tap LT (< 12f release)-> 3K Macro (LK+MK+HK: Super Jump)
         const std::array<bool, 2> btn_held = {pinp.assist1, pinp.assist2};
         const bool point_active = (bus.read8(point_base + kOffActive) != 0u);
         const u16 point_hp      = bus.read16(point_base + kOffFighterHp);
@@ -639,6 +657,40 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         const u8 tag_cd         = bus.read8(point_base + kOffTagCooldown);
         const bool partner_busy = (bus.read8(partner_base + kOffActive) != 0u);
 
+        // 3a. LP+LK (A1) & MP+MK (A2) Assist Call Chords
+        const std::array<bool, 2> chord_now = {
+            (!suppress_chord && pinp.lp && pinp.lk),
+            (!suppress_chord && pinp.mp && pinp.mk)
+        };
+        for (int c = 0; c < 2; ++c) {
+            const std::size_t ci = static_cast<std::size_t>(c);
+            const bool rising = (chord_now[ci] && tm.prev_assist_chord[ci] == 0u);
+            tm.prev_assist_chord[ci] = chord_now[ci] ? 1u : 0u;
+            if (!rising) continue;
+
+            const u8 target_m = static_cast<u8>((tm.point_index + 1u + static_cast<u8>(c)) % 3u);
+            const auto& tmem  = tm.members[target_m];
+            const bool target_alive = (tmem.role != static_cast<u8>(FighterRoleState::Ko) && tmem.green_hp > 0u);
+
+            if (tm.active_assist_index == 0xFFu &&
+                tm.tag_pulse_frames == 0u &&
+                !partner_busy &&
+                point_active && point_hp > 0u &&
+                target_alive &&
+                tmem.assist_cooldown == 0u) {
+                begin_assist_call(bus, t, target_m);
+                // Swallow the chord buttons on the call frame so Point doesn't whiff a normal
+                if (c == 0) {
+                    pinp.lp = false;
+                    pinp.lk = false;
+                } else {
+                    pinp.mp = false;
+                    pinp.mk = false;
+                }
+            }
+        }
+
+        // 3b. LB & LT Hold (>= 12f -> Direct Tag-In A1/A2) vs Quick Tap (< 12f -> 3P Dash / 3K Super Jump)
         for (int b = 0; b < 2; ++b) {
             const std::size_t bi = static_cast<std::size_t>(b);
             const u8 target_m = static_cast<u8>((tm.point_index + 1u + static_cast<u8>(b)) % 3u);
@@ -664,17 +716,24 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                     tm.assist_consumed[bi] = 1u;
                 }
             } else {
-                // Button just released! If tapped (< kHoldTagFrames) and not consumed -> MvC2 Assist Call!
+                // Button just released! If quick tap (< kHoldTagFrames) and not consumed -> 3P (LB) or 3K (LT)!
                 if (tm.assist_hold_frames[bi] > 0u &&
                     tm.assist_hold_frames[bi] < kHoldTagFrames &&
                     tm.assist_consumed[bi] == 0u &&
-                    tm.active_assist_index == 0xFFu &&
-                    tm.tag_pulse_frames == 0u &&
-                    !partner_busy &&
-                    point_active && point_hp > 0u &&
-                    target_alive &&
-                    tmem.assist_cooldown == 0u) {
-                    begin_assist_call(bus, t, target_m);
+                    tm.tag_pulse_frames == 0u) {
+                    if (b == 0) {
+                        // LB quick tap -> 3P (Forward Dash / Advancing Guard) immediately on this frame + next 2 frames
+                        pinp.lp = true;
+                        pinp.mp = true;
+                        pinp.hp = true;
+                        tm.macro_3p_frames = 2u;
+                    } else {
+                        // LT quick tap -> 3K (Super Jump) immediately on this frame + next 2 frames
+                        pinp.lk = true;
+                        pinp.mk = true;
+                        pinp.hk = true;
+                        tm.macro_3k_frames = 2u;
+                    }
                 }
                 tm.assist_hold_frames[bi] = 0u;
                 tm.assist_consumed[bi]    = 0u;
@@ -925,7 +984,10 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.prev_point_220      = static_cast<u8>(bus.read8(point_base + kOffTeamSlotId) & 1u);
         tm.assist_hold_frames  = {0u, 0u};
         tm.assist_consumed     = {0u, 0u};
+        tm.prev_assist_chord   = {0u, 0u};
         tm.tag_pulse_frames    = 0u;
+        tm.macro_3p_frames     = 0u;
+        tm.macro_3k_frames     = 0u;
         tm.assist_timer        = 0u;
         tm.assist_prev_hp      = kMaxHp;
         tm.assist_was_hit      = 0u;
@@ -974,7 +1036,10 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
             }
             tm.assist_hold_frames = {0u, 0u};
             tm.assist_consumed    = {0u, 0u};
+            tm.prev_assist_chord  = {0u, 0u};
             tm.tag_pulse_frames   = 0u;
+            tm.macro_3p_frames    = 0u;
+            tm.macro_3k_frames    = 0u;
         }
         state_.in_battle = 0u;
         if (game_mode != 0x0008u) {

@@ -1087,20 +1087,58 @@ int test_mvc2_3v3_system() {
     mvc.post_frame(bus);
     CHECK(mvc.team(0).tag_pulse_frames == 0u);
 
-    // 5. MvC2 Assist Call via Tap LB (assist1 for 4 frames then release -> calls A1 = Ryu!)
+    // 5. LB Quick Tap (< 12f) -> 3P Macro (LP+MP+HP = Forward Dash) & LT Quick Tap -> 3K Macro (LK+MK+HK = Super Jump)!
     bus.input().p1 = hal::PlayerInput{};
     bus.input().p1.assist1 = true;
     for (int f = 0; f < 4; ++f) {
         mvc.pre_frame(bus);
         mvc.post_frame(bus);
     }
-    bus.input().p1.assist1 = false; // Release tap -> spawn Assist!
+    bus.input().p1.assist1 = false; // Release LB tap -> immediate 3P pulse!
     mvc.pre_frame(bus);
-    CHECK(mvc.team(0).active_assist_index == 0u); // A1 = (point 2 + 1) % 3 = 0 (Ryu)!
+    CHECK(bus.input().p1.lp && bus.input().p1.mp && bus.input().p1.hp);
+    CHECK(!bus.input().p1.lk && !bus.input().p1.mk && !bus.input().p1.hk);
+    CHECK(mvc.team(0).active_assist_index == 0xFFu); // Must NOT call Assist on LB tap!
+    mvc.post_frame(bus);
+    // Drain remaining 2 frames of 3P pulse
+    for (int f = 0; f < 2; ++f) {
+        bus.input().p1 = hal::PlayerInput{};
+        mvc.pre_frame(bus);
+        CHECK(bus.input().p1.lp && bus.input().p1.mp && bus.input().p1.hp);
+        mvc.post_frame(bus);
+    }
+
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p1.assist2 = true;
+    for (int f = 0; f < 4; ++f) {
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+    }
+    bus.input().p1.assist2 = false; // Release LT tap -> immediate 3K pulse!
+    mvc.pre_frame(bus);
+    CHECK(bus.input().p1.lk && bus.input().p1.mk && bus.input().p1.hk);
+    CHECK(!bus.input().p1.lp && !bus.input().p1.mp && !bus.input().p1.hp);
+    CHECK(mvc.team(0).active_assist_index == 0xFFu);
+    mvc.post_frame(bus);
+    for (int f = 0; f < 2; ++f) {
+        bus.input().p1 = hal::PlayerInput{};
+        mvc.pre_frame(bus);
+        CHECK(bus.input().p1.lk && bus.input().p1.mk && bus.input().p1.hk);
+        mvc.post_frame(bus);
+    }
+
+    // 5b. MvC2 Assist 1 Call via LP + LK chord (calls A1 = Ryu; swallows LP/LK on trigger frame!)
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p1.lp = true;
+    bus.input().p1.lk = true;
+    mvc.pre_frame(bus);
+    CHECK(!bus.input().p1.lp && !bus.input().p1.lk); // Swallowed cleanly so Point doesn't whiff a jab/kick!
+    CHECK(mvc.team(0).active_assist_index == 0u);    // A1 = (point 2 + 1) % 3 = 0 (Ryu)!
     CHECK(mvc.active_assist_mask() == 1u);
-    CHECK(bus.read8(0xFF4800u) == 1u); // Partner HW slot activated simultaneously!
+    CHECK(bus.read8(0xFF4800u) == 1u);               // Partner HW slot activated simultaneously!
     CHECK(mvc.team(0).members[0].role == static_cast<u8>(hal::FighterRoleState::AssistEnter));
     mvc.post_frame(bus);
+    bus.input().p1 = hal::PlayerInput{};
 
     // Step through AssistEnter (kAssistEnterFrames) -> transitions to AssistAttack (Ryu Hadoken: $A0=0x2A, $D6=0, $4D=4)
     for (int f = 0; f < hal::Mvc2TeamSystem::kAssistEnterFrames; ++f) {
@@ -1140,16 +1178,37 @@ int test_mvc2_3v3_system() {
     CHECK(bus.read8(0xFF4800u) == 0u); // Cleanly deactivated!
     CHECK(mvc.team(0).members[0].assist_cooldown == hal::Mvc2TeamSystem::kAssistCooldownHit - 1u);
 
-    // 7. 3-Member KO Auto-Promotion: Ryu (Partner 0xFF4800) KO'd -> Cyclops (Member #1) auto-promoted into 0xFF4800!
-    bus.write16(0xFF4A10u, 0x0000u); // Partner (Ryu) = 0 HP
+    // 6b. MvC2 Assist 2 Call via MP + MK chord (multiplexes A2 = Cyclops into Partner slot & spawns!)
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p1.mp = true;
+    bus.input().p1.mk = true;
+    mvc.pre_frame(bus);
+    CHECK(!bus.input().p1.mp && !bus.input().p1.mk); // Swallowed cleanly!
+    CHECK(mvc.team(0).active_assist_index == 1u);    // A2 = (point 2 + 2) % 3 = 1 (Cyclops)!
+    CHECK(mvc.team(0).slot_member[1] == 1u);
+    CHECK(bus.read16(0xFF4852u) == 0x0002u);         // Cyclops multiplexed in 0 frames!
+    mvc.post_frame(bus);
+    bus.input().p1 = hal::PlayerInput{};
+    // Let Cyclops exit cleanly (enter + attack timeout + exit)
+    for (int f = 0; f < 100; ++f) {
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+        if (mvc.team(0).active_assist_index == 0xFFu) break;
+    }
+    CHECK(mvc.team(0).active_assist_index == 0xFFu);
+    CHECK(mvc.team(0).members[1].assist_cooldown > 0u);
+
+    // 7. 3-Member KO Auto-Promotion: Cyclops (Partner 0xFF4800) KO'd -> Ryu (Member #0) auto-promoted into 0xFF4800!
+    bus.write16(0xFF4A10u, 0x0000u); // Partner (Cyclops) = 0 HP
     mvc.pre_frame(bus);
     mvc.post_frame(bus);
     CHECK(mvc.living_count(0) == 2);
-    CHECK(mvc.team(0).members[0].role == static_cast<u8>(hal::FighterRoleState::Ko));
-    CHECK(mvc.team(0).slot_member[1] == 1u);     // Cyclops auto-loaded into Partner slot!
-    CHECK(bus.read16(0xFF4852u) == 0x0002u);     // Cyclops char ID in 0xFF4800!
-    CHECK(bus.read16(0xFF4A10u) == 0x0090u);     // Full 144 HP ready for KO-swap!
-    CHECK(bus.read16(0xFF50B0u) == 0x0002u);     // Mirror slot 0 updated!
+    CHECK(mvc.team(0).members[1].role == static_cast<u8>(hal::FighterRoleState::Ko));
+    CHECK(mvc.team(0).slot_member[1] == 0u);     // Ryu auto-loaded back into Partner slot!
+    CHECK(bus.read16(0xFF4852u) == 0x0012u);     // Ryu char ID in 0xFF4800!
+    // Ryu passively regenerated red HP (+1 HP / 8f) while benched off-screen during Cyclops's Assist!
+    CHECK(bus.read16(0xFF4A10u) > static_cast<u16>(0x0090u - 27u) && bus.read16(0xFF4A10u) <= 0x0090u);
+    CHECK(bus.read16(0xFF50B0u) == 0x0012u);     // Mirror slot 0 updated!
 
     // 8. Stacked 3v3 HUD rendering & Snapshot roundtrip
     std::vector<u8> ov;
@@ -1161,7 +1220,7 @@ int test_mvc2_3v3_system() {
     mvc.restore(snap);
     CHECK(mvc.needs_overlay());
     CHECK(mvc.team(0).point_index == 2u);
-    CHECK(mvc.team(0).slot_member[1] == 1u);
+    CHECK(mvc.team(0).slot_member[1] == 0u);
     return 0;
 }
 

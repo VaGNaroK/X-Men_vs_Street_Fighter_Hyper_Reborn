@@ -187,7 +187,10 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
             append_raw(&tm.prev_point_220, sizeof(tm.prev_point_220));
             append_raw(&tm.assist_hold_frames, sizeof(tm.assist_hold_frames));
             append_raw(&tm.assist_consumed, sizeof(tm.assist_consumed));
+            append_raw(&tm.prev_assist_chord, sizeof(tm.prev_assist_chord));
             append_raw(&tm.tag_pulse_frames, sizeof(tm.tag_pulse_frames));
+            append_raw(&tm.macro_3p_frames, sizeof(tm.macro_3p_frames));
+            append_raw(&tm.macro_3k_frames, sizeof(tm.macro_3k_frames));
             append_raw(&tm.assist_timer, sizeof(tm.assist_timer));
             append_raw(&tm.assist_prev_hp, sizeof(tm.assist_prev_hp));
             append_raw(&tm.assist_was_hit, sizeof(tm.assist_was_hit));

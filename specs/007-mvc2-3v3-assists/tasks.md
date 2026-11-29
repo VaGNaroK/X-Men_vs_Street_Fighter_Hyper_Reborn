@@ -22,7 +22,7 @@
 ## Phase 3: Assist State Machine & Per-Character Move Table
 - [x] **T3.1**: Audit Capcom's character action/special-move dispatch table (`sub_011F2A` / `0x011F66`), Partner Tag-In swap (`sub_010250` / `sub_00FF98`), and `sub_011C40` shield hook in `recomp_out/`.
 - [x] **T3.2**: Populate `kAssistMoveTable` for all 17 roster characters + Shadow (`0x20`) + Zero Chun-Li (`0x24`) from verified ROM `VarCounter_011F66` entries.
-- [x] **T3.3**: Implement Assist FSM (`CHAR_INACTIVE -> CHAR_ASSIST_ENTER -> CHAR_ASSIST_ATTACK -> CHAR_ASSIST_EXIT -> CHAR_INACTIVE`) triggered by Assist 1 (`LB`/`Q`) / Assist 2 (`LT`/`E`) taps with per-member cooldowns (`120f` normal / `240f` hit).
+- [x] **T3.3**: Implement Assist FSM (`CHAR_INACTIVE -> CHAR_ASSIST_ENTER -> CHAR_ASSIST_ATTACK -> CHAR_ASSIST_EXIT -> CHAR_INACTIVE`) triggered by `LP+LK` (Assist 1 `A1`) and `MP+MK` (Assist 2 `A2`) with per-member cooldowns (`120f` normal / `240f` hit).
 - [x] **T3.4**: Verify and enforce same-team pushbox exclusion between Point and active Assist (verified in `sub_010792`: pushbox checks `$B0` opponent only; `00C31E` auto-isolates player input on `$221==1`).
 
 ## Phase 4: Happy Birthdays & `CHAR_ASSIST_HIT` Interruption
@@ -31,7 +31,7 @@
 - [ ] **T4.3**: Live-test projectiles fired by Assists surviving after `CHAR_ASSIST_EXIT` and Happy Birthday simultaneous hits on both opponent Point and Assist.
 
 ## Phase 5: Manual Tag-In, Stacked 3v3 HUD & Cross-Feature Integration
-- [x] **T5.1**: Implement Direct Manual Tag-In (Hold `Assist 1`/`LB` or `Assist 2`/`LT` for `>= 12f`) multiplexing the chosen reserve into Partner HW slot in 0 frames and triggering Capcom's native `sub_013AA8` Tag-In entry attack.
+- [x] **T5.1**: Implement Direct Manual Tag-In (Hold `LB`/`LT` >= `12f` ~200ms -> Direct Tag `A1`/`A2`) and quick-tap `LB` -> `3P` (Forward Dash) / `LT` -> `3K` (Super Jump).
 - [x] **T5.2**: Enhance stacked 3v3 top HUD with live `AST!` / `HIT!` badges, 2px cooldown progress bar, and Hold-Tag charge bar below each reserve bar (`A1` / `A2`).
 - [ ] **T5.3**: Ensure full synergy with `ParrySystem` (parrying opponent Assists) and `TrainingSystem` (all 3 P2 members immortal + damage tracking).
 

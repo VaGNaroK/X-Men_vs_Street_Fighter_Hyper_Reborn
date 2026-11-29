@@ -63,9 +63,12 @@ public:
         u8 dup_warn_timer = 0u;
         u8 promo_timer = 0u;                   // Brief HUD highlight when 3rd fighter loads into partner slot
         u8 prev_point_220 = 0u;                // Tracks $220(Point) toggle to detect Capcom sub_010250 swaps
-        std::array<u8, 2> assist_hold_frames{0u, 0u}; // Consecutive hold frames on Assist 1 (LB) & Assist 2 (LT)
-        std::array<u8, 2> assist_consumed{0u, 0u};    // 1 after hold triggered Tag-In (prevents Tap on release)
+        std::array<u8, 2> assist_hold_frames{0u, 0u}; // Consecutive hold frames on LB (0) & LT (1)
+        std::array<u8, 2> assist_consumed{0u, 0u};    // 1 after hold triggered Tag-In (prevents 3P/3K tap on release)
+        std::array<u8, 2> prev_assist_chord{0u, 0u};  // Edge detector for LP+LK (A1) & MP+MK (A2) Assist chords
         u8 tag_pulse_frames = 0u;              // Remaining frames to pulse clean HP+HK into native sub_013AA8
+        u8 macro_3p_frames = 0u;               // Remaining frames to pulse 3P (LP+MP+HP = Dash) on LB quick tap
+        u8 macro_3k_frames = 0u;               // Remaining frames to pulse 3K (LK+MK+HK = Super Jump) on LT quick tap
         u8 assist_timer = 0u;                  // Frame counter within current AssistEnter/Attack/Exit phase
         u16 assist_prev_hp = 0x0090u;          // Partner HP before current frame (for 1.35x punish delta)
         u8 assist_was_hit = 0u;                // 1 if Assist was interrupted (strips exit invuln, extends cooldown)
