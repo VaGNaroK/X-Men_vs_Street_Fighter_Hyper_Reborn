@@ -1337,6 +1337,15 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFE004Au) == 0xFFu);
     CHECK(bus.read32(0xFE0228u) == 0x914300u);
     CHECK(bus.read8(0xFE00D6u) == 0x02u); // Juggernaut Hyper (no command throw)
+    // Native neutral init: zeroed input latches would be decoded as "hold back" -> walk away!
+    CHECK(bus.read8(0xFE0082u) == 0x80u); // $82 neutral
+    CHECK(bus.read8(0xFE0083u) == 0x80u); // $83 neutral
+    CHECK(bus.read8(0xFE0001u) == 1u);
+    CHECK(bus.read8(0xFE0002u) == 0u);  // P1 side
+    CHECK(bus.read8(0xFE0003u) == 1u);
+    CHECK(bus.read16(0xFE0044u) == 0x0080u);
+    CHECK(bus.read32(0xFE00B0u) == 0xFF4000u); // opponent = P1 Point
+    CHECK(bus.read32(0xFE0224u) == 0xFF4000u); // $224 partner (Point) pointer
     mvc.post_frame(bus);
     bus.input().p1 = hal::PlayerInput{};
 
@@ -1355,12 +1364,20 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFF46D5u) < 18u); // hitstun decayed below base after 8+ hits
 
     // 4. Partners leap out; Point never swaps out and both masks clear.
+    //    Virtual Partner 2 has a fixed 96f lifetime because its $A0 is never ticked.
     bus.write8(0xFF48A0u, 0u);
     bus.write8(0xFE00A0u, 0u);
     mvc.pre_frame(bus);
     mvc.post_frame(bus);
-    CHECK(bus.read8(0xFF4800u) == 0u);
-    CHECK(bus.read8(0xFE0000u) == 0u);
+    CHECK(bus.read8(0xFF4800u) == 0u); // HW partner exits on $A0 == 0
+    CHECK(bus.read8(0xFE0000u) == 1u); // virtual partner still alive before 96f
+    CHECK(mvc.active_team_hyper_p2_mask() == 1u);
+    for (int f = 0; f < 96; ++f) {
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+        if (bus.read8(0xFE0000u) == 0u) break;
+    }
+    CHECK(bus.read8(0xFE0000u) == 0u); // cleanly gone at 96f (no lingering walk!)
     CHECK(mvc.team(0).team_hyper_active == 0u);
     CHECK(mvc.team(0).team_hyper_p2_active == 0u);
     CHECK(mvc.active_assist_mask() == 0u);

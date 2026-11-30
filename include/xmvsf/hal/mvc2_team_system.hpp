@@ -135,7 +135,8 @@ public:
     // 008: MvC2 3-character simultaneous Team Hyper Combo tuning
     static constexpr u8  kTeamHyperFlashFrames   = 42u;  ///< Super Flash portrait banner duration
     static constexpr u8  kTeamHyperInvulnFrames  = 28u;  ///< Startup invulnerability for all Hyper participants
-    static constexpr u8  kTeamHyperExitTimeout   = 240u; ///< Safety timeout before partners leap off-screen
+    static constexpr u8  kTeamHyperExitTimeout   = 240u; ///< Safety timeout before hardware partner leaps off-screen
+    static constexpr u8  kTeamHyperVirtualExitFrames = 96u; ///< Virtual Partner 2 never advances $A0 natively -> fixed lifetime
 
     [[nodiscard]] const TeamState& team(int t) const noexcept {
         return state_.teams[static_cast<std::size_t>(t & 1)];

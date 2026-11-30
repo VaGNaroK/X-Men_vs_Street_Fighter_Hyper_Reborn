@@ -512,9 +512,40 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     if (member_idx >= 3u) return;
 
     const u32 point_base = kAddrPointBase[static_cast<std::size_t>(t)];
-    const u32 opp_base   = kAddrPointBase[static_cast<std::size_t>(1 - t)];
     auto& mem = tm.members[member_idx];
     const u16 cid = mem.char_id;
+
+    // Native fighter neutral init (sub_00FEB2, 0x00FF34..0x00FF6E): zero $A0..$21F
+    // so no stale action, invuln, hitstun or Super state leaks into the virtual slot,
+    // then restore the exact neutral input latches ($82/$83 = 0x80, NOT 0x00!).
+    // A zeroed $82/$83 is decoded as a held direction -> fighter walks backwards on its own.
+    for (u32 off = 0x00A0u; off <= 0x021Cu; off += 4u) {
+        bus.write32(slot_base + off, 0u);
+    }
+    const u8  side         = static_cast<u8>(t & 1);
+    const u8  spawn_facing = bus.read8(point_base + kOffFacing);
+    bus.write8(slot_base + 0x0001u, 1u);  // $1: fighter registered for sprite submission
+    bus.write8(slot_base + 0x0002u, side); // $2: P1/P2 side (sub_00C196 uses it for facing)
+    bus.write8(slot_base + 0x0003u, 1u);  // $3: belongs to a joined player
+    bus.write16(slot_base + 0x0044u, side != 0u ? 0x0100u : 0x0080u); // native sprite sort key
+    bus.write8(slot_base + kOffSpriteFlip, spawn_facing);
+    bus.write8(slot_base + 0x004Bu, spawn_facing);
+    bus.write16(slot_base + 0x004Eu, 0u);
+    bus.write16(slot_base + 0x0050u, 0u);
+    bus.write8(slot_base + 0x0080u, 0u);  // $80: move selector (0 = neutral)
+    bus.write8(slot_base + 0x0082u, 0x80u); // $82: neutral input latch
+    bus.write8(slot_base + 0x0083u, 0x80u); // $83: neutral input latch (0 would mean "hold back"!)
+    bus.write8(slot_base + 0x0084u, 0u);
+    bus.write8(slot_base + 0x0085u, 0u);
+    bus.write8(slot_base + 0x0086u, 0u);
+    bus.write16(slot_base + 0x00F6u, 0u);
+    bus.write16(slot_base + 0x0160u, 0u);
+    bus.write8(slot_base + 0x0162u, 0u);
+    bus.write16(slot_base + 0x0032u, 0u);
+    bus.write32(slot_base + kOffOppPtr, point_base); // $B0 = own team's Point (sub_00FF98)
+    bus.write32(slot_base + 0x0224u, point_base); // $224: partner (Point) pointer for meter sync
+    bus.write16(slot_base + 0x0212u, bus.read16(point_base + 0x0212u));
+    bus.write16(slot_base + kOffSuperLevel, bus.read16(point_base + kOffSuperLevel));
 
     // Preserve the outgoing partner's HP when the hardware partner slot is reused.
     if (slot_base == kAddrPartnerBase[static_cast<std::size_t>(t)] && tm.slot_member[1] != member_idx) {
@@ -562,7 +593,7 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     bus.write16(slot_base + kOffPartnerChar, bus.read16(point_base + kOffCharId2));
     bus.write16(point_base + kOffPartnerChar, cid);
     bus.write32(slot_base + kOffCramPalPtr, cram_dest);
-    bus.write32(slot_base + kOffOppPtr, opp_base);
+    bus.write32(slot_base + kOffOppPtr, point_base);
 
     // Staggered spawn immediately behind Point during the Super Flash (no long run-in!).
     const i16 point_x = static_cast<i16>(bus.read16(point_base + kOffPosX));
@@ -1140,9 +1171,13 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
     }
 
     // Partner 2 (virtual 3rd fighter) exits without ever touching recomp_out/.
+    // The virtual slot's $A0 is never advanced natively: $4=2 hits a bare RTS at 0x00E46A,
+    // and the $A0=0x2A transition routines only cover the 4 hardware fighter slots.
+    // Use an explicit hyper lifetime so the 3rd fighter can never linger and drift backwards.
     if (tm.team_hyper_p2_active != 0u && bus.read8(ext_base + kOffActive) != 0u) {
-        const u8 action = bus.read8(ext_base + kOffActionState);
-        if (action == 0u || tm.team_hyper_exit_timer == 0u) {
+        const u8 p2_lifetime_elapsed = static_cast<u8>(kTeamHyperExitTimeout - kTeamHyperVirtualExitFrames);
+        const bool p2_done = (tm.team_hyper_exit_timer <= p2_lifetime_elapsed);
+        if (p2_done) {
             for (u8 m = 0u; m < 3u; ++m) {
                 if (m == tm.point_index || m == tm.slot_member[1]) continue;
                 auto& mem = tm.members[m];
