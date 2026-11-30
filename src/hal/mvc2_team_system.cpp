@@ -579,7 +579,31 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
 
     const u32 point_base = kAddrPointBase[static_cast<std::size_t>(t)];
     auto& mem = tm.members[member_idx];
-    const u16 cid = mem.char_id;
+    u16 cid = mem.char_id;
+
+    // CRITICAL ORDER: save the outgoing hardware partner BEFORE the $A0..$21F clear below.
+    // Clearing first zeroed its $210 HP, so the outgoing member was saved with 0 HP and the
+    // next virtual Partner 2 spawned dead (only 2 fighters visible / bugged sprites).
+    if (slot_base == kAddrPartnerBase[static_cast<std::size_t>(t)] && tm.slot_member[1] != member_idx) {
+        const u8 old_partner = tm.slot_member[1];
+        if (old_partner < 3u) {
+            auto& old = tm.members[old_partner];
+            old.green_hp = bus.read16(slot_base + kOffFighterHp);
+            old.red_hp   = bus.read16(slot_base + kOffFighterRedHp);
+            old.char_id  = bus.read16(slot_base + kOffCharId2);
+            old.alt_color = bus.read8(slot_base + kOffAltColor);
+        }
+        tm.slot_member[1] = member_idx;
+    }
+
+    // A stale member may carry $52=0 (invalid character -> garbage sprite pointers).
+    // Repair deterministically from the other two members before any ROM table lookup.
+    if (cid == 0u || cid > 0x24u || (cid & 1u) != 0u) {
+        const u16 other0 = tm.members[static_cast<std::size_t>((tm.point_index + 1u) % 3u)].char_id;
+        const u16 other1 = tm.members[static_cast<std::size_t>((tm.point_index + 2u) % 3u)].char_id;
+        cid = pick_distinct_fallback_char(other0, other1, t);
+        mem.char_id = cid;
+    }
 
     // Native fighter neutral init (sub_00FEB2, 0x00FF34..0x00FF6E): zero $A0..$21F
     // so no stale action, invuln, hitstun or Super state leaks into the virtual slot,
@@ -612,16 +636,6 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     bus.write32(slot_base + 0x0224u, point_base); // $224: partner (Point) pointer for meter sync
     bus.write16(slot_base + 0x0212u, bus.read16(point_base + 0x0212u));
     bus.write16(slot_base + kOffSuperLevel, bus.read16(point_base + kOffSuperLevel));
-
-    // Preserve the outgoing partner's HP when the hardware partner slot is reused.
-    if (slot_base == kAddrPartnerBase[static_cast<std::size_t>(t)] && tm.slot_member[1] != member_idx) {
-        const u8 old_partner = tm.slot_member[1];
-        if (old_partner < 3u) {
-            tm.members[old_partner].green_hp = bus.read16(slot_base + kOffFighterHp);
-            tm.members[old_partner].red_hp   = bus.read16(slot_base + kOffFighterRedHp);
-        }
-        tm.slot_member[1] = member_idx;
-    }
 
     // ROM-verified character metadata load (0x01002A..0x0100DE in sub_00FEB2).
     bus.write16(slot_base + kOffCharId2, cid);

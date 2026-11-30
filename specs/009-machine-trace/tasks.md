@@ -24,6 +24,7 @@
 - [x] Rodar `ctest --test-dir build --output-on-failure` (**100% PASS**)
 - [x] Rodar `./build/xmvsf_rollback_bench --assets extracted` (**bit-exact, 12.08 ms < 16.77 ms**)
 - [x] Gerar trace headless de reprodução e validar com `xmvsf_trace_view` (639414 registros em 8 s; FRAME/INPUT/DISP/HOOK/SPRITE/STALL decodificados)
+- [x] **Bug caçado com o trace**: sessão real detectou Hyper triplo no frame 2260 (`parts=3`, `p2=1`) com 3º lutador em `$FE0000` com **HP=0** e parceiro em `$FF4800` com **`$52=0`**. Causa: o clear `$A0..$21F` em `spawn_team_hyper_fighter()` zerava o HP do parceiro antigo **antes** de copiá-lo para o membro, e um membro com `$52=0` gerava sprites inválidas. Corrigido (ordem de preservação + reparo determinístico do `$52`) e coberto por teste de regressão.
 
 ## Fase 4 — Commit Obrigatório (Artigo VI da Constituição)
 - [x] Revisar `git status --short` (ausência de ROMs, `.key`, `extracted/`, `recomp_out/`, `build/`, `*.png`, `*.bin` de trace)

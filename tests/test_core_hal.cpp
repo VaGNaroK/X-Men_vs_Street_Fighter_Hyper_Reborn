@@ -1494,6 +1494,25 @@ int test_mvc2_team_hyper_combo() {
         mvc.post_frame(bus);
     }
     CHECK(bus.read8(0xFF4800u) == 0u); // clean timed exit, no infinite hit loop
+
+    // 8. Live-trace regression: outgoing partner HP/cid must be saved BEFORE the $A0..$21F
+    //    clear, and a stale member $52=0 must be repaired (otherwise 3rd fighter spawns dead).
+    setup_battle();
+    bus.write16(0xFF4A10u, 0x0090u);      // outgoing hardware partner alive
+    bus.write16(0xFF4852u, 0x0002u);      // outgoing partner cid = Cyclops
+    auto stale = mvc.capture();
+    stale.teams[0].members[0].char_id = 0u; // stale reserve member
+    mvc.restore(stale);
+    bus.write8(0xFF4214u, 3u);
+    bus.input().p1.assist1 = true;
+    bus.input().p1.assist2 = true;
+    mvc.pre_frame(bus);
+    CHECK(bus.read8(0xFF4800u) == 1u);
+    CHECK(bus.read16(0xFF4852u) != 0u);         // repaired, never $52=0
+    CHECK(bus.read8(0xFE0000u) == 1u);          // 3rd fighter actually spawned
+    CHECK(bus.read16(0xFE0210u) == 0x0090u);    // ...and ALIVE, not 0 HP
+    CHECK(bus.read16(0xFE0052u) != 0u);
+    mvc.post_frame(bus);
     return 0;
 }
 
