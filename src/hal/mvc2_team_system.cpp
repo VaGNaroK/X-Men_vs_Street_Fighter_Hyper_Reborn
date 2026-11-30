@@ -615,15 +615,16 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     bus.write8(slot_base + kOffFacing, facing);
     bus.write8(slot_base + kOffSpriteFlip, facing);
     bus.write8(slot_base + kOffAirState, 0u);
-    bus.write8(slot_base + kOffActionState, 0x2Au);
+    // NEVER install a repeating special move ($D6) in a partner slot: a frozen slot cannot
+    // advance its action state, so Wolverine's $D6=08 Berserker Barrage re-fires its hitbox
+    // every frame -> infinite hits -> frozen window. Partners hold aHyper pose with invuln only;
+    // Point keeps the authentic ROM hyper move (sub_011EB0 / 0x011EDE table).
+    bus.write8(slot_base + kOffActionState, 0u);
     bus.write8(slot_base + kOffPrevAction, 0u);
-
-    // Non-throw Variable Combination Hyper ($259=0x0C) with startup invulnerability ($106=28).
-    const TeamHyperMoveSpec spec = team_hyper_move_for(cid);
     bus.write8(slot_base + kOffInvuln, kTeamHyperInvulnFrames);
-    bus.write8(slot_base + kOffSpecialFlag, 0x0Cu);
-    bus.write8(slot_base + kOffSpecialId, spec.action_d6);
-    bus.write8(slot_base + kOffMoveStr, spec.strength_4d);
+    bus.write8(slot_base + kOffSpecialFlag, 0u); // $259 = 0 (no VarCombo Hyper state)
+    bus.write8(slot_base + kOffSpecialId, 0u);   // $D6 = 0 (no repeating attack)
+    bus.write8(slot_base + kOffMoveStr, 0u);
     bus.write8(slot_base + kOffMoveSub, 0u);
 
     // Virtual Partner 2 uses dedicated OBJ palette block $48/$4A (verified sub_0100E2).
@@ -1160,10 +1161,11 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
 
     bool partner_on_screen = false;
 
-    // Partner 1 (hardware partner slot) leaps out once its Hyper animation completes.
+    // Partner 1 (hardware partner slot) uses the same fixed lifetime: its $A0 is
+    // intentionally 0 (no native repeating special), so it cannot signal completion.
+    const u8 hyper_lifetime_elapsed = static_cast<u8>(kTeamHyperExitTimeout - kTeamHyperVirtualExitFrames);
     if (bus.read8(partner_base + kOffActive) != 0u) {
-        const u8 action = bus.read8(partner_base + kOffActionState);
-        if (action == 0u || tm.team_hyper_exit_timer == 0u) {
+        if (tm.team_hyper_exit_timer <= hyper_lifetime_elapsed) {
             const u16 hp_pr = bus.read16(partner_base + kOffFighterHp);
             u16 ground_y = bus.read16(partner_base + kOffGroundY);
             if (ground_y == 0u) ground_y = bus.read16(point_base + kOffGroundY);
@@ -1185,8 +1187,7 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
     // and the $A0=0x2A transition routines only cover the 4 hardware fighter slots.
     // Use an explicit hyper lifetime so the 3rd fighter can never linger and drift backwards.
     if (tm.team_hyper_p2_active != 0u && bus.read8(ext_base + kOffActive) != 0u) {
-        const u8 p2_lifetime_elapsed = static_cast<u8>(kTeamHyperExitTimeout - kTeamHyperVirtualExitFrames);
-        const bool p2_done = (tm.team_hyper_exit_timer <= p2_lifetime_elapsed);
+        const bool p2_done = (tm.team_hyper_exit_timer <= hyper_lifetime_elapsed);
         if (p2_done) {
             for (u8 m = 0u; m < 3u; ++m) {
                 if (m == tm.point_index || m == tm.slot_member[1]) continue;

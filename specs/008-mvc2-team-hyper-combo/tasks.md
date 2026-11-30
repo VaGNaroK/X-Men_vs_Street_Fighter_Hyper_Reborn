@@ -16,7 +16,8 @@
 - **Stability**: the virtual slot **stays frozen at `$4=2`** — releasing it to `$4=0` puts it under normal player control, which made it walk backwards and could drive character routines into an infinite loop (window hang, `SIGKILL`). `run_mvc2_partner2_pass()` now uses a bounded 30000-cycle budget with a local yield callback, and the 3rd fighter gets a tiny deterministic hover so it visibly charges instead of walking.
 - **Meter**: all consumed stocks are deducted up-front by `Mvc2TeamSystem`; Capcom's native `sub_01140C` drain is clamped at zero (`0x0168B4..0x0168C4`), so no double-charge or byte underflow occurs.
 - **CRC coverage**: `HybridRunner::CpuSnapshot` now also carries `mvc2_assist_shield_mask`, `mvc2_team_hyper_p2_mask` and `mvc2_in_p2_hook`; all eight new `TeamState` fields enter `compute_full_state_crc32()`.
-- **Verification**: `cmake --build build` (0 warnings), `ctest --test-dir build --output-on-failure` (100%), `./build/xmvsf_rollback_bench --assets extracted` — 16 resim frames at depth 8 in **12.44 ms** (< 16.77 ms), CRC-32 `0x1851F2EA` identical before/after rollback.
+- **Wolverine Berserker Barrage regression**: installing `$D6=08` (Berserker Barrage) in a *held* partner slot made its hitbox re-fire forever and froze the game (2-bar Hyper, only 2 fighters visible). Team Hyper partners now hold a posed `$A0=0 / $259=0 / $D6=0` state with startup invulnerability only; the Point keeps the authentic ROM hyper move from `0x011EDE`. Both partners exit on the fixed 96-frame lifetime.
+- **Verification**: `cmake --build build` (0 warnings), `ctest --test-dir build --output-on-failure` (100%), `./build/xmvsf_rollback_bench --assets extracted` — 16 resim frames at depth 8 in **12.18 ms** (< 16.77 ms), CRC-32 `0x1851F2EA` identical before/after rollback. Recompiled with all harvested seeds: **3249 functions**.
 
 ## Bugfix: virtual Partner 2 walking backwards on its own
 

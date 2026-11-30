@@ -1315,9 +1315,9 @@ int test_mvc2_team_hyper_combo() {
     CHECK(mvc.active_assist_mask() == 1u);
     CHECK(mvc.active_team_hyper_p2_mask() == 0u);
     CHECK(bus.read16(0xFF480Cu) == static_cast<u16>(320u - 35u));
-    CHECK(bus.read8(0xFF4A59u) == 0x0Cu); // $259 = 0x0C (no duplicate freeze)
+    CHECK(bus.read8(0xFF4A59u) == 0u); // partners never enter native VarCombo Hyper state
     CHECK(bus.read8(0xFF4906u) == hal::Mvc2TeamSystem::kTeamHyperInvulnFrames);
-    CHECK(bus.read8(0xFF48D6u) == 0x04u); // Cyclops Mega Optic Blast
+    CHECK(bus.read8(0xFF48D6u) == 0u); // no repeating $D6 special in a held partner slot
     CHECK(bus.read8(0xFF40D6u) == 0x0Au); // Ryu Shinku Hadoken
     mvc.post_frame(bus);
     bus.input().p1 = hal::PlayerInput{};
@@ -1347,7 +1347,7 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFE0048u) == 12u);  // P1 Partner 2 OBJ palette slot 24..26
     CHECK(bus.read8(0xFE004Au) == 0xFFu);
     CHECK(bus.read32(0xFE0228u) == 0x914300u);
-    CHECK(bus.read8(0xFE00D6u) == 0x02u); // Juggernaut Hyper (no command throw)
+    CHECK(bus.read8(0xFE00D6u) == 0u); // virtual slot never fires a repeating special
     // Native neutral init: zeroed input latches would be decoded as "hold back" -> walk away!
     CHECK(bus.read8(0xFE0082u) == 0x80u); // $82 neutral
     CHECK(bus.read8(0xFE0083u) == 0x80u); // $83 neutral
@@ -1385,8 +1385,8 @@ int test_mvc2_team_hyper_combo() {
     bus.write8(0xFE00A0u, 0u);
     mvc.pre_frame(bus);
     mvc.post_frame(bus);
-    CHECK(bus.read8(0xFF4800u) == 0u); // HW partner exits on $A0 == 0
-    CHECK(bus.read8(0xFE0000u) == 1u); // virtual partner still alive before 96f
+    CHECK(bus.read8(0xFF4800u) == 1u); // both partners share the fixed lifetime
+    CHECK(bus.read8(0xFE0000u) == 1u); // still alive before 96f
     CHECK(bus.read16(0xFE0004u) == 2u); // stays safely frozen at $4=2 (no native walk/hang)
     CHECK(mvc.active_team_hyper_p2_mask() == 1u);
     for (int f = 0; f < 96; ++f) {
@@ -1394,7 +1394,8 @@ int test_mvc2_team_hyper_combo() {
         mvc.post_frame(bus);
         if (bus.read8(0xFE0000u) == 0u) break;
     }
-    CHECK(bus.read8(0xFE0000u) == 0u); // cleanly gone at 96f (no lingering walk!)
+    CHECK(bus.read8(0xFF4800u) == 0u); // HW partner cleanly gone at 96f
+    CHECK(bus.read8(0xFE0000u) == 0u); // virtual partner cleanly gone at 96f (no lingering walk!)
     CHECK(mvc.team(0).team_hyper_active == 0u);
     CHECK(mvc.team(0).team_hyper_p2_active == 0u);
     CHECK(mvc.active_assist_mask() == 0u);
@@ -1450,6 +1451,25 @@ int test_mvc2_team_hyper_combo() {
         if (overlay[i + 3u] != 0u) { banner_pixel = true; break; }
     }
     CHECK(banner_pixel);
+
+    // 7. Wolverine 2-bar regression: $D6=08 Berserker Barrage in a held partner slot used to
+    //    re-fire its hitbox forever and freeze the window. No native special may be installed.
+    setup_battle();
+    bus.write16(0xFF4852u, 0x0000u); // P1 Partner = Wolverine
+    bus.write8(0xFF4214u, 2u);
+    bus.input().p1.assist1 = true;
+    bus.input().p1.assist2 = true;
+    mvc.pre_frame(bus);
+    CHECK(mvc.team(0).team_hyper_participants == 2u);
+    CHECK(bus.read8(0xFF48D6u) == 0u);  // NOT Berserker Barrage
+    CHECK(bus.read8(0xFF4A59u) == 0u);  // NOT native VarCombo Hyper state
+    CHECK(bus.read8(0xFF48A0u) == 0u);  // no native action state to advance
+    CHECK(bus.read8(0xFF4800u) == 1u);
+    for (int f = 0; f < 110; ++f) {
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+    }
+    CHECK(bus.read8(0xFF4800u) == 0u); // clean timed exit, no infinite hit loop
     return 0;
 }
 
