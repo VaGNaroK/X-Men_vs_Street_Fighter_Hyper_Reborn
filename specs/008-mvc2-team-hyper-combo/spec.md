@@ -15,9 +15,8 @@ In `3V3 MVC2` Team Mode, players must be able to unleash a **Marvel vs. Capcom 2
 ## 2. Functional Requirements
 
 ### FR-01: Dynamic Input & Meter Validation (`CheckTeamHyperCombo`)
-- Triggered in `3V3 MVC2` live combat (`game_mode == 0x08 && round_state == 0x08`) via **either**:
-  - Dedicated shortcut: **`LB + LT`** pressed together (`assist1 && assist2`), OR
-  - Classic Capcom shortcut: **`HP + HK`** pressed together while `super_level ($214) >= 2`.
+- Triggered in `3V3 MVC2` live combat (`game_mode == 0x08 && round_state == 0x08`) via **`LB + LT` pressed together** (`assist1 && assist2`) — keyboard P1 `Q+E`, P2 `Num0+Num.`.
+  - `HP + HK` is **reserved for Capcom's native Tag-In swap** and must never trigger a Team Hyper (regression from live playtesting).
 - Preconditions: Point is alive, grounded, not in hitstun/hurt, no Assist or Team Hyper is currently active for the team, at least **2 living team members**, and `super_level >= 2`.
 - **Dynamic MvC2 Bar & Participant Rule**:
   - `living_count == 3 && meter >= 3` → consumes **3 Super Stocks** and launches **3 fighters** (`Point` + `A1` + `A2`).

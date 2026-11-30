@@ -11,7 +11,9 @@
 
 ## Implementation Notes
 
-- **Hook strategy**: instead of the optional `std::function` hook sketched in `plan.md`, the two `M68kContext` triggers call `dispatch_indirect(0x00C0B6u)` (tick) / `dispatch_indirect(0x004058u)` + `dispatch_indirect(0x003F4Eu)` (draw) directly. This goes through the existing `HybridRunner` dispatch table + interpreter fallback, needs zero `recomp_out/` edits, and is guarded by `mvc2_in_p2_hook` plus full register save/restore.
+- **Hook strategy**: the virtual Partner 2 sits outside Capcom's 4 hardware fighter slots, so no native per-frame loop ever ticks/draws it. Headless tracing proved the address-based triggers (`push32(0x00BFA8)` / `rts` to `0x01EB50`) **never fire in live combat**. The runtime now calls `M68kContext::run_mvc2_partner2_pass(false/true)` explicitly each frame; it dispatches `sub_00C0B6` (tick) / `sub_004058` + `sub_003F4E` (draw) through the existing dispatch table with a full register save/restore and a reentrancy guard. Zero `recomp_out/` edits.
+- **Input rule**: `LB+LT` is the only Team Hyper trigger. `HP+HK` is reserved for Capcom's native Tag-In swap and must never be stolen (live playtest regression). Keyboard: P1 `Q+E`, P2 `Num0+Num.`.
+- **Animation**: teammates are frozen at `$4=2` during the ~42-frame Super Flash; once it ends the virtual slot is released to `$4=0` so `sub_00C0B6` advances the Hyper animation.
 - **Meter**: all consumed stocks are deducted up-front by `Mvc2TeamSystem`; Capcom's native `sub_01140C` drain is clamped at zero (`0x0168B4..0x0168C4`), so no double-charge or byte underflow occurs.
 - **CRC coverage**: `HybridRunner::CpuSnapshot` now also carries `mvc2_assist_shield_mask`, `mvc2_team_hyper_p2_mask` and `mvc2_in_p2_hook`; all eight new `TeamState` fields enter `compute_full_state_crc32()`.
 - **Verification**: `cmake --build build` (0 warnings), `ctest --test-dir build --output-on-failure` (100%), `./build/xmvsf_rollback_bench --assets extracted` — 16 resim frames at depth 8 in **12.44 ms** (< 16.77 ms), CRC-32 `0x1851F2EA` identical before/after rollback.

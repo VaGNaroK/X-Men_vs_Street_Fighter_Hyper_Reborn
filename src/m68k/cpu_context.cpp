@@ -168,10 +168,6 @@ void M68kContext::push32(u32 v) noexcept {
         // Variable-Combo partner auto-swap routine (sub_011C40), while keeping native Tag-In intact.
         if ((mvc2_assist_shield_mask & 1u) != 0u) bus->write8(0xFF4800u, 0u);
         if ((mvc2_assist_shield_mask & 2u) != 0u) bus->write8(0xFF4C00u, 0u);
-    } else if (v == 0x00BFA8u && mvc2_team_hyper_p2_mask != 0u && !mvc2_in_p2_hook) [[unlikely]] {
-        // Right after sub_00BE86 finishes ticking all 4 standard fighter slots (FF4000..FF4C00),
-        // run Capcom's native sub_00C0B6 fighter update on active virtual Partner 2 slot(s) (FE0000/FE0400)!
-        run_mvc2_partner2_pass(false);
     }
     a[7] -= 4u;
     bus->write32(a[7], v);

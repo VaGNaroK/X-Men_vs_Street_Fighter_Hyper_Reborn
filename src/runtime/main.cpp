@@ -161,7 +161,8 @@ void print_controls_help(const hal::InputManager& input_mgr) {
         << "  Parry   : SF3 3rd Strike Parry (tap Forward=High/Mid/Air, Down=Low; toggle Classic/Easy/Off in Menu)\n"
         << "  Training: Infinite Timer & P2 Infinite HP (toggle P2 Inf / Full HP+Super / Off in Pause Menu)\n"
         << "  TeamMode: 2v2 Arcade / 3v3 MvC2 (LP+LK=Assist1, MP+MK=Assist2, LB/LT: Tap=3P Dash/3K SuperJump, Hold=Tag A1/A2)\n"
-        << "  TeamHyper: LB+LT or HP+HK with 2+ Super Stocks -> 2/3-member MvC2 Team Hyper Combo (3 stocks = all 3 fighters!)\n"
+        << "  TeamHyper: LB+LT with 2+ Super Stocks -> 2/3-member MvC2 Team Hyper Combo (3 stocks = all 3 fighters!)\n"
+        << "             HP+HK stays native Tag-In swap; keyboard P1=Q+E / P2=Num0+Num.\n"
         << "  Debug   : F5=Full SaveState, F6=Swap P1/P2 Pads, F7=Rollback Restore, F12=Shot, F2=Test, ESC=Quit\n";
     const auto pads = input_mgr.connected_summary();
     if (pads.empty()) {
@@ -737,6 +738,12 @@ int main(int argc, char** argv) {
                         parry_sys.pre_frame(bus);
                         training_sys.pre_frame(bus);
                         runner.step_frame();
+                        // Virtual Partner 2 is outside Capcom's 4 hardware fighter slots, so the
+                        // native per-frame loops never tick/draw it. Drive it explicitly here.
+                        if (runner.ctx().mvc2_team_hyper_p2_mask != 0u) {
+                            runner.ctx().run_mvc2_partner2_pass(false);
+                            runner.ctx().run_mvc2_partner2_pass(true);
+                        }
                         const u8 parry_chain = parry_sys.post_frame(bus);
                         if (parry_chain > 0u && audio_active) {
                             audio_sys.trigger_parry_sfx(parry_chain);

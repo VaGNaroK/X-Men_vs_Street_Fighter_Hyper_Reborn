@@ -738,9 +738,8 @@ void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexce
     const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
     const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
 
-    // LB + LT chord OR classic HP + HK with >= 2 Super Stocks (no synthetic tag pulse!).
-    const bool suppress_hh = (tm.tag_pulse_frames != 0u || tm.macro_3p_frames != 0u || tm.macro_3k_frames != 0u);
-    const bool chord = (pinp.assist1 && pinp.assist2) || (pinp.hp && pinp.hk && !suppress_hh);
+    // LB + LT chord ONLY: HP + HK belongs to Capcom's native Tag-In swap and must never be stolen!
+    const bool chord = (pinp.assist1 && pinp.assist2);
     const bool rising = chord && tm.team_hyper_prev_chord == 0u;
     tm.team_hyper_prev_chord = chord ? 1u : 0u;
     if (!rising) return;
@@ -1130,6 +1129,13 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
     const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
 
     if (tm.team_hyper_flash_timer > 0u) --tm.team_hyper_flash_timer;
+
+    // Capcom freezes teammates at $4=2 during the Super Flash; once it ends, release the
+    // virtual slot into the normal fighter update so sub_00C0B6 can advance the Hyper animation.
+    if (tm.team_hyper_flash_timer == 0u && tm.team_hyper_p2_active != 0u &&
+        bus.read16(ext_base + kOffSubState) != 0u) {
+        bus.write16(ext_base + kOffSubState, 0u);
+    }
 
     // 0.45x Team Hyper damage scaling + progressive hitstun decay after 8 hits.
     const u16 opp_hp_now = bus.read16(opp_base + kOffFighterHp);

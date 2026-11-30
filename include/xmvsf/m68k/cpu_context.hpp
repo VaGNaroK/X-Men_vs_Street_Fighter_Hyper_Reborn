@@ -148,10 +148,11 @@ struct M68kContext {
         if (pc == 0x00BE8Cu && mvc2_assist_shield_mask != 0u) [[unlikely]] {
             if ((mvc2_assist_shield_mask & 1u) != 0u) bus->write8(0xFF4800u, 1u);
             if ((mvc2_assist_shield_mask & 2u) != 0u) bus->write8(0xFF4C00u, 1u);
-        } else if ((pc == 0x01EB50u || pc == 0x01EC1Eu) && mvc2_team_hyper_p2_mask != 0u && !mvc2_in_p2_hook) [[unlikely]] {
-            run_mvc2_partner2_pass(true);
         }
     }
+    /// Runs the virtual Partner 2 tick (is_draw=false) or sprite draw (is_draw=true).
+    /// Called explicitly by the runtime once per frame: the old address-based hooks
+    /// (push32 0x00BFA8 / rts 0x01EB50) were never reached during live combat.
     void run_mvc2_partner2_pass(bool is_draw) noexcept;
     void rte() noexcept { const u16 new_sr = pop16(); pc = pop32(); set_sr(new_sr); }
     void rtr() noexcept { set_ccr(static_cast<u8>(pop16() & 0xFFu)); pc = pop32(); }
