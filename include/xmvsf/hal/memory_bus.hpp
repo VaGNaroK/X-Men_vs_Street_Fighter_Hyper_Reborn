@@ -18,8 +18,9 @@ inline constexpr std::size_t kVramBytes          = 0x030000u; // 192 KB (0x90000
 inline constexpr std::size_t kObjRamBankBytes    = 0x002000u; // 8 KB per bank (2 banks)
 inline constexpr std::size_t kQSoundSharedBytes  = 0x001000u; // 4 KB mapped at odd bytes of 0x618000..0x619FFF
 inline constexpr std::size_t kAddonRamBytes      = 0x004000u; // 16 KB (0x660000..0x663FFF)
+inline constexpr std::size_t kExtFighterRamBytes = 0x000800u; // 2 KB (0xFE0000..0xFE07FF): MvC2 3v3 virtual Partner 2 slots
 
-/// Complete deterministic snapshot of CPS-2 mutable state for GGPO rollback netcode (~293 KB).
+/// Complete deterministic snapshot of CPS-2 mutable state for GGPO rollback netcode (~295 KB).
 struct SaveState {
     u32 magic = 0x58565346u; // 'XVSF'
     u32 version = 1u;
@@ -29,6 +30,7 @@ struct SaveState {
     std::array<u8, kVramBytes> vram{};
     std::array<std::array<u8, kObjRamBankBytes>, 2> obj_ram{};
     std::array<u8, kQSoundSharedBytes> qsound_shared_ram{};
+    std::array<u8, kExtFighterRamBytes> ext_fighter_ram{};
 
     std::array<u16, PpuRegisters::kCpsARegCount> cps_a{};
     std::array<u16, PpuRegisters::kCpsBRegCount> cps_b{};
@@ -104,6 +106,7 @@ private:
     std::array<std::array<u8, kObjRamBankBytes>, 2> obj_ram_{};
     std::array<u8, kQSoundSharedBytes> qsound_shared_ram_{};
     std::array<u8, kAddonRamBytes> addon_ram_{};
+    std::array<u8, kExtFighterRamBytes> ext_fighter_ram_{};
 
     PpuRegisters ppu_{};
     InputState input_{};

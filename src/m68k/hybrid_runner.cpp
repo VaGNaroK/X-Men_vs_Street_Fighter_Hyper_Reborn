@@ -217,6 +217,9 @@ HybridRunner::CpuSnapshot HybridRunner::capture_cpu() const noexcept {
     s.sr = ctx_.sr;
     s.pending_irq_mask = ctx_.pending_irq_mask;
     s.stopped = ctx_.stopped ? 1u : 0u;
+    s.mvc2_assist_shield_mask = ctx_.mvc2_assist_shield_mask;
+    s.mvc2_team_hyper_p2_mask = ctx_.mvc2_team_hyper_p2_mask;
+    s.mvc2_in_p2_hook = ctx_.mvc2_in_p2_hook ? 1u : 0u;
     s.cycles = ctx_.cycles;
     return s;
 }
@@ -230,6 +233,9 @@ void HybridRunner::restore_cpu(const CpuSnapshot& snap) noexcept {
     ctx_.sr = snap.sr;
     ctx_.pending_irq_mask = snap.pending_irq_mask;
     ctx_.stopped = (snap.stopped != 0);
+    ctx_.mvc2_assist_shield_mask = snap.mvc2_assist_shield_mask;
+    ctx_.mvc2_team_hyper_p2_mask = snap.mvc2_team_hyper_p2_mask;
+    ctx_.mvc2_in_p2_hook = (snap.mvc2_in_p2_hook != 0u);
     ctx_.cycles = snap.cycles;
     ctx_.yield_requested = false;
 }

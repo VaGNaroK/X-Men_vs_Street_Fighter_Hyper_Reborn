@@ -60,6 +60,9 @@ public:
         u16 sr  = 0x2700u;
         u8 pending_irq_mask = 0;
         u8 stopped = 0;
+        u8 mvc2_assist_shield_mask = 0;
+        u8 mvc2_team_hyper_p2_mask = 0;
+        u8 mvc2_in_p2_hook = 0;
         u64 cycles = 0;
     };
 

@@ -43,7 +43,9 @@ struct M68kContext {
     u64 cycles = 0;
     u64 cycle_limit = ~0ull;
     u8 pending_irq_mask = 0;
-    u8 mvc2_assist_shield_mask = 0; ///< Bit 0 = P1 Assist active, Bit 1 = P2 Assist active (shields partner slot from sub_011C40)
+    u8 mvc2_assist_shield_mask = 0;  ///< Bit 0 = P1 Assist/Hyper active, Bit 1 = P2 Assist/Hyper active (shields partner slot from sub_011C40)
+    u8 mvc2_team_hyper_p2_mask = 0;  ///< Bit 0 = P1 Partner 2 (0xFE0000) active, Bit 1 = P2 Partner 2 (0xFE0400) active
+    bool mvc2_in_p2_hook = false;    ///< Non-reentrant guard for virtual Partner 2 tick/draw pass
     bool stopped = false;
     bool yield_requested = false;
 
@@ -146,8 +148,11 @@ struct M68kContext {
         if (pc == 0x00BE8Cu && mvc2_assist_shield_mask != 0u) [[unlikely]] {
             if ((mvc2_assist_shield_mask & 1u) != 0u) bus->write8(0xFF4800u, 1u);
             if ((mvc2_assist_shield_mask & 2u) != 0u) bus->write8(0xFF4C00u, 1u);
+        } else if ((pc == 0x01EB50u || pc == 0x01EC1Eu) && mvc2_team_hyper_p2_mask != 0u && !mvc2_in_p2_hook) [[unlikely]] {
+            run_mvc2_partner2_pass(true);
         }
     }
+    void run_mvc2_partner2_pass(bool is_draw) noexcept;
     void rte() noexcept { const u16 new_sr = pop16(); pc = pop32(); set_sr(new_sr); }
     void rtr() noexcept { set_ccr(static_cast<u8>(pop16() & 0xFFu)); pc = pop32(); }
     void trap_exception(u32 vector_num, u32 next_pc) noexcept;

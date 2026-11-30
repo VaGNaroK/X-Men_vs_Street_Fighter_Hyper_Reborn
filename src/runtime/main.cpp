@@ -161,6 +161,7 @@ void print_controls_help(const hal::InputManager& input_mgr) {
         << "  Parry   : SF3 3rd Strike Parry (tap Forward=High/Mid/Air, Down=Low; toggle Classic/Easy/Off in Menu)\n"
         << "  Training: Infinite Timer & P2 Infinite HP (toggle P2 Inf / Full HP+Super / Off in Pause Menu)\n"
         << "  TeamMode: 2v2 Arcade / 3v3 MvC2 (LP+LK=Assist1, MP+MK=Assist2, LB/LT: Tap=3P Dash/3K SuperJump, Hold=Tag A1/A2)\n"
+        << "  TeamHyper: LB+LT or HP+HK with 2+ Super Stocks -> 2/3-member MvC2 Team Hyper Combo (3 stocks = all 3 fighters!)\n"
         << "  Debug   : F5=Full SaveState, F6=Swap P1/P2 Pads, F7=Rollback Restore, F12=Shot, F2=Test, ESC=Quit\n";
     const auto pads = input_mgr.connected_summary();
     if (pads.empty()) {
@@ -732,6 +733,7 @@ int main(int argc, char** argv) {
                         secret_roster.pre_frame(bus);
                         mvc2_team.pre_frame(bus);
                         runner.ctx().mvc2_assist_shield_mask = mvc2_team.active_assist_mask();
+                        runner.ctx().mvc2_team_hyper_p2_mask = mvc2_team.active_team_hyper_p2_mask();
                         parry_sys.pre_frame(bus);
                         training_sys.pre_frame(bus);
                         runner.step_frame();

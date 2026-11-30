@@ -29,6 +29,7 @@ void MemoryBus::reset() noexcept {
     obj_ram_[1].fill(0);
     qsound_shared_ram_.fill(0);
     addon_ram_.fill(0);
+    ext_fighter_ram_.fill(0);
     ppu_.reset();
     eeprom_.reset();
     input_.eeprom_do = eeprom_.read_do();
@@ -91,6 +92,11 @@ u8 MemoryBus::read8(u32 addr) const noexcept {
         return work_ram_[a & 0xFFFFu];
     }
 
+    // 0xFE0000 - 0xFE07FF: MvC2 3v3 Virtual Partner 2 Fighter RAM (2 KB)
+    if (a >= 0xFE0000u && a < 0xFE0800u) {
+        return ext_fighter_ram_[a - 0xFE0000u];
+    }
+
     // 0x900000 - 0x92FFFF: VRAM / GFX RAM (192 KB)
     if (a >= 0x900000u && a < 0x930000u) {
         return vram_[a - 0x900000u];
@@ -130,6 +136,11 @@ u16 MemoryBus::read16(u32 addr) const noexcept {
     // 0xFF0000 - 0xFFFFFF: Main Work RAM (64 KB)
     if (a >= 0xFF0000u) {
         return read_be16(work_ram_.data() + (a & 0xFFFEu));
+    }
+
+    // 0xFE0000 - 0xFE07FF: MvC2 3v3 Virtual Partner 2 Fighter RAM (2 KB)
+    if (a >= 0xFE0000u && a < 0xFE0800u) {
+        return read_be16(ext_fighter_ram_.data() + ((a - 0xFE0000u) & ~1u));
     }
 
     // 0x900000 - 0x92FFFF: VRAM / GFX RAM (192 KB)
@@ -193,6 +204,11 @@ void MemoryBus::write8(u32 addr, u8 value) noexcept {
         return;
     }
 
+    if (a >= 0xFE0000u && a < 0xFE0800u) {
+        ext_fighter_ram_[a - 0xFE0000u] = value;
+        return;
+    }
+
     if (a >= 0x900000u && a < 0x930000u) {
         vram_[a - 0x900000u] = value;
         return;
@@ -246,6 +262,11 @@ void MemoryBus::write16(u32 addr, u16 value) noexcept {
 
     if (a >= 0xFF0000u) {
         write_be16(work_ram_.data() + (a & 0xFFFEu), value);
+        return;
+    }
+
+    if (a >= 0xFE0000u && a < 0xFE0800u) {
+        write_be16(ext_fighter_ram_.data() + ((a - 0xFE0000u) & ~1u), value);
         return;
     }
 
@@ -326,6 +347,7 @@ SaveState MemoryBus::capture_state(u64 frame_number) const noexcept {
     s.vram = vram_;
     s.obj_ram = obj_ram_;
     s.qsound_shared_ram = qsound_shared_ram_;
+    s.ext_fighter_ram = ext_fighter_ram_;
     s.cps_a = ppu_.cps_a_raw();
     s.cps_b = ppu_.cps_b_raw();
     s.obj_out = ppu_.obj_out_raw();
@@ -348,6 +370,7 @@ bool MemoryBus::restore_state(const SaveState& state) noexcept {
     vram_ = state.vram;
     obj_ram_ = state.obj_ram;
     qsound_shared_ram_ = state.qsound_shared_ram;
+    ext_fighter_ram_ = state.ext_fighter_ram;
     ppu_.cps_a_mut() = state.cps_a;
     ppu_.cps_b_mut() = state.cps_b;
     ppu_.obj_out_mut() = state.obj_out;

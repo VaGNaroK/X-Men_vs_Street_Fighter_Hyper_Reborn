@@ -86,6 +86,9 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
     append_raw(&state.cpu.pc, sizeof(state.cpu.pc));
     append_raw(&state.cpu.sr, sizeof(state.cpu.sr));
     append_raw(&state.cpu.pending_irq_mask, sizeof(state.cpu.pending_irq_mask));
+    append_raw(&state.cpu.mvc2_assist_shield_mask, sizeof(state.cpu.mvc2_assist_shield_mask));
+    append_raw(&state.cpu.mvc2_team_hyper_p2_mask, sizeof(state.cpu.mvc2_team_hyper_p2_mask));
+    append_raw(&state.cpu.mvc2_in_p2_hook, sizeof(state.cpu.mvc2_in_p2_hook));
     append_raw(&state.cpu.stopped, sizeof(state.cpu.stopped));
     append_raw(&state.cpu.cycles, sizeof(state.cpu.cycles));
 
@@ -195,6 +198,14 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
             append_raw(&tm.assist_prev_hp, sizeof(tm.assist_prev_hp));
             append_raw(&tm.assist_was_hit, sizeof(tm.assist_was_hit));
             append_raw(&tm.assist_dir, sizeof(tm.assist_dir));
+            append_raw(&tm.team_hyper_active, sizeof(tm.team_hyper_active));
+            append_raw(&tm.team_hyper_flash_timer, sizeof(tm.team_hyper_flash_timer));
+            append_raw(&tm.team_hyper_participants, sizeof(tm.team_hyper_participants));
+            append_raw(&tm.team_hyper_p2_active, sizeof(tm.team_hyper_p2_active));
+            append_raw(&tm.team_hyper_hit_count, sizeof(tm.team_hyper_hit_count));
+            append_raw(&tm.team_hyper_prev_opp_hp, sizeof(tm.team_hyper_prev_opp_hp));
+            append_raw(&tm.team_hyper_prev_chord, sizeof(tm.team_hyper_prev_chord));
+            append_raw(&tm.team_hyper_exit_timer, sizeof(tm.team_hyper_exit_timer));
         }
         append_raw(&state.mvc2_team.in_char_select, sizeof(state.mvc2_team.in_char_select));
         append_raw(&state.mvc2_team.in_battle, sizeof(state.mvc2_team.in_battle));

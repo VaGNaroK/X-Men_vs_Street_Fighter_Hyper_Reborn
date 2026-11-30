@@ -5,6 +5,7 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 namespace xmvsf::hal {
@@ -27,6 +28,14 @@ constexpr std::array<u32, 2> kAddrCursorBase = {0xFF5180u, 0xFF51A0u}; // P1 / P
 constexpr std::array<u32, 2> kAddrPointBase    = {0xFF4000u, 0xFF4400u};
 constexpr std::array<u32, 2> kAddrPartnerBase  = {0xFF4800u, 0xFF4C00u};
 constexpr std::array<u32, 2> kAddrPartnerCram  = {0x914240u, 0x9142A0u};
+
+// 008: Virtual 3rd Fighter hardware slots & dedicated CRAM OBJ palette blocks (sub_0100E2).
+constexpr std::array<u32, 2> kAddrExtPartnerBase = {0x00FE0000u, 0x00FE0400u};
+constexpr std::array<u32, 2> kAddrExtPartnerCram = {0x00914300u, 0x00914360u};
+constexpr u32 kOffPaletteSlot = 0x0048u; // byte: OBJ palette index ($48)
+constexpr u32 kOffPaletteFlag = 0x004Au; // byte: $4A (0xFF = dedicated palette)
+constexpr u8 kPaletteSlotP1Partner2 = 12u;
+constexpr u8 kPaletteSlotP2Partner2 = 15u;
 // Mirror table verified in sub_00FF98: P1=[0xFF50B0, 0xFF50B2], P2=[0xFF50B4, 0xFF50B6]
 constexpr u32 kAddrTeamCharMirrorBase = 0xFF50B0u;
 
@@ -71,6 +80,7 @@ constexpr u32 kOffHitFlag      = 0x00D7u; // byte
 constexpr u32 kOffArmorFlag    = 0x00D9u; // byte: ($250 & 0x84) != 0
 constexpr u32 kOffInvuln       = 0x0106u; // byte: invulnerability timer
 constexpr u32 kOffFighterHp    = 0x0210u; // word: green HP (0..144)
+constexpr u32 kOffSuperLevel   = 0x0214u; // byte: 0..3 Super Stocks (verified sub_016840)
 constexpr u32 kOffAltColor     = 0x0217u; // byte: 0 = P1 color, 1 = alt color
 constexpr u32 kOffFighterRedHp = 0x021Au; // word: red recoverable HP cap (0..144)
 constexpr u32 kOffTeamSlotId   = 0x0220u; // byte: 0 or 1 -> indexes 0xFF50B0/B2 (swapped by sub_010250)
@@ -138,6 +148,43 @@ constexpr std::array<AssistMoveSpec, 19> kAssistMoveTable = {{
         return kAssistMoveTable[idx];
     }
     return AssistMoveSpec{0x00u, 0x00u, 0x00u};
+}
+
+/// 008: ROM-verified non-throw Variable Combination Hyper table at 0x011EDE (sub_011EB0).
+/// Entries are indexed by doubled char ID ($52 / 2) and hold the hyper's $D6 move ID + $4D strength.
+struct TeamHyperMoveSpec {
+    u8 action_d6;
+    u8 strength_4d;
+};
+
+constexpr std::array<TeamHyperMoveSpec, 19> kTeamHyperMoveTable = {{
+    {0x08u, 0x00u}, // 0x00 Wolverine   (sub_021C26)
+    {0x04u, 0x00u}, // 0x02 Cyclops     (sub_024A88: Mega Optic Blast)
+    {0x02u, 0x00u}, // 0x04 Storm       (sub_0261C2)
+    {0x30u, 0x00u}, // 0x06 Rogue       (sub_027AC2)
+    {0x0Au, 0x04u}, // 0x08 Gambit      (sub_02A694)
+    {0x0Au, 0x02u}, // 0x0A Sabretooth  (sub_02D438)
+    {0x02u, 0x04u}, // 0x0C Juggernaut  (sub_02F9B8)
+    {0x04u, 0x00u}, // 0x0E Magneto     (sub_03085A)
+    {0x0Eu, 0x00u}, // 0x10 Apocalypse  (sub_026166)
+    {0x0Au, 0x00u}, // 0x12 Ryu         (sub_03377C: Shinku Hadoken)
+    {0x0Cu, 0x00u}, // 0x14 Ken         (sub_0352DC: Shoryureppa)
+    {0x06u, 0x04u}, // 0x16 Chun-Li     (sub_038322)
+    {0x0Au, 0x04u}, // 0x18 Dhalsim     (sub_03A0F2)
+    {0x10u, 0x00u}, // 0x1A Zangief     (sub_03E0DE: Spinning Lariat Hyper)
+    {0x0Au, 0x00u}, // 0x1C M. Bison    (sub_04104A)
+    {0x1Au, 0x00u}, // 0x1E Akuma       (sub_0422A0: Messatsu Gohado)
+    {0x06u, 0x04u}, // 0x20 Charlie/Shdw(sub_044FE4)
+    {0x0Eu, 0x04u}, // 0x22 Cammy       (sub_0476E0)
+    {0x06u, 0x04u}, // 0x24 Zero Chun-Li(sub_038322)
+}};
+
+[[nodiscard]] TeamHyperMoveSpec team_hyper_move_for(u16 char_id2) noexcept {
+    const std::size_t idx = static_cast<std::size_t>(char_id2 >> 1);
+    if (idx < kTeamHyperMoveTable.size()) {
+        return kTeamHyperMoveTable[idx];
+    }
+    return TeamHyperMoveSpec{0x00u, 0x00u};
 }
 
 [[nodiscard]] u16 pick_distinct_fallback_char(u16 c0, u16 c1, int team_idx) noexcept {
@@ -344,8 +391,16 @@ int Mvc2TeamSystem::living_count(int t) const noexcept {
 u8 Mvc2TeamSystem::active_assist_mask() const noexcept {
     if (mode_ != TeamMode::Mvc2_3v3 || state_.in_battle == 0u) return 0u;
     u8 mask = 0u;
-    if (state_.teams[0].active_assist_index < 3u) mask |= 1u;
-    if (state_.teams[1].active_assist_index < 3u) mask |= 2u;
+    if (state_.teams[0].active_assist_index < 3u || state_.teams[0].team_hyper_active != 0u) mask |= 1u;
+    if (state_.teams[1].active_assist_index < 3u || state_.teams[1].team_hyper_active != 0u) mask |= 2u;
+    return mask;
+}
+
+u8 Mvc2TeamSystem::active_team_hyper_p2_mask() const noexcept {
+    if (mode_ != TeamMode::Mvc2_3v3 || state_.in_battle == 0u) return 0u;
+    u8 mask = 0u;
+    if (state_.teams[0].team_hyper_p2_active != 0u) mask |= 1u;
+    if (state_.teams[1].team_hyper_p2_active != 0u) mask |= 2u;
     return mask;
 }
 
@@ -445,6 +500,116 @@ void Mvc2TeamSystem::load_member_into_partner_slot(
     tm.promo_timer = 75u;
 }
 
+void Mvc2TeamSystem::spawn_team_hyper_fighter(
+    MemoryBus& bus,
+    int team_idx,
+    u8 member_idx,
+    u32 slot_base,
+    u16 x_offset,
+    u32 cram_dest) noexcept {
+    const int t = team_idx & 1;
+    auto& tm = state_.teams[static_cast<std::size_t>(t)];
+    if (member_idx >= 3u) return;
+
+    const u32 point_base = kAddrPointBase[static_cast<std::size_t>(t)];
+    const u32 opp_base   = kAddrPointBase[static_cast<std::size_t>(1 - t)];
+    auto& mem = tm.members[member_idx];
+    const u16 cid = mem.char_id;
+
+    // Preserve the outgoing partner's HP when the hardware partner slot is reused.
+    if (slot_base == kAddrPartnerBase[static_cast<std::size_t>(t)] && tm.slot_member[1] != member_idx) {
+        const u8 old_partner = tm.slot_member[1];
+        if (old_partner < 3u) {
+            tm.members[old_partner].green_hp = bus.read16(slot_base + kOffFighterHp);
+            tm.members[old_partner].red_hp   = bus.read16(slot_base + kOffFighterRedHp);
+        }
+        tm.slot_member[1] = member_idx;
+    }
+
+    // ROM-verified character metadata load (0x01002A..0x0100DE in sub_00FEB2).
+    bus.write16(slot_base + kOffCharId2, cid);
+    bus.write8(slot_base + kOffAltColor, mem.alt_color);
+    bus.write8(slot_base + kOffSpriteBank, bus.read8(kRomTblSpriteBank + static_cast<u32>(cid) + 1u));
+    bus.write32(slot_base + kOffAnimTbl, bus.read32(kRomTblAnimPtr + static_cast<u32>(cid) * 2u));
+    bus.write32(slot_base + kOffHitboxTbl, bus.read32(kRomTblHitboxPtr + static_cast<u32>(cid) * 2u));
+    bus.write8(slot_base + kOffBodyWidth, static_cast<u8>(bus.read16(kRomTblBodyWidth + cid) & 0xFFu));
+    bus.write8(slot_base + kOffWeightProp, static_cast<u8>(bus.read16(kRomTblWeightProp + cid) & 0xFFu));
+
+    const u16 bit_id = (cid == kCharZeroChunLi) ? kCharChunLi : cid;
+    const u32 char_mask = 1u << (bit_id >> 1);
+    bus.write32(slot_base + kOffCharMask, char_mask);
+    bus.write8(slot_base + kOffSideFlag, (char_mask & 0x0007FE00u) != 0u ? 1u : 0u);
+    bus.write8(slot_base + kOffArmorFlag, (char_mask & 0x00000084u) != 0u ? 1u : 0u);
+
+    // Clear transient combat/KO state & character-private scratch ($340..$3FF).
+    bus.write16(slot_base + kOffSubState, 2u);
+    bus.write16(slot_base + kOffHurtState, 0u);
+    bus.write32(slot_base + kOffHurtSub, 0u);
+    bus.write8(slot_base + kOffHitstun, 0u);
+    bus.write8(slot_base + kOffHitFlag, 0u);
+    bus.write16(slot_base + kOffHitstopWord, 0u);
+    bus.write8(slot_base + kOffHitstopByte, 0u);
+    for (u32 off = 0x0340u; off < 0x0400u; off += 4u) {
+        bus.write32(slot_base + off, 0u);
+    }
+
+    // Restore this member's exact HP/RedHP & keep Capcom's $220 slot polarity intact.
+    bus.write16(slot_base + kOffFighterHp, mem.green_hp);
+    bus.write16(slot_base + kOffFighterRedHp, mem.red_hp);
+    const u8 point_220 = static_cast<u8>(bus.read8(point_base + kOffTeamSlotId) & 1u);
+    bus.write8(slot_base + kOffTeamSlotId, static_cast<u8>(1u - point_220));
+    bus.write8(slot_base + kOffSlotRole, 1u);
+    bus.write16(slot_base + kOffPartnerChar, bus.read16(point_base + kOffCharId2));
+    bus.write16(point_base + kOffPartnerChar, cid);
+    bus.write32(slot_base + kOffCramPalPtr, cram_dest);
+    bus.write32(slot_base + kOffOppPtr, opp_base);
+
+    // Staggered spawn immediately behind Point during the Super Flash (no long run-in!).
+    const i16 point_x = static_cast<i16>(bus.read16(point_base + kOffPosX));
+    const u8 facing   = bus.read8(point_base + kOffFacing);
+    const i32 dir     = (facing != 0u) ? 1 : -1;
+    const i32 spawn_x = std::clamp<i32>(
+        static_cast<i32>(point_x) - dir * static_cast<i32>(x_offset), 0x0040, 0x05C0);
+    u16 ground_y = bus.read16(point_base + kOffGroundY);
+    if (ground_y == 0u) ground_y = bus.read16(point_base + kOffPosY);
+    bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(spawn_x)));
+    bus.write16(slot_base + kOffPosXFrac, 0u);
+    bus.write16(slot_base + kOffPosY, ground_y);
+    bus.write16(slot_base + kOffPosYFrac, 0u);
+    bus.write16(slot_base + kOffGroundY, ground_y);
+    bus.write32(slot_base + kOffVelX, 0u);
+    bus.write32(slot_base + kOffAccX, 0u);
+    bus.write32(slot_base + kOffVelY, 0u);
+    bus.write32(slot_base + kOffAccY, 0u);
+    bus.write8(slot_base + kOffFacing, facing);
+    bus.write8(slot_base + kOffSpriteFlip, facing);
+    bus.write8(slot_base + kOffAirState, 0u);
+    bus.write8(slot_base + kOffActionState, 0x2Au);
+    bus.write8(slot_base + kOffPrevAction, 0u);
+
+    // Non-throw Variable Combination Hyper ($259=0x0C) with startup invulnerability ($106=28).
+    const TeamHyperMoveSpec spec = team_hyper_move_for(cid);
+    bus.write8(slot_base + kOffInvuln, kTeamHyperInvulnFrames);
+    bus.write8(slot_base + kOffSpecialFlag, 0x0Cu);
+    bus.write8(slot_base + kOffSpecialId, spec.action_d6);
+    bus.write8(slot_base + kOffMoveStr, spec.strength_4d);
+    bus.write8(slot_base + kOffMoveSub, 0u);
+
+    // Virtual Partner 2 uses dedicated OBJ palette block $48/$4A (verified sub_0100E2).
+    if (slot_base >= kAddrExtPartnerBase[0]) {
+        bus.write8(slot_base + kOffPaletteSlot,
+                   (t == 0) ? kPaletteSlotP1Partner2 : kPaletteSlotP2Partner2);
+        bus.write8(slot_base + kOffPaletteFlag, 0xFFu);
+    }
+    load_char_cram_palettes(bus, cram_dest, cid, mem.alt_color);
+
+    bus.write8(slot_base + kOffActive, 1u);
+    bus.write8(slot_base + kOffVisible, 1u);
+    bus.write8(slot_base + 0x0001u, 1u); // $1: fighter registered for sub_003F4E sprite submission
+    mem.role = static_cast<u8>(FighterRoleState::AssistAttack);
+    mem.initialized = 1u;
+}
+
 void Mvc2TeamSystem::trigger_direct_tag_in(MemoryBus& bus, int team_idx, u8 target_member) noexcept {
     const int t = team_idx & 1;
     auto& tm = state_.teams[static_cast<std::size_t>(t)];
@@ -529,6 +694,97 @@ void Mvc2TeamSystem::begin_assist_call(MemoryBus& bus, int team_idx, u8 target_m
     mem.role               = static_cast<u8>(FighterRoleState::AssistEnter);
 }
 
+void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexcept {
+    const int t = team_idx & 1;
+    auto& tm = state_.teams[static_cast<std::size_t>(t)];
+    if (tm.team_hyper_active != 0u || tm.active_assist_index < 3u) {
+        tm.team_hyper_prev_chord = 0u;
+        return;
+    }
+
+    auto& pinp = player_input_for(bus, t);
+    const u32 point_base   = kAddrPointBase[static_cast<std::size_t>(t)];
+    const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
+    const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
+
+    // LB + LT chord OR classic HP + HK with >= 2 Super Stocks (no synthetic tag pulse!).
+    const bool suppress_hh = (tm.tag_pulse_frames != 0u || tm.macro_3p_frames != 0u || tm.macro_3k_frames != 0u);
+    const bool chord = (pinp.assist1 && pinp.assist2) || (pinp.hp && pinp.hk && !suppress_hh);
+    const bool rising = chord && tm.team_hyper_prev_chord == 0u;
+    tm.team_hyper_prev_chord = chord ? 1u : 0u;
+    if (!rising) return;
+
+    const u8 meter = bus.read8(point_base + kOffSuperLevel);
+    if (meter < 2u) return;
+    const int living = living_count(t);
+    if (living < 2) return;
+
+    const bool point_active = (bus.read8(point_base + kOffActive) != 0u);
+    const u16 point_hp      = bus.read16(point_base + kOffFighterHp);
+    const u8 point_air      = bus.read8(point_base + kOffAirState);
+    const u8 point_hitstun  = bus.read8(point_base + kOffHitstun);
+    const u16 point_hurt    = bus.read16(point_base + kOffHurtState);
+    if (!point_active || point_hp == 0u || point_hitstun != 0u || point_hurt != 0u ||
+        point_air == 4u || point_air == 6u) {
+        return;
+    }
+
+    // 3 living members + 3 stocks -> 3 fighters; otherwise 2 stocks -> 2 fighters.
+    const u8 participants = (living >= 3 && meter >= 3u) ? 3u : 2u;
+    auto find_reserve = [&](u8 skip) -> u8 {
+        for (u8 k = 0u; k < 3u; ++k) {
+            const u8 idx = static_cast<u8>((tm.point_index + 1u + k) % 3u);
+            if (idx == skip) continue;
+            const auto& m = tm.members[idx];
+            if (m.role != static_cast<u8>(FighterRoleState::Ko) && m.green_hp > 0u) return idx;
+        }
+        return 0xFFu;
+    };
+    const u8 a1 = find_reserve(0xFFu);
+    const u8 a2 = (participants == 3u) ? find_reserve(a1) : 0xFFu;
+    if (a1 == 0xFFu || (participants == 3u && a2 == 0xFFu)) return;
+
+    // Deduct every consumed stock up-front. Capcom's native sub_01140C drain is clamped at 0
+    // (verified 0x0168B4..0x0168C4), so no double-charge or underflow can occur.
+    const u8 new_meter = static_cast<u8>(meter - participants);
+    bus.write8(point_base + kOffSuperLevel, new_meter);
+    bus.write8(partner_base + kOffSuperLevel, new_meter);
+
+    // Point buffers the native synchronized Super Flash + Hyper move (no swap at the end).
+    const TeamHyperMoveSpec point_move = team_hyper_move_for(bus.read16(point_base + kOffCharId2));
+    bus.write8(point_base + kOffPrevAction, bus.read8(point_base + kOffActionState));
+    bus.write8(point_base + kOffActionState, 0x2Au);
+    bus.write8(point_base + kOffSpecialFlag, 0x0Cu);
+    bus.write8(point_base + kOffSpecialId, point_move.action_d6);
+    bus.write8(point_base + kOffMoveStr, point_move.strength_4d);
+    bus.write8(point_base + kOffInvuln, kTeamHyperInvulnFrames);
+
+    // Partner 1 enters the hardware partner slot; Partner 2 uses the virtual 3rd-fighter slot.
+    spawn_team_hyper_fighter(bus, t, a1, partner_base, 35u,
+                             kAddrPartnerCram[static_cast<std::size_t>(t)]);
+    if (participants == 3u) {
+        spawn_team_hyper_fighter(bus, t, a2,
+                                 kAddrExtPartnerBase[static_cast<std::size_t>(t)], 70u,
+                                 kAddrExtPartnerCram[static_cast<std::size_t>(t)]);
+        tm.team_hyper_p2_active = 1u;
+    }
+
+    tm.team_hyper_active       = 1u;
+    tm.team_hyper_flash_timer  = kTeamHyperFlashFrames;
+    tm.team_hyper_participants = participants;
+    tm.team_hyper_hit_count    = 0u;
+    tm.team_hyper_prev_opp_hp  = bus.read16(opp_base + kOffFighterHp);
+    tm.team_hyper_exit_timer   = kTeamHyperExitTimeout;
+
+    // Swallow chord buttons so the trigger frame never produces a 3P/3K macro or a normal.
+    pinp.assist1 = false;
+    pinp.assist2 = false;
+    pinp.hp      = false;
+    pinp.hk      = false;
+    tm.assist_hold_frames = {0u, 0u};
+    tm.assist_consumed    = {1u, 1u};
+}
+
 void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
     for (int t = 0; t < 2; ++t) {
         auto& tm = state_.teams[static_cast<std::size_t>(t)];
@@ -536,6 +792,9 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         const u32 point_base   = kAddrPointBase[static_cast<std::size_t>(t)];
         const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
         const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
+
+        // 0. MvC2 Team Hyper Combo (LB+LT or HP+HK) takes priority over Assists/Tag macros!
+        check_team_hyper_combo(bus, t);
 
         // 1. Handle ongoing Direct Tag-In HP+HK synthetic pulse (1f release + 2f clean press)
         //    or LB/LT quick-tap 3P (Forward Dash) / 3K (Super Jump) pulses.
@@ -829,6 +1088,90 @@ void Mvc2TeamSystem::update_assist_fsm_post(MemoryBus& bus, int team_idx) noexce
     }
 }
 
+void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexcept {
+    const int t = team_idx & 1;
+    auto& tm = state_.teams[static_cast<std::size_t>(t)];
+    if (tm.team_hyper_active == 0u) return;
+
+    const u32 point_base   = kAddrPointBase[static_cast<std::size_t>(t)];
+    const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
+    const u32 ext_base     = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
+    const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
+
+    if (tm.team_hyper_flash_timer > 0u) --tm.team_hyper_flash_timer;
+
+    // 0.45x Team Hyper damage scaling + progressive hitstun decay after 8 hits.
+    const u16 opp_hp_now = bus.read16(opp_base + kOffFighterHp);
+    if (opp_hp_now < tm.team_hyper_prev_opp_hp) {
+        const u16 delta  = static_cast<u16>(tm.team_hyper_prev_opp_hp - opp_hp_now);
+        const u16 refund = static_cast<u16>((static_cast<u32>(delta) * 55u + 50u) / 100u);
+        bus.write16(opp_base + kOffFighterHp, static_cast<u16>(opp_hp_now + refund));
+        ++tm.team_hyper_hit_count;
+        if (tm.team_hyper_hit_count >= 8u) {
+            const u16 decay = static_cast<u16>((tm.team_hyper_hit_count - 8u) * 2u);
+            const u8 hitstun = (decay >= 14u) ? 4u : static_cast<u8>(18u - decay);
+            bus.write8(opp_base + kOffHitstun, hitstun);
+        }
+    }
+    tm.team_hyper_prev_opp_hp = bus.read16(opp_base + kOffFighterHp);
+
+    if (tm.team_hyper_exit_timer > 0u) --tm.team_hyper_exit_timer;
+
+    bool partner_on_screen = false;
+
+    // Partner 1 (hardware partner slot) leaps out once its Hyper animation completes.
+    if (bus.read8(partner_base + kOffActive) != 0u) {
+        const u8 action = bus.read8(partner_base + kOffActionState);
+        if (action == 0u || tm.team_hyper_exit_timer == 0u) {
+            const u16 hp_pr = bus.read16(partner_base + kOffFighterHp);
+            u16 ground_y = bus.read16(partner_base + kOffGroundY);
+            if (ground_y == 0u) ground_y = bus.read16(point_base + kOffGroundY);
+            if (tm.slot_member[1] < 3u) {
+                auto& mem = tm.members[tm.slot_member[1]];
+                mem.green_hp = hp_pr;
+                mem.red_hp   = bus.read16(partner_base + kOffFighterRedHp);
+                mem.role     = (hp_pr > 0u) ? static_cast<u8>(FighterRoleState::Inactive)
+                                           : static_cast<u8>(FighterRoleState::Ko);
+            }
+            deactivate_partner_slot(bus, partner_base, ground_y);
+        } else {
+            partner_on_screen = true;
+        }
+    }
+
+    // Partner 2 (virtual 3rd fighter) exits without ever touching recomp_out/.
+    if (tm.team_hyper_p2_active != 0u && bus.read8(ext_base + kOffActive) != 0u) {
+        const u8 action = bus.read8(ext_base + kOffActionState);
+        if (action == 0u || tm.team_hyper_exit_timer == 0u) {
+            for (u8 m = 0u; m < 3u; ++m) {
+                if (m == tm.point_index || m == tm.slot_member[1]) continue;
+                auto& mem = tm.members[m];
+                if (mem.role != static_cast<u8>(FighterRoleState::AssistAttack)) continue;
+                const u16 hp_p2 = bus.read16(ext_base + kOffFighterHp);
+                mem.green_hp = hp_p2;
+                mem.red_hp   = bus.read16(ext_base + kOffFighterRedHp);
+                mem.role     = (hp_p2 > 0u) ? static_cast<u8>(FighterRoleState::Inactive)
+                                           : static_cast<u8>(FighterRoleState::Ko);
+                break;
+            }
+            bus.write8(ext_base + kOffActive, 0u);
+            bus.write8(ext_base + kOffVisible, 0u);
+            bus.write8(ext_base + 0x0001u, 0u);
+            bus.write16(ext_base + kOffHitbox60, 0u);
+            bus.write16(ext_base + kOffHitbox3C, 0u);
+            bus.write16(ext_base + kOffHitbox66, 0u);
+            bus.write16(ext_base + kOffHitbox64, 0u);
+        } else {
+            partner_on_screen = true;
+        }
+    }
+
+    if (!partner_on_screen) {
+        tm.team_hyper_active   = 0u;
+        tm.team_hyper_p2_active = 0u;
+    }
+}
+
 void Mvc2TeamSystem::handle_char_select_pre(MemoryBus& bus) noexcept {
     const u8 active_players = bus.read8(kAddrActivePlayers);
     const u8 done_mask      = bus.read8(kAddrSelectDoneMask);
@@ -992,6 +1335,20 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.assist_prev_hp      = kMaxHp;
         tm.assist_was_hit      = 0u;
         tm.assist_dir          = static_cast<u8>(t == 0 ? 1u : 0u);
+
+        // 008: fresh Team Hyper state & clean virtual Partner 2 RAM for this battle.
+        tm.team_hyper_active       = 0u;
+        tm.team_hyper_flash_timer  = 0u;
+        tm.team_hyper_participants = 0u;
+        tm.team_hyper_p2_active    = 0u;
+        tm.team_hyper_hit_count    = 0u;
+        tm.team_hyper_prev_opp_hp  = static_cast<u16>(bus.read16(kAddrPointBase[static_cast<std::size_t>(1 - t)] + kOffFighterHp));
+        tm.team_hyper_prev_chord   = 0u;
+        tm.team_hyper_exit_timer   = 0u;
+        const u32 ext_base = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
+        for (u32 off = 0u; off < 0x0800u; off += 4u) {
+            bus.write32(ext_base + off, 0u);
+        }
     }
     state_.battle_initialized = 1u;
 }
@@ -1025,6 +1382,15 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
         }
         state_.in_battle = 1u;
         handle_battle_inputs_pre(bus);
+
+        // 008: sample opponent HP at frame start so post_frame scales only this frame's damage.
+        for (int t = 0; t < 2; ++t) {
+            auto& tm = state_.teams[static_cast<std::size_t>(t)];
+            if (tm.team_hyper_active != 0u) {
+                tm.team_hyper_prev_opp_hp = static_cast<u16>(
+                    bus.read16(kAddrPointBase[static_cast<std::size_t>(1 - t)] + kOffFighterHp));
+            }
+        }
     } else {
         // Round ended / intro / KO transition -> cleanly dismiss any active assist
         for (int t = 0; t < 2; ++t) {
@@ -1040,6 +1406,16 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
             tm.tag_pulse_frames   = 0u;
             tm.macro_3p_frames    = 0u;
             tm.macro_3k_frames    = 0u;
+            tm.team_hyper_active       = 0u;
+            tm.team_hyper_flash_timer  = 0u;
+            tm.team_hyper_prev_chord   = 0u;
+            if (tm.team_hyper_p2_active != 0u) {
+                const u32 ext_base = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
+                bus.write8(ext_base + kOffActive, 0u);
+                bus.write8(ext_base + kOffVisible, 0u);
+                bus.write8(ext_base + 0x0001u, 0u);
+                tm.team_hyper_p2_active = 0u;
+            }
         }
         state_.in_battle = 0u;
         if (game_mode != 0x0008u) {
@@ -1088,6 +1464,9 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
 
         // 2. Step Assist FSM first (so 1.35x punish damage & KO state are reflected before HP sync)
         update_assist_fsm_post(bus, t);
+
+        // 2b. 008: Team Hyper damage scaling, hitstun decay and partner leap-out/exit.
+        update_team_hyper_post(bus, t);
 
         // 3. Sync Point (slot_member[0]) & Partner (slot_member[1]) HP / RedHP from HW structs
         const u16 hp_pt   = bus.read16(point_base + kOffFighterHp);
@@ -1303,6 +1682,41 @@ void Mvc2TeamSystem::render_overlay_rgba(
                 } else {
                     draw_str5(out_rgba, canvas_w, canvas_h, bar_x + 33, ry, "KO", Col4{235, 76, 76, 255});
                 }
+            }
+        }
+
+        // 3. 008: MvC2 Team Hyper Combo Super Flash — 2/3 stacked portrait banners.
+        for (int t = 0; t < 2; ++t) {
+            const auto& tm = state_.teams[static_cast<std::size_t>(t)];
+            if (tm.team_hyper_flash_timer == 0u) continue;
+
+            const int strips = (tm.team_hyper_participants >= 3u) ? 3 : 2;
+            const int bw = 132;
+            const int bh = 15;
+            const int bx = (t == 0) ? (ox + 24) : (ox + kCps2NativeWidth - 24 - bw);
+            const int by = 62;
+            const Col4 accent = (t == 0) ? Col4{255, 196, 64, 255} : Col4{96, 200, 255, 255};
+
+            char hdr[40]{};
+            std::snprintf(hdr, sizeof(hdr), "TEAM HYPER COMBO X%d!", strips);
+            const int hw = static_cast<int>(std::strlen(hdr)) * 6 + 8;
+            const int hx = std::clamp(bx + bw / 2 - hw / 2, 0, std::max(0, canvas_w - hw));
+            fill_rect(out_rgba, canvas_w, canvas_h, hx, by - 12, hw, 10, Col4{16, 8, 34, 232});
+            stroke_rect(out_rgba, canvas_w, canvas_h, hx, by - 12, hw, 10, accent);
+            draw_str5(out_rgba, canvas_w, canvas_h, hx + 4, by - 11, hdr, Col4{255, 244, 140, 255});
+
+            for (int s = 0; s < strips; ++s) {
+                const u8 mi = (s == 0) ? tm.point_index
+                                       : static_cast<u8>((tm.point_index + static_cast<u8>(s)) % 3u);
+                const char* name = char_short_name(tm.members[mi].char_id, tm.members[mi].is_shadow != 0u);
+                const int sy = by + s * (bh + 3);
+                fill_rect(out_rgba, canvas_w, canvas_h, bx, sy, bw, bh, Col4{10, 14, 42, 232});
+                stroke_rect(out_rgba, canvas_w, canvas_h, bx, sy, bw, bh, accent);
+                for (int l = 0; l < 3; ++l) {
+                    fill_rect(out_rgba, canvas_w, canvas_h, bx + 5 + l * 3, sy + 2 + l * 3,
+                              bw - 10, 1, Col4{accent.r, accent.g, accent.b, 110});
+                }
+                draw_str5(out_rgba, canvas_w, canvas_h, bx + 8, sy + 4, name, Col4{255, 250, 230, 255});
             }
         }
     }

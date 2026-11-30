@@ -1253,6 +1253,172 @@ int test_mvc2_3v3_system() {
     return 0;
 }
 
+int test_mvc2_team_hyper_combo() {
+    hal::MemoryBus bus;
+    std::vector<u8> fake_rom(0x120000u, 0u);
+    bus.load_program_rom(fake_rom, fake_rom);
+
+    hal::Mvc2TeamSystem mvc;
+    mvc.set_mode(hal::TeamMode::Mvc2_3v3);
+
+    const auto setup_battle = [&]() {
+        mvc.reset();
+        bus.input().p1 = hal::PlayerInput{};
+        bus.input().p2 = hal::PlayerInput{};
+        bus.write16(0xFF5104u, 0x0008u);
+        bus.write8(0xFF5000u, 0x08u);
+        bus.write8(0xFF4000u, 1u);
+        bus.write8(0xFF4800u, 0u);
+        bus.write8(0xFF4400u, 1u);
+        bus.write8(0xFF4C00u, 0u);
+        bus.write16(0xFF4052u, 0x0012u); // P1 Point = Ryu
+        bus.write16(0xFF4852u, 0x0002u); // P1 Partner = Cyclops
+        bus.write16(0xFF4452u, 0x0000u); // P2 Point = Wolverine
+        bus.write16(0xFF4C52u, 0x0014u); // P2 Partner = Ken
+        bus.write16(0xFF400Cu, 0x0140u); // P1 Point X = 320
+        bus.write16(0xFF4010u, 0x00C8u);
+        bus.write16(0xFF4254u, 0x00C8u);
+        bus.write8(0xFF40A3u, 1u);       // Facing right
+        bus.write8(0xFF40A4u, 0u);       // Grounded
+        bus.write16(0xFF4210u, 0x0090u);
+        bus.write16(0xFF421Au, 0x0090u);
+        bus.write8(0xFF4220u, 0u);
+        bus.write16(0xFF4A10u, 0x0090u);
+        bus.write16(0xFF4A1Au, 0x0090u);
+        bus.write8(0xFF4A20u, 1u);
+        bus.write16(0xFF440Cu, 0x0200u);
+        bus.write16(0xFF4410u, 0x00C8u);
+        bus.write16(0xFF4654u, 0x00C8u);
+        bus.write8(0xFF44A3u, 0u);
+        bus.write16(0xFF4610u, 0x0090u);
+        bus.write16(0xFF4E10u, 0x0090u);
+        bus.write8(0xFF4620u, 0u);
+        bus.write8(0xFF4E20u, 1u);
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+    };
+
+    // 1. Two-bar MvC2 Team Hyper via LB+LT chord: Point + Partner 1 only.
+    setup_battle();
+    CHECK(mvc.living_count(0) == 3);
+    CHECK(mvc.team(0).members[2].char_id == 0x000Cu); // deterministic 3rd pick = Juggernaut
+    bus.write8(0xFF4214u, 2u);
+    bus.input().p1.assist1 = true;
+    bus.input().p1.assist2 = true;
+    mvc.pre_frame(bus);
+    CHECK(mvc.team(0).team_hyper_active == 1u);
+    CHECK(mvc.team(0).team_hyper_participants == 2u);
+    CHECK(mvc.team(0).team_hyper_flash_timer == hal::Mvc2TeamSystem::kTeamHyperFlashFrames);
+    CHECK(bus.read8(0xFF4214u) == 0u); // 2 stocks consumed (native drain is clamped at 0)
+    CHECK(bus.read8(0xFF4800u) == 1u);
+    CHECK(bus.read8(0xFE0000u) == 0u); // No virtual Partner 2 on a 2-bar Hyper
+    CHECK(mvc.active_assist_mask() == 1u);
+    CHECK(mvc.active_team_hyper_p2_mask() == 0u);
+    CHECK(bus.read16(0xFF480Cu) == static_cast<u16>(320u - 35u));
+    CHECK(bus.read8(0xFF4A59u) == 0x0Cu); // $259 = 0x0C (no duplicate freeze)
+    CHECK(bus.read8(0xFF4906u) == hal::Mvc2TeamSystem::kTeamHyperInvulnFrames);
+    CHECK(bus.read8(0xFF48D6u) == 0x04u); // Cyclops Mega Optic Blast
+    CHECK(bus.read8(0xFF40D6u) == 0x0Au); // Ryu Shinku Hadoken
+    mvc.post_frame(bus);
+    bus.input().p1 = hal::PlayerInput{};
+
+    // 2. Three-bar Team Hyper via classic HP+HK: 3 simultaneous fighters incl. virtual slot.
+    setup_battle();
+    bus.write8(0xFF4214u, 3u);
+    bus.input().p1.hp = true;
+    bus.input().p1.hk = true;
+    mvc.pre_frame(bus);
+    CHECK(mvc.team(0).team_hyper_participants == 3u);
+    CHECK(bus.read8(0xFF4214u) == 0u);
+    CHECK(bus.read8(0xFE0000u) == 1u);
+    CHECK(mvc.active_team_hyper_p2_mask() == 1u);
+    CHECK(bus.read16(0xFE000Cu) == static_cast<u16>(320u - 70u));
+    CHECK(bus.read8(0xFE0048u) == 12u);  // P1 Partner 2 OBJ palette slot 24..26
+    CHECK(bus.read8(0xFE004Au) == 0xFFu);
+    CHECK(bus.read32(0xFE0228u) == 0x914300u);
+    CHECK(bus.read8(0xFE00D6u) == 0x02u); // Juggernaut Hyper (no command throw)
+    mvc.post_frame(bus);
+    bus.input().p1 = hal::PlayerInput{};
+
+    // 3. 0.45x damage scaling + progressive hitstun decay on the opponent.
+    mvc.pre_frame(bus);
+    bus.write16(0xFF4610u, static_cast<u16>(0x0090u - 24u)); // raw 24 dmg
+    mvc.post_frame(bus);
+    CHECK(bus.read16(0xFF4610u) == 0x0085u); // 144 - round(24 * 0.45) = 133
+    for (int i = 0; i < 10; ++i) {
+        mvc.pre_frame(bus);
+        const u16 hp = bus.read16(0xFF4610u);
+        bus.write16(0xFF4610u, static_cast<u16>(hp - 8u));
+        mvc.post_frame(bus);
+    }
+    CHECK(mvc.team(0).team_hyper_hit_count >= 10u);
+    CHECK(bus.read8(0xFF46D5u) < 18u); // hitstun decayed below base after 8+ hits
+
+    // 4. Partners leap out; Point never swaps out and both masks clear.
+    bus.write8(0xFF48A0u, 0u);
+    bus.write8(0xFE00A0u, 0u);
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
+    CHECK(bus.read8(0xFF4800u) == 0u);
+    CHECK(bus.read8(0xFE0000u) == 0u);
+    CHECK(mvc.team(0).team_hyper_active == 0u);
+    CHECK(mvc.team(0).team_hyper_p2_active == 0u);
+    CHECK(mvc.active_assist_mask() == 0u);
+    CHECK(mvc.active_team_hyper_p2_mask() == 0u);
+    CHECK(bus.read16(0xFF4052u) == 0x0012u); // Ryu still Point!
+    CHECK(mvc.team(0).point_index == 0u);
+
+    // 5. All new state is CRC-hashed and restored bit-exact by GGPO rollback.
+    net::FullMachineState s{};
+    s.has_mvc2_team = 1u;
+    s.bus.ext_fighter_ram[0] = 0x5Au;
+    s.cpu.mvc2_team_hyper_p2_mask = 1u;
+    s.cpu.mvc2_in_p2_hook = 1u;
+    s.mvc2_team.teams[0].team_hyper_active = 1u;
+    s.checksum_crc32 = net::compute_full_state_crc32(s);
+    net::FullMachineState altered = s;
+    CHECK(net::compute_full_state_crc32(altered) == s.checksum_crc32);
+    altered.bus.checksum_crc32 ^= 1u; // Bus CRC covers ext_fighter_ram via MemoryBus::capture_state()
+    CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
+    altered = s;
+    altered.cpu.mvc2_team_hyper_p2_mask = 0u;
+    CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
+    altered = s;
+    altered.mvc2_team.teams[0].team_hyper_active = 0u;
+    CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
+
+    std::vector<u8> opcodes(8u, 0u);
+    std::unordered_map<u32, m68k::RecompFn> dispatch{};
+    m68k::HybridRunner runner(bus, opcodes, dispatch);
+    bus.write8(0xFE0000u, 0xA5u);
+    runner.ctx().mvc2_team_hyper_p2_mask = 1u;
+    runner.ctx().mvc2_assist_shield_mask = 3u;
+    const auto full = net::capture_full_state(7u, bus, runner, nullptr, nullptr, nullptr, nullptr, &mvc);
+    bus.write8(0xFE0000u, 0u);
+    runner.ctx().mvc2_team_hyper_p2_mask = 0u;
+    CHECK(net::restore_full_state(full, bus, runner, nullptr, nullptr, nullptr, nullptr, &mvc));
+    CHECK(bus.read8(0xFE0000u) == 0xA5u);
+    CHECK(runner.ctx().mvc2_team_hyper_p2_mask == 1u);
+    CHECK(runner.ctx().mvc2_assist_shield_mask == 3u);
+
+    // 6. Super Flash overlay renders 2/3 stacked banners without touching VRAM state.
+    setup_battle();
+    bus.write8(0xFF4214u, 3u);
+    bus.input().p1.assist1 = true;
+    bus.input().p1.assist2 = true;
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
+    std::vector<u8> overlay;
+    mvc.render_overlay_rgba(384, 224, overlay, true);
+    CHECK(overlay.size() == 384u * 224u * 4u);
+    bool banner_pixel = false;
+    for (std::size_t i = 0; i < overlay.size(); i += 4u) {
+        if (overlay[i + 3u] != 0u) { banner_pixel = true; break; }
+    }
+    CHECK(banner_pixel);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -1268,6 +1434,7 @@ int main() {
     if (test_parry_system() != 0) return 1;
     if (test_training_mode() != 0) return 1;
     if (test_mvc2_3v3_system() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster, SF3 Parry, Training, 3v3 MvC2 & Rollback tests passed!\n");
+    if (test_mvc2_team_hyper_combo() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster, SF3 Parry, Training, 3v3 MvC2, Team Hyper & Rollback tests passed!\n");
     return 0;
 }

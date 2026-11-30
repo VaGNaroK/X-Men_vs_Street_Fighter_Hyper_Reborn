@@ -73,6 +73,16 @@ public:
         u16 assist_prev_hp = 0x0090u;          // Partner HP before current frame (for 1.35x punish delta)
         u8 assist_was_hit = 0u;                // 1 if Assist was interrupted (strips exit invuln, extends cooldown)
         u8 assist_dir = 1u;                    // Facing direction (1 = right, 0 = left) at Assist spawn
+
+        // --- 008: 3-Character Simultaneous Team Hyper Combo ---
+        u8  team_hyper_active = 0u;            // 1 while this team's Team Hyper partners are on screen
+        u8  team_hyper_flash_timer = 0u;       // Remaining MvC2 Super Flash banner frames (~42)
+        u8  team_hyper_participants = 0u;      // 2 or 3 fighters launched by the current Team Hyper
+        u8  team_hyper_p2_active = 0u;         // 1 while virtual Partner 2 slot (0xFE0000/FE0400) is in use
+        u8  team_hyper_hit_count = 0u;         // Landed hits during current Team Hyper (hitstun decay after 8)
+        u16 team_hyper_prev_opp_hp = 0x0090u;  // Opponent Point HP at frame start (0.45x damage scaling)
+        u8  team_hyper_prev_chord = 0u;        // Rising-edge detector for LB+LT / HP+HK hyper input
+        u8  team_hyper_exit_timer = 0u;        // Safety timeout (frames) before partners leap off-screen
     };
 
     struct Snapshot {
@@ -122,6 +132,11 @@ public:
     static constexpr u16 kAssistCooldownNorm  = 120u; ///< 2.0s normal Assist cooldown
     static constexpr u16 kAssistCooldownHit   = 240u; ///< 4.0s extended Assist cooldown when punished
 
+    // 008: MvC2 3-character simultaneous Team Hyper Combo tuning
+    static constexpr u8  kTeamHyperFlashFrames   = 42u;  ///< Super Flash portrait banner duration
+    static constexpr u8  kTeamHyperInvulnFrames  = 28u;  ///< Startup invulnerability for all Hyper participants
+    static constexpr u8  kTeamHyperExitTimeout   = 240u; ///< Safety timeout before partners leap off-screen
+
     [[nodiscard]] const TeamState& team(int t) const noexcept {
         return state_.teams[static_cast<std::size_t>(t & 1)];
     }
@@ -130,6 +145,10 @@ public:
     /// Bitmask of teams with an active on-screen MvC2 Assist (bit 0 = P1, bit 1 = P2).
     /// Wired into `M68kContext::mvc2_assist_shield_mask` before `runner.step_frame()`.
     [[nodiscard]] u8 active_assist_mask() const noexcept;
+
+    /// Bitmask of teams with an active virtual Partner 2 fighter slot (bit 0 = P1, bit 1 = P2).
+    /// Wired into `M68kContext::mvc2_team_hyper_p2_mask` before `runner.step_frame()`.
+    [[nodiscard]] u8 active_team_hyper_p2_mask() const noexcept;
 
     [[nodiscard]] Snapshot capture() const noexcept { return state_; }
     void restore(const Snapshot& snap) noexcept { state_ = snap; }
@@ -144,6 +163,13 @@ private:
     void trigger_direct_tag_in(MemoryBus& bus, int team_idx, u8 target_member) noexcept;
     void load_member_into_partner_slot(MemoryBus& bus, int team_idx, u8 member_idx) noexcept;
     void load_char_cram_palettes(MemoryBus& bus, u32 cram_dest, u16 char_id2, u8 alt_color) noexcept;
+
+    // --- 008: Team Hyper Combo state machine (zero-recomp_out C++20 hooks) ---
+    void check_team_hyper_combo(MemoryBus& bus, int team_idx) noexcept;
+    void update_team_hyper_post(MemoryBus& bus, int team_idx) noexcept;
+    void spawn_team_hyper_fighter(
+        MemoryBus& bus, int team_idx, u8 member_idx,
+        u32 slot_base, u16 x_offset, u32 cram_dest) noexcept;
 
     TeamMode mode_ = TeamMode::Arcade2v2;
     Snapshot state_{};

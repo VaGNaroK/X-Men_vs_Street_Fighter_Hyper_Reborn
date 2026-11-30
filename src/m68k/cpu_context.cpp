@@ -41,6 +41,9 @@ void M68kContext::reset(hal::MemoryBus& memory_bus) noexcept {
     sr = 0x2700u;
     cycles = 0;
     pending_irq_mask = 0;
+    mvc2_assist_shield_mask = 0;
+    mvc2_team_hyper_p2_mask = 0;
+    mvc2_in_p2_hook = false;
     stopped = false;
     yield_requested = false;
     native_calls = 0;
@@ -161,13 +164,75 @@ void M68kContext::push16(u16 v) noexcept {
 
 void M68kContext::push32(u32 v) noexcept {
     if (v == 0x00BE8Cu && mvc2_assist_shield_mask != 0u) [[unlikely]] {
-        // Shield active MvC2 Assist partner slot(s) from Capcom's vanilla Variable-Combo
-        // partner auto-swap routine (sub_011C40), while keeping native Tag-In & Var-Combo intact.
+        // Shield active MvC2 Assist / Team Hyper partner slot(s) from Capcom's vanilla
+        // Variable-Combo partner auto-swap routine (sub_011C40), while keeping native Tag-In intact.
         if ((mvc2_assist_shield_mask & 1u) != 0u) bus->write8(0xFF4800u, 0u);
         if ((mvc2_assist_shield_mask & 2u) != 0u) bus->write8(0xFF4C00u, 0u);
+    } else if (v == 0x00BFA8u && mvc2_team_hyper_p2_mask != 0u && !mvc2_in_p2_hook) [[unlikely]] {
+        // Right after sub_00BE86 finishes ticking all 4 standard fighter slots (FF4000..FF4C00),
+        // run Capcom's native sub_00C0B6 fighter update on active virtual Partner 2 slot(s) (FE0000/FE0400)!
+        run_mvc2_partner2_pass(false);
     }
     a[7] -= 4u;
     bus->write32(a[7], v);
+}
+
+void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
+    if (mvc2_in_p2_hook || mvc2_team_hyper_p2_mask == 0u || !dispatch_table || !bus) return;
+
+    const auto saved_d = d;
+    const auto saved_a = a;
+    const u16 saved_sr = sr;
+    const u32 saved_pc = pc;
+    const u64 saved_limit = cycle_limit;
+    const bool saved_yield = yield_requested;
+    const u8 saved_irq = pending_irq_mask;
+
+    mvc2_in_p2_hook = true;
+    cycle_limit = ~0ull;
+    yield_requested = false;
+    pending_irq_mask = 0u;
+
+    for (int t = 0; t < 2; ++t) {
+        if ((mvc2_team_hyper_p2_mask & static_cast<u8>(1u << t)) == 0u) continue;
+        const u32 vbase = (t == 0) ? 0x00FE0000u : 0x00FE0400u;
+        if (bus->read8(vbase) == 0u) continue;
+
+        if (!is_draw) {
+            bus->write8(0xFF5010u, 0u); // CLR.B -$2FF0(A5)
+            a[5] = 0x00FF8000u;
+            a[6] = vbase;
+            push32(0x00FEFF00u);
+            dispatch_indirect(0x0000C0B6u);
+            if (bus->read8(0xFF5010u) != 0u) {
+                bus->write8(0xFF5010u, 0u);
+                a[5] = 0x00FF8000u;
+                a[6] = vbase;
+                push32(0x00FEFF00u);
+                dispatch_indirect(0x0000C0B6u);
+            }
+        } else {
+            a[5] = 0x00FF8000u;
+            a[6] = vbase;
+            push32(0x00FEFF00u);
+            dispatch_indirect(0x00004058u);
+            if (bus->read8(vbase + 1u) != 0u) {
+                a[5] = 0x00FF8000u;
+                a[6] = vbase;
+                push32(0x00FEFF00u);
+                dispatch_indirect(0x00003F4Eu);
+            }
+        }
+    }
+
+    d = saved_d;
+    a = saved_a;
+    sr = saved_sr;
+    pc = saved_pc;
+    cycle_limit = saved_limit;
+    yield_requested = saved_yield;
+    pending_irq_mask = saved_irq;
+    mvc2_in_p2_hook = false;
 }
 
 u16 M68kContext::pop16() noexcept {
