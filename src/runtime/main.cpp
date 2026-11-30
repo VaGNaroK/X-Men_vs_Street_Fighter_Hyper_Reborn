@@ -3,6 +3,7 @@
 #include "xmvsf/core/rom_manifest.hpp"
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/debug/machine_trace.hpp"
 #include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/overlay_menu.hpp"
 #include "xmvsf/hal/parry_system.hpp"
@@ -65,6 +66,13 @@ void print_usage(const char* argv0) {
         << "  --dump-audio-wav <out.wav>        Record stereo 48 kHz QSound WAV during headless run\n"
         << "  --coin-frame <N>                  Pulse P1 Coin on frame N (for headless screenshot)\n"
         << "  --start-frame <N>                 Pulse P1 Start on frame N (for headless screenshot)\n"
+        << "  --trace <file>                    Deterministic binary machine trace (read-only, ring buffer)\n"
+        << "  --trace-level 0..3                Trace verbosity (0=off, 1=frames, 2=dispatch/slots, 3=full CRC)\n"
+        << "  --trace-filter <hex mask>         Categories bitmask (default all)\n"
+        << "  --trace-frames A:B                Only trace frames in [A,B]\n"
+        << "  --trace-flush-every N             Flush the ring every N frames (default 60)\n"
+        << "  --trace-watchdog-cycles N         Stall threshold for a single M68k dispatch (default 500000)\n"
+        << "  --trace-text                      Text instead of binary records\n"
         << "  -h, --help                        Show this help\n";
 }
 
@@ -204,6 +212,14 @@ int main(int argc, char** argv) {
     fs::path wav_path;
     i64 coin_frame = -1;
     i64 start_frame = -1;
+    std::string trace_path;
+    u8 trace_level = 1u;
+    u32 trace_filter = debug::kFilterAll;
+    u64 trace_flush_every = 60u;
+    u64 trace_frame_lo = 0u;
+    u64 trace_frame_hi = ~0ull;
+    u64 trace_watchdog_cycles = 500000u;
+    bool trace_text = false;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -281,11 +297,37 @@ int main(int argc, char** argv) {
             coin_frame = std::stoll(argv[++i]);
         } else if (arg == "--start-frame" && i + 1 < argc) {
             start_frame = std::stoll(argv[++i]);
+        } else if (arg == "--trace" && i + 1 < argc) {
+            trace_path = argv[++i];
+        } else if (arg == "--trace-level" && i + 1 < argc) {
+            trace_level = static_cast<u8>(std::stoul(argv[++i]));
+        } else if (arg == "--trace-filter" && i + 1 < argc) {
+            trace_filter = static_cast<u32>(std::stoul(argv[++i], nullptr, 0));
+        } else if (arg == "--trace-frames" && i + 1 < argc) {
+            const std::string win = argv[++i];
+            const auto colon = win.find(':');
+            if (colon != std::string::npos) {
+                trace_frame_lo = static_cast<u64>(std::stoull(win.substr(0, colon)));
+                trace_frame_hi = static_cast<u64>(std::stoull(win.substr(colon + 1u)));
+            }
+        } else if (arg == "--trace-flush-every" && i + 1 < argc) {
+            trace_flush_every = static_cast<u64>(std::stoull(argv[++i]));
+        } else if (arg == "--trace-watchdog-cycles" && i + 1 < argc) {
+            trace_watchdog_cycles = static_cast<u64>(std::stoull(argv[++i]));
+        } else if (arg == "--trace-text") {
+            trace_text = true;
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             print_usage(argv[0]);
             return 1;
         }
+    }
+
+    if (!trace_path.empty()) {
+        debug::machine_trace().configure(trace_level, trace_filter, trace_path, trace_flush_every,
+                                         trace_frame_lo, trace_frame_hi, trace_watchdog_cycles, trace_text);
+        std::printf("[Trace] enabled: level=%u filter=0x%X file=%s\n",
+                    static_cast<unsigned>(trace_level), static_cast<unsigned>(trace_filter), trace_path.c_str());
     }
 
     if (list_gamepads) {
@@ -731,6 +773,8 @@ int main(int argc, char** argv) {
                     if (menu.update_gameplay_hold(any_start)) {
                         if (audio_active) audio_sys.set_sdl_paused(true);
                     } else {
+                        const u16 raw_p1 = net::pack_player_input(bus.input().p1);
+                        const u16 raw_p2 = net::pack_player_input(bus.input().p2);
                         secret_roster.pre_frame(bus);
                         mvc2_team.pre_frame(bus);
                         runner.ctx().mvc2_assist_shield_mask = mvc2_team.active_assist_mask();
@@ -753,6 +797,39 @@ int main(int argc, char** argv) {
                         mvc2_team.post_frame(bus);
                         if (audio_active) audio_sys.step_frame();
                         ++frame;
+
+                        if (debug::machine_trace().enabled()) {
+                            auto& tr = debug::machine_trace();
+                            tr.set_frame(static_cast<u64>(frame));
+                            if (debug::trace_wants(debug::TraceKind::Input)) {
+                                std::array<u64, 8> iv{};
+                                iv[0] = raw_p1;
+                                iv[1] = net::pack_player_input(bus.input().p1);
+                                iv[2] = raw_p2;
+                                iv[3] = net::pack_player_input(bus.input().p2);
+                                tr.write(debug::make_record(debug::TraceKind::Input, frame, iv));
+                            }
+                            if (debug::trace_wants(debug::TraceKind::Frame)) {
+                                std::array<u64, 8> fv{};
+                                fv[0] = raw_p1;
+                                fv[1] = raw_p2;
+                                fv[2] = 0u; // full CRC only at level 3 (see below)
+                                fv[3] = runner.stats().frames_executed;
+                                fv[4] = runner.stats().native_calls;
+                                fv[5] = runner.stats().fallback_entries;
+                                fv[6] = (static_cast<u64>(bus.read16(0xFF5104u)) << 8u) |
+                                        bus.read8(0xFF5000u);
+                                fv[7] = static_cast<u64>(mvc2_team.mode());
+                                if (tr.level() >= 3u) {
+                                    fv[2] = net::capture_full_state(frame, bus, runner,
+                                        audio_active ? &audio_sys : nullptr, &secret_roster,
+                                        &parry_sys, &training_sys, &mvc2_team).checksum_crc32;
+                                }
+                                tr.write(debug::make_record(debug::TraceKind::Frame, frame, fv));
+                                tr.flush();
+                            }
+                        }
+
                         if ((frame % 60u) == 0u) {
                             flush_eeprom_if_dirty(true);
                         }

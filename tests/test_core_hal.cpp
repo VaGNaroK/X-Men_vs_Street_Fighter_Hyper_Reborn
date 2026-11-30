@@ -30,6 +30,8 @@
 
 using namespace xmvsf;
 
+int test_machine_trace();
+
 #define CHECK(cond)                                                                        \
     do {                                                                                   \
         if (!(cond)) {                                                                     \
@@ -1511,6 +1513,7 @@ int main() {
     if (test_training_mode() != 0) return 1;
     if (test_mvc2_3v3_system() != 0) return 1;
     if (test_mvc2_team_hyper_combo() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster, SF3 Parry, Training, 3v3 MvC2, Team Hyper & Rollback tests passed!\n");
+    if (test_machine_trace() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster, SF3 Parry, Training, 3v3 MvC2, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }

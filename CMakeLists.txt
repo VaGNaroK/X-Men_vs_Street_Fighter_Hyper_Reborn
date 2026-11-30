@@ -51,10 +51,22 @@ target_include_directories(cps2_hal PUBLIC
 )
 target_link_libraries(cps2_hal PUBLIC
     cps2_core
+    cps2_debug
     PkgConfig::SDL2
     OpenGL::GL
 )
 xmvsf_set_warnings(cps2_hal)
+
+# ==============================================================================
+# Debug: deterministic read-only machine trace (ring buffer + CLI viewer)
+# ==============================================================================
+add_library(cps2_debug STATIC
+    src/debug/machine_trace.cpp
+)
+target_include_directories(cps2_debug PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+xmvsf_set_warnings(cps2_debug)
 
 # ==============================================================================
 # Audio Subsystem: Zilog Z80 (8 MHz) + Capcom QSound 16-ch Stereo DSP (Phase 3)
@@ -126,6 +138,12 @@ add_executable(xmvsf_trace
 target_link_libraries(xmvsf_trace PRIVATE cps2_m68k)
 xmvsf_set_warnings(xmvsf_trace)
 
+add_executable(xmvsf_trace_view
+    src/tools/trace_view_main.cpp
+)
+target_link_libraries(xmvsf_trace_view PRIVATE cps2_debug)
+xmvsf_set_warnings(xmvsf_trace_view)
+
 # ==============================================================================
 # Optional Static Recompiled Game Library (auto-enabled when recomp_out/ exists)
 # ==============================================================================
@@ -167,6 +185,7 @@ xmvsf_set_warnings(xmvsf_runtime)
 if(BUILD_TESTING)
     add_executable(xmvsf_tests
         tests/test_core_hal.cpp
+        tests/test_machine_trace.cpp
     )
     target_link_libraries(xmvsf_tests PRIVATE cps2_net)
     xmvsf_set_warnings(xmvsf_tests)

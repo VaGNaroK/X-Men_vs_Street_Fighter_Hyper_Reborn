@@ -1,8 +1,13 @@
 #include "xmvsf/m68k/cpu_context.hpp"
+#include "xmvsf/debug/machine_trace.hpp"
 
 namespace xmvsf::m68k {
 
 namespace {
+
+// Telemetry only (never part of FullMachineState): last dispatch PCs for stall diagnosis.
+thread_local std::array<u32, 8> tl_recent_pcs{};
+thread_local u8 tl_recent_idx = 0u;
 
 [[nodiscard]] constexpr u32 size_mask(OpSize sz) noexcept {
     switch (sz) {
@@ -176,6 +181,35 @@ void M68kContext::push32(u32 v) noexcept {
 void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
     if (mvc2_in_p2_hook || mvc2_team_hyper_p2_mask == 0u || !dispatch_table || !bus) return;
 
+    const bool dbg_hook = debug::trace_wants(debug::TraceKind::Hook);
+    const bool dbg_sprite = debug::trace_wants(debug::TraceKind::Sprite);
+    auto dbg_after = [&](u32 vbase, u32 target, u64 before) noexcept {
+        if (!dbg_hook) return;
+        std::array<u64, 8> v{};
+        v[0] = is_draw ? 1u : 0u;
+        v[1] = mvc2_team_hyper_p2_mask;
+        v[2] = vbase;
+        v[3] = target;
+        v[4] = before;
+        v[5] = (cycles > before) ? (cycles - before) : 0u;
+        v[6] = yield_requested ? 1u : 0u;
+        v[7] = bus->read8(vbase);
+        debug::machine_trace().write(debug::make_record(debug::TraceKind::Hook,
+                                                        debug::machine_trace().last_frame(), v));
+        if (!dbg_sprite) return;
+        std::array<u64, 8> s{};
+        s[0] = vbase;
+        s[1] = bus->read32(vbase + 0x008Cu); // $8C animation pointer
+        s[2] = bus->read8(vbase + 0x0085u);  // $85 frame index
+        s[3] = bus->read16(vbase + 0x0044u); // $44 sprite sort key
+        s[4] = bus->read32(0x00FF6278u);    // sprite queue pointer
+        s[6] = bus->read32(vbase + 0x0228u); // $228 CRAM pointer
+        s[7] = (static_cast<u64>(bus->read8(vbase + 0x0048u)) << 8u) |
+               bus->read8(vbase + 0x004Au);  // $48/$4A palette
+        debug::machine_trace().write(debug::make_record(debug::TraceKind::Sprite,
+                                                        debug::machine_trace().last_frame(), s));
+    };
+
     const auto saved_d = d;
     const auto saved_a = a;
     const u16 saved_sr = sr;
@@ -203,24 +237,32 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
             a[5] = 0x00FF8000u;
             a[6] = vbase;
             push32(0x00FEFF00u);
+            const u64 dbg_before = cycles;
             dispatch_indirect(0x0000C0B6u);
+            dbg_after(vbase, 0x0000C0B6u, dbg_before);
             if (bus->read8(0xFF5010u) != 0u) {
                 bus->write8(0xFF5010u, 0u);
                 a[5] = 0x00FF8000u;
                 a[6] = vbase;
                 push32(0x00FEFF00u);
+                const u64 dbg_before2 = cycles;
                 dispatch_indirect(0x0000C0B6u);
+                dbg_after(vbase, 0x0000C0B6u, dbg_before2);
             }
         } else {
             a[5] = 0x00FF8000u;
             a[6] = vbase;
             push32(0x00FEFF00u);
+            const u64 dbg_before3 = cycles;
             dispatch_indirect(0x00004058u);
+            dbg_after(vbase, 0x00004058u, dbg_before3);
             if (bus->read8(vbase + 1u) != 0u) {
                 a[5] = 0x00FF8000u;
                 a[6] = vbase;
                 push32(0x00FEFF00u);
+                const u64 dbg_before4 = cycles;
                 dispatch_indirect(0x00003F4Eu);
+                dbg_after(vbase, 0x00003F4Eu, dbg_before4);
             }
         }
     }
@@ -717,16 +759,46 @@ void M68kContext::exec_stop(u16 new_sr, u32 next_pc) {
 void M68kContext::dispatch_indirect(u32 target_pc) {
     target_pc &= 0x00FFFFFFu;
     pc = target_pc;
+
+    if (debug::machine_trace().enabled()) {
+        tl_recent_pcs[tl_recent_idx % 8u] = target_pc;
+        ++tl_recent_idx;
+    }
+    const u64 dbg_start = cycles;
+
+    bool dbg_fallback = false;
     if (dispatch_table) {
         if (auto it = dispatch_table->find(target_pc); it != dispatch_table->end()) {
             native_calls++;
             it->second(*this);
-            return;
+            dbg_fallback = false;
+            goto dbg_done;
         }
     }
     if (on_unmapped_target) {
         fallback_calls++;
         on_unmapped_target(*this, target_pc);
+        dbg_fallback = true;
+    }
+
+dbg_done:
+    if (debug::machine_trace().enabled()) {
+        const u64 spent = (cycles > dbg_start) ? (cycles - dbg_start) : 0u;
+        if (debug::trace_wants(debug::TraceKind::Dispatch)) {
+            debug::trace_dispatch(debug::machine_trace().last_frame(), target_pc,
+                                  d, a, sr, spent, dbg_fallback);
+        }
+        if (spent > debug::machine_trace().watchdog_cycles()) {
+            if (debug::trace_wants(debug::TraceKind::Stall)) {
+                std::array<u32, 8> ordered{};
+                for (u8 i = 0u; i < 8u; ++i) {
+                    ordered[i] = tl_recent_pcs[(static_cast<u8>(tl_recent_idx + i)) % 8u];
+                }
+                debug::trace_stall(debug::machine_trace().last_frame(), target_pc, spent, ordered);
+                debug::machine_trace().flush(true);
+            }
+            yield_requested = true;
+        }
     }
 }
 

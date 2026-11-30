@@ -1,4 +1,5 @@
 #include "xmvsf/hal/mvc2_team_system.hpp"
+#include "xmvsf/debug/machine_trace.hpp"
 #include "xmvsf/hal/ppu_regs.hpp"
 
 #include <algorithm>
@@ -347,6 +348,68 @@ void draw_str5(std::vector<u8>& buf, int w, int h, int x, int y, const std::stri
         }
         cx += 6;
     }
+}
+
+void trace_fighter_slot(u64 frame, const MemoryBus& bus, u32 slot) noexcept {
+    if (!debug::trace_wants(debug::TraceKind::Fighter)) return;
+    debug::FighterSnapshot f{};
+    f.slot = slot;
+    f.char_id       = bus.read16(slot + kOffCharId2);
+    f.active        = bus.read8(slot + kOffActive);
+    f.visible       = bus.read8(slot + kOffVisible);
+    f.sub_lo        = static_cast<u8>(bus.read16(slot + kOffSubState) & 0xFFu);
+    f.sub_hi        = static_cast<u8>(bus.read16(slot + kOffSubState) >> 8u);
+    f.action        = bus.read8(slot + kOffActionState);
+    f.prev_action   = bus.read8(slot + kOffPrevAction);
+    f.special_id    = bus.read8(slot + kOffSpecialId);
+    f.special_flag  = bus.read8(slot + kOffSpecialFlag);
+    f.invuln        = bus.read8(slot + kOffInvuln);
+    f.air           = bus.read8(slot + kOffAirState);
+    f.facing        = bus.read8(slot + kOffFacing);
+    f.hitstun       = bus.read8(slot + kOffHitstun);
+    f.slot_role     = bus.read8(slot + kOffSlotRole);
+    f.team_220      = bus.read8(slot + kOffTeamSlotId);
+    f.pal48         = bus.read8(slot + kOffPaletteSlot);
+    f.pal4a         = bus.read8(slot + kOffPaletteFlag);
+    f.pos_x         = static_cast<i16>(bus.read16(slot + kOffPosX));
+    f.pos_y         = static_cast<i16>(bus.read16(slot + kOffPosY));
+    f.hp            = bus.read16(slot + kOffFighterHp);
+    f.red_hp        = bus.read16(slot + kOffFighterRedHp);
+    f.phase8        = bus.read16(slot + 0x0008u);
+    f.sort44        = bus.read16(slot + 0x0044u);
+    f.anim_ptr      = bus.read32(slot + kOffAnimPtr);
+    f.hitbox_ptr    = bus.read32(slot + kOffHitboxTbl);
+    f.cram_ptr      = bus.read32(slot + kOffCramPalPtr);
+    debug::machine_trace().write(debug::make_fighter_record(frame, f));
+}
+
+void trace_team_state(u64 frame, int t, const Mvc2TeamSystem::TeamState& tm, u8 mask) noexcept {
+    if (!debug::trace_wants(debug::TraceKind::Team)) return;
+    debug::TeamSnapshot s{};
+    s.team = static_cast<u8>(t);
+    s.active        = tm.team_hyper_active;
+    s.flash         = tm.team_hyper_flash_timer;
+    s.participants  = tm.team_hyper_participants;
+    s.p2_active     = tm.team_hyper_p2_active;
+    s.hit_count     = tm.team_hyper_hit_count;
+    s.prev_chord    = tm.team_hyper_prev_chord;
+    s.exit_timer    = tm.team_hyper_exit_timer;
+    s.point_index   = tm.point_index;
+    s.assist_index  = tm.active_assist_index;
+    s.slot0         = tm.slot_member[0];
+    s.slot1         = tm.slot_member[1];
+    s.roles         = {tm.members[0].role, tm.members[1].role, tm.members[2].role};
+    s.hp            = {tm.members[0].green_hp, tm.members[1].green_hp, tm.members[2].green_hp};
+    s.char_ids      = {tm.members[0].char_id, tm.members[1].char_id, tm.members[2].char_id};
+    s.prev_opp_hp   = tm.team_hyper_prev_opp_hp;
+    s.mask          = mask;
+    debug::machine_trace().write(debug::make_team_record(frame, s));
+}
+
+void trace_fighter_group(u64 frame, const MemoryBus& bus, int t) noexcept {
+    trace_fighter_slot(frame, bus, kAddrPointBase[static_cast<std::size_t>(t)]);
+    trace_fighter_slot(frame, bus, kAddrPartnerBase[static_cast<std::size_t>(t)]);
+    trace_fighter_slot(frame, bus, kAddrExtPartnerBase[static_cast<std::size_t>(t)]);
 }
 
 } // namespace
@@ -1169,6 +1232,18 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
         const u16 delta  = static_cast<u16>(tm.team_hyper_prev_opp_hp - opp_hp_now);
         const u16 refund = static_cast<u16>((static_cast<u32>(delta) * 55u + 50u) / 100u);
         bus.write16(opp_base + kOffFighterHp, static_cast<u16>(opp_hp_now + refund));
+        if (debug::trace_wants(debug::TraceKind::Damage)) {
+            std::array<u64, 8> v{};
+            v[0] = static_cast<u64>(t);
+            v[1] = opp_base;
+            v[2] = delta;
+            v[3] = refund;
+            v[4] = bus.read16(opp_base + kOffFighterHp);
+            v[5] = bus.read8(opp_base + kOffHitstun);
+            v[6] = tm.team_hyper_hit_count + 1u;
+            debug::machine_trace().write(debug::make_record(debug::TraceKind::Damage,
+                                                            debug::machine_trace().last_frame(), v));
+        }
         ++tm.team_hyper_hit_count;
         if (tm.team_hyper_hit_count >= 8u) {
             const u16 decay = static_cast<u16>((tm.team_hyper_hit_count - 8u) * 2u);
@@ -1458,6 +1533,13 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
                     bus.read16(kAddrPointBase[static_cast<std::size_t>(1 - t)] + kOffFighterHp));
             }
         }
+        if (debug::machine_trace().enabled()) {
+            const u64 frame = debug::machine_trace().last_frame();
+            for (int t = 0; t < 2; ++t) {
+                trace_fighter_group(frame, bus, t);
+                trace_team_state(frame, t, state_.teams[static_cast<std::size_t>(t)], active_assist_mask());
+            }
+        }
     } else {
         // Round ended / intro / KO transition -> cleanly dismiss any active assist
         for (int t = 0; t < 2; ++t) {
@@ -1593,6 +1675,14 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
                     break;
                 }
             }
+        }
+    }
+
+    if (debug::machine_trace().enabled()) {
+        const u64 frame = debug::machine_trace().last_frame();
+        for (int t = 0; t < 2; ++t) {
+            trace_fighter_group(frame, bus, t);
+            trace_team_state(frame, t, state_.teams[static_cast<std::size_t>(t)], active_assist_mask());
         }
     }
 }
