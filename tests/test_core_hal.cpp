@@ -1256,6 +1256,20 @@ int test_mvc2_3v3_system() {
 int test_mvc2_team_hyper_combo() {
     hal::MemoryBus bus;
     std::vector<u8> fake_rom(0x120000u, 0u);
+    // Seed a valid animation-frame table for Juggernaut (3rd member, $52=0x0C) so the
+    // pure-C++ virtual-fighter animation can select real pointers without any M68k code.
+    constexpr u32 kAnimBase = 0x00118000u;
+    constexpr u32 kAnimTbl  = 0x0008A930u; // 0x08A918 + 0x0C * 2
+    fake_rom[kAnimTbl + 1u] = 0x11u;
+    fake_rom[kAnimTbl + 2u] = 0x80u;
+    fake_rom[kAnimBase + 0x2Au + 1u] = 0x10u;
+    for (u32 p = 0u; p < 8u; ++p) {
+        const u32 a = kAnimBase + 0x10u + p * 2u;
+        const u16 off = static_cast<u16>(0x20u + p * 0x10u);
+        fake_rom[a]      = static_cast<u8>(off >> 8);
+        fake_rom[a + 1u] = static_cast<u8>(off & 0xFFu);
+        fake_rom[kAnimBase + 0x30u + p * 0x10u + 7u] = static_cast<u8>(0x40u + p);
+    }
     bus.load_program_rom(fake_rom, fake_rom);
 
     hal::Mvc2TeamSystem mvc;
@@ -1359,6 +1373,14 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read32(0xFE0224u) == 0xFF4000u); // $224 partner (Point) pointer
     mvc.post_frame(bus);
     bus.input().p1 = hal::PlayerInput{};
+
+    // 2c. Deterministic C++20 animation of the virtual 3rd fighter (no M68k execution).
+    const u32 anim0 = bus.read32(0xFE008Cu);
+    CHECK(anim0 != 0u);                     // $8C animation pointer selected from ROM table
+    CHECK(bus.read8(0xFE0085u) != 0u);      // $85 frame index read back from ROM
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
+    CHECK(bus.read32(0xFE008Cu) != anim0);  // advances exactly one frame per game frame
 
     // 3. 0.45x damage scaling + progressive hitstun decay on the opponent.
     mvc.pre_frame(bus);

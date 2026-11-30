@@ -74,6 +74,8 @@ constexpr u32 kOffBodyWidth    = 0x00ABu; // byte: rom16[0x08AFEC + char_id2] & 
 constexpr u32 kOffSideFlag     = 0x00AEu; // byte: 1 = Street Fighter side, 0 = X-Men side
 constexpr u32 kOffOppPtr       = 0x00B0u; // long: pointer to opponent Point struct
 constexpr u32 kOffWeightProp   = 0x00B9u; // byte: rom16[0x08BC6C + char_id2] & 0xFF
+constexpr u32 kOffAnimFrame    = 0x0085u; // byte: ROM animation frame index (sub_010380)
+constexpr u32 kOffAnimPtr      = 0x008Cu; // long: selected animation frame pointer (sub_010380)
 constexpr u32 kOffHitstun      = 0x00D5u; // byte
 constexpr u32 kOffSpecialId    = 0x00D6u; // byte: special move ID ($D6)
 constexpr u32 kOffHitFlag      = 0x00D7u; // byte
@@ -95,6 +97,7 @@ constexpr u32 kOffTagCooldown  = 0x025Au; // byte: frames remaining before next 
 // Verified ROM Character Metadata & Palette Tables
 constexpr u32 kRomTblSpriteBank = 0x0008A964u;
 constexpr u32 kRomTblAnimPtr    = 0x0008A98Au;
+constexpr u32 kRomTblAnimFrames = 0x0008A918u; // sub_010380: per-character animation frame table
 constexpr u32 kRomTblHitboxPtr  = 0x0008A9D6u;
 constexpr u32 kRomTblBodyWidth  = 0x0008AFECu;
 constexpr u32 kRomTblWeightProp = 0x0008BC6Cu;
@@ -1140,6 +1143,24 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
                                              (tm.team_hyper_flash_timer & 1u));
         bus.write16(ext_base + kOffPosY, hover_y);
         bus.write8(ext_base + kOffInvuln, kTeamHyperInvulnFrames);
+
+        // Pure C++20 animation: reproduce sub_010380's ROM-table pose selection without ever
+        // executing M68k code. The slot stays frozen at $4=2, so no native loop can spin.
+        const u16 cid = bus.read16(ext_base + kOffCharId2);
+        const u32 anim_base = bus.read32(kRomTblAnimFrames + static_cast<u32>(cid) * 2u);
+        if (anim_base >= 0x000080u && anim_base < 0x3F0000u) {
+            bus.write32(ext_base + kOffHitboxTbl,
+                        bus.read32(kRomTblHitboxPtr + static_cast<u32>(cid) * 2u));
+            const u32 phase = static_cast<u32>(kTeamHyperExitTimeout - tm.team_hyper_exit_timer) & 7u;
+            const u32 frame_base = anim_base + bus.read16(anim_base + 0x2Au);
+            if (frame_base >= 0x000080u && frame_base < 0x3F0000u) {
+                const u32 anim_ptr = frame_base + bus.read16(frame_base + phase * 2u);
+                if (anim_ptr >= 0x000080u && anim_ptr < 0x3F0000u) {
+                    bus.write32(ext_base + kOffAnimPtr, anim_ptr);
+                    bus.write8(ext_base + kOffAnimFrame, bus.read8(anim_ptr + 7u));
+                }
+            }
+        }
     }
 
     // 0.45x Team Hyper damage scaling + progressive hitstun decay after 8 hits.
