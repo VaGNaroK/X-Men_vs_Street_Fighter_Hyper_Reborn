@@ -1376,7 +1376,7 @@ int test_mvc2_team_hyper_combo() {
 
     // 4. Partners leap out; Point never swaps out and both masks clear.
     //    Virtual Partner 2 has a fixed 96f lifetime because its $A0 is never ticked.
-    for (int f = 0; f < 45; ++f) { // let the 42f Super Flash expire -> $4 released to 0
+    for (int f = 0; f < 45; ++f) { // let the 42f Super Flash banner expire
         mvc.pre_frame(bus);
         mvc.post_frame(bus);
     }
@@ -1387,7 +1387,7 @@ int test_mvc2_team_hyper_combo() {
     mvc.post_frame(bus);
     CHECK(bus.read8(0xFF4800u) == 0u); // HW partner exits on $A0 == 0
     CHECK(bus.read8(0xFE0000u) == 1u); // virtual partner still alive before 96f
-    CHECK(bus.read16(0xFE0004u) == 0u); // released from $4=2 freeze after Super Flash
+    CHECK(bus.read16(0xFE0004u) == 2u); // stays safely frozen at $4=2 (no native walk/hang)
     CHECK(mvc.active_team_hyper_p2_mask() == 1u);
     for (int f = 0; f < 96; ++f) {
         mvc.pre_frame(bus);

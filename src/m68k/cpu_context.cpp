@@ -183,11 +183,15 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
     const u64 saved_limit = cycle_limit;
     const bool saved_yield = yield_requested;
     const u8 saved_irq = pending_irq_mask;
+    const auto saved_budget = on_cycle_budget;
 
     mvc2_in_p2_hook = true;
-    cycle_limit = ~0ull;
+    // Bounded native work: an unbounded limit let a character routine spin forever and
+    // freeze the whole window when the virtual slot was released from its $4=2 freeze.
+    cycle_limit = cycles + 30000u;
     yield_requested = false;
     pending_irq_mask = 0u;
+    on_cycle_budget = [](M68kContext& c) { c.yield_requested = true; };
 
     for (int t = 0; t < 2; ++t) {
         if ((mvc2_team_hyper_p2_mask & static_cast<u8>(1u << t)) == 0u) continue;
@@ -228,6 +232,7 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
     cycle_limit = saved_limit;
     yield_requested = saved_yield;
     pending_irq_mask = saved_irq;
+    on_cycle_budget = saved_budget;
     mvc2_in_p2_hook = false;
 }
 

@@ -1130,11 +1130,15 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
 
     if (tm.team_hyper_flash_timer > 0u) --tm.team_hyper_flash_timer;
 
-    // Capcom freezes teammates at $4=2 during the Super Flash; once it ends, release the
-    // virtual slot into the normal fighter update so sub_00C0B6 can advance the Hyper animation.
-    if (tm.team_hyper_flash_timer == 0u && tm.team_hyper_p2_active != 0u &&
-        bus.read16(ext_base + kOffSubState) != 0u) {
-        bus.write16(ext_base + kOffSubState, 0u);
+    // Keep the virtual Partner 2 frozen at $4=2 (native sub_00C0B6 jumps to a bare RTS).
+    // Releasing it to $4=0 puts it under normal player control: it walks backwards on its own
+    // and can drive character routines into unbounded loops -> whole-window hang.
+    // A tiny deterministic hover below gives a visible "charging" motion with zero M68k risk.
+    if (tm.team_hyper_p2_active != 0u && bus.read8(ext_base + kOffActive) != 0u) {
+        const u16 hover_y = static_cast<u16>(bus.read16(ext_base + kOffGroundY) -
+                                             (tm.team_hyper_flash_timer & 1u));
+        bus.write16(ext_base + kOffPosY, hover_y);
+        bus.write8(ext_base + kOffInvuln, kTeamHyperInvulnFrames);
     }
 
     // 0.45x Team Hyper damage scaling + progressive hitstun decay after 8 hits.
