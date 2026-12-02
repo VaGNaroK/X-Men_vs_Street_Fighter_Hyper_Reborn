@@ -179,6 +179,11 @@ void M68kContext::push32(u32 v) noexcept {
         // resolution pass (sub_07C600 -> sub_07C664). Mirror pending hits from each team's Point
         // onto its live Assist BEFORE the pass runs so both take the same native hit (Happy Birthday).
         hal::mirror_pending_hits_to_assists(*bus, mvc2_assist_shield_mask);
+    } else if ((v == 0x01EB50u || v == 0x01EC1Eu) && mvc2_team_hyper_p2_mask != 0u) [[unlikely]] {
+        // Return addresses of the native `JSR $0000C010` draw-list collection inside the frame
+        // render pass. Submit the virtual Partner 2 here, before sprite emission: the post-frame
+        // pass was too late (the list is consumed each frame), so the 3rd fighter never rendered.
+        run_mvc2_partner2_pass(true);
     }
     a[7] -= 4u;
     bus->write32(a[7], v);
@@ -262,7 +267,12 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
             const u64 dbg_before3 = cycles;
             dispatch_indirect(0x00004058u);
             dbg_after(vbase, 0x00004058u, dbg_before3);
-            if (bus->read8(vbase + 1u) != 0u) {
+            // The draw-collection hook can be reached several times per frame; never queue the
+            // same fighter twice (deterministic: depends only on the draw-list state in Work RAM).
+            const u32 list_top = bus->read32(0xFFE536u); // $6536(A5)
+            const bool already_last = (list_top >= 0x00FFE540u && list_top < 0x01000000u) &&
+                                      (bus->read32(list_top - 4u) == vbase);
+            if (bus->read8(vbase + 1u) != 0u && !already_last) {
                 a[5] = 0x00FF8000u;
                 a[6] = vbase;
                 push32(0x00FEFF00u);

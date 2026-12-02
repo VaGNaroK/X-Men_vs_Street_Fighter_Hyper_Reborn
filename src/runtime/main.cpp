@@ -785,10 +785,11 @@ int main(int argc, char** argv) {
                         training_sys.pre_frame(bus);
                         runner.step_frame();
                         // Virtual Partner 2 is outside Capcom's 4 hardware fighter slots, so the
-                        // native per-frame loops never tick/draw it. Drive it explicitly here.
+                        // native per-frame loops never tick it. The draw half runs inside the frame
+                        // (M68kContext hook at 0x01EB50/0x01EC1E, before sprite emission); here we
+                        // only advance its (bounded) M68k state machine once per frame.
                         if (runner.ctx().mvc2_team_hyper_p2_mask != 0u) {
                             runner.ctx().run_mvc2_partner2_pass(false);
-                            runner.ctx().run_mvc2_partner2_pass(true);
                         }
                         const u8 parry_chain = parry_sys.post_frame(bus);
                         if (parry_chain > 0u && audio_active) {

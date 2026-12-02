@@ -225,6 +225,75 @@ constexpr std::array<TeamHyperMoveSpec, 19> kTeamHyperMoveTable = {{
     return 0xFFu;
 }
 
+/// Live fight camera X for a fighter camera layer (`sub_01E800` loads the layer camera struct from
+/// the PC table at `0x01E7EC` and reads its X word). CPS-2 sprite mapping is
+/// `screen_x = world_x - camera_x - 64`, so the visible window is `[camera_x + 64, camera_x + 448)`.
+[[nodiscard]] i32 camera_x_for_layer(const MemoryBus& bus, u8 layer) noexcept {
+    const u32 ptr = bus.read32(0x01E7ECu + static_cast<u32>(layer));
+    if (ptr < 0xFF0000u || ptr >= 0x01000000u) return 0;
+    return static_cast<i32>(static_cast<i16>(bus.read16(ptr)));
+}
+
+/// Places a summoned fighter `x_offset` px behind its Point without leaving the live viewport.
+/// With no room behind (Point at the screen edge) it spawns in front instead.
+[[nodiscard]] u16 spawn_x_near_point(
+    const MemoryBus& bus,
+    u32 point_base,
+    i16 point_x,
+    i32 dir,
+    u32 x_offset) noexcept {
+    constexpr i32 kSpriteOriginX = 64;   // CPS-2 OBJ world->screen origin
+    constexpr i32 kScreenWidth   = static_cast<i32>(kCps2NativeWidth);
+    constexpr i32 kMargin        = 24;
+    const i32 cam   = camera_x_for_layer(bus, bus.read8(point_base + 0x0030u));
+    const i32 min_x = std::max<i32>(cam + kSpriteOriginX + kMargin, 0x0040);
+    const i32 max_x = std::min<i32>(cam + kSpriteOriginX + kScreenWidth - kMargin, 0x05C0);
+    const i32 off   = static_cast<i32>(x_offset);
+    const i32 base  = static_cast<i32>(point_x);
+    i32 want = base - dir * off;
+    if (want < min_x || want > max_x) {
+        const i32 alt = base + dir * off;
+        want = (alt >= min_x && alt <= max_x) ? alt : std::clamp(want, min_x, max_x);
+    }
+    return static_cast<u16>(static_cast<i16>(want));
+}
+
+/// Seeds the sprite-facing fields of a Team Hyper pose frame taken from the ROM frame tables:
+/// `$8C` frame pointer, `$40` sprite list (the emitter draws nothing when it is 0), `$3C` flags,
+/// `$62`/`$66` metadata and `$70..$7C` hitbox boxes.
+///
+/// It deliberately does NOT touch the native animation stepper (`$34`/`$38`/`$3E`/`$85`): writing
+/// those for a hardware slot fought Capcom's own stepper and froze/looped the fighter. Held
+/// partners only need the frame to *draw* correctly; the Point keeps the native hyper animation.
+[[nodiscard]] bool seed_sprite_frame(MemoryBus& bus, u32 slot_base, u16 cid, u32 phase) noexcept {
+    const u32 anim_base = bus.read32(kRomTblAnimFrames + static_cast<u32>(cid) * 2u);
+    if (anim_base < 0x000080u || anim_base >= 0x3F0000u) return false;
+    const u32 hitbox_tbl = bus.read32(kRomTblHitboxPtr + static_cast<u32>(cid) * 2u);
+    if (hitbox_tbl >= 0x000080u && hitbox_tbl < 0x3F0000u) {
+        bus.write32(slot_base + kOffHitboxTbl, hitbox_tbl);
+    }
+    const u32 frame_base = anim_base + bus.read16(anim_base + 0x2Au);
+    if (frame_base < 0x000080u || frame_base >= 0x3F0000u) return false;
+    const u32 frame = frame_base + bus.read16(frame_base + (phase & 7u) * 2u);
+    if (frame < 0x000080u || frame >= 0x3F0000u) return false;
+    bus.write32(slot_base + kOffAnimPtr, frame);
+    bus.write16(slot_base + 0x003Cu, bus.read16(frame + 0u));
+    const u32 sprite_list = bus.read32(frame + 4u);
+    if (sprite_list >= 0x000080u && sprite_list < 0x3F0000u) {
+        bus.write32(slot_base + 0x0040u, sprite_list);
+    }
+    bus.write32(slot_base + 0x0062u, bus.read32(frame + 8u));
+    bus.write16(slot_base + 0x0066u, bus.read16(frame + 12u));
+    const u32 hb = bus.read32(slot_base + kOffHitboxTbl);
+    const u32 hb_off = static_cast<u32>(bus.read16(frame + 14u)) << 4u;
+    if (hb >= 0x000080u && hb < 0x3F0000u && hb + hb_off + 16u <= 0x3F0000u) {
+        for (u32 i = 0u; i < 4u; ++i) {
+            bus.write32(slot_base + 0x0070u + i * 4u, bus.read32(hb + hb_off + i * 4u));
+        }
+    }
+    return true;
+}
+
 [[nodiscard]] PlayerInput& player_input_for(MemoryBus& bus, int team_idx) noexcept {
     return ((team_idx & 1) == 0) ? bus.input().p1 : bus.input().p2;
 }
@@ -701,7 +770,10 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     bus.write16(slot_base + 0x00F6u, 0u);
     bus.write16(slot_base + 0x0160u, 0u);
     bus.write8(slot_base + 0x0162u, 0u);
-    bus.write16(slot_base + 0x0032u, 0u);
+    // Camera layer: sub_01E800 derives the shared OBJ scroll from `$30`/`$32`. A held partner must
+    // follow the Point's layer, otherwise it zeroes the scroll for every fighter emitted after it.
+    bus.write8(slot_base + 0x0030u, bus.read8(point_base + 0x0030u));
+    bus.write16(slot_base + 0x0032u, bus.read16(point_base + 0x0032u));
     bus.write32(slot_base + kOffOppPtr, point_base); // $B0 = own team's Point (sub_00FF98)
     bus.write32(slot_base + 0x0224u, point_base); // $224: partner (Point) pointer for meter sync
     bus.write16(slot_base + 0x0212u, bus.read16(point_base + 0x0212u));
@@ -721,6 +793,10 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     bus.write32(slot_base + kOffCharMask, char_mask);
     bus.write8(slot_base + kOffSideFlag, (char_mask & 0x0007FE00u) != 0u ? 1u : 0u);
     bus.write8(slot_base + kOffArmorFlag, (char_mask & 0x00000084u) != 0u ? 1u : 0u);
+
+    // Seed a valid ROM pose frame so the sprite emitter never reads a stale/NULL frame from the
+    // previous slot occupant (hardware partner) or from zeroed RAM (virtual 3rd fighter).
+    (void)seed_sprite_frame(bus, slot_base, cid, 0u);
 
     // Clear transient combat/KO state & character-private scratch ($340..$3FF).
     bus.write16(slot_base + kOffSubState, 2u);
@@ -749,8 +825,7 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     const i16 point_x = static_cast<i16>(bus.read16(point_base + kOffPosX));
     const u8 facing   = bus.read8(point_base + kOffFacing);
     const i32 dir     = (facing != 0u) ? 1 : -1;
-    const i32 spawn_x = std::clamp<i32>(
-        static_cast<i32>(point_x) - dir * static_cast<i32>(x_offset), 0x0040, 0x05C0);
+    const u16 spawn_x = spawn_x_near_point(bus, point_base, point_x, dir, x_offset);
     u16 ground_y = bus.read16(point_base + kOffGroundY);
     if (ground_y == 0u) ground_y = bus.read16(point_base + kOffPosY);
     bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(spawn_x)));
@@ -843,7 +918,7 @@ void Mvc2TeamSystem::begin_assist_call(MemoryBus& bus, int team_idx, u8 target_m
     if (ground_y == 0u) ground_y = bus.read16(point_base + kOffPosY);
     const u8 facing    = bus.read8(point_base + kOffFacing);
     const i32 dir      = (facing != 0u) ? 1 : -1;
-    const i32 spawn_x  = std::clamp<i32>(static_cast<i32>(point_x) - dir * 48, 0x0040, 0x05C0);
+    const u16 spawn_x  = spawn_x_near_point(bus, point_base, point_x, dir, 48u);
     const u16 spawn_y  = (ground_y > 30u) ? static_cast<u16>(ground_y - 30u) : ground_y;
 
     bus.write8(partner_base + kOffActive, 1u);
@@ -1294,22 +1369,15 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
         bus.write16(ext_base + kOffPosY, hover_y);
         bus.write8(ext_base + kOffInvuln, kTeamHyperInvulnFrames);
 
-        // Pure C++20 animation: reproduce sub_010380's ROM-table pose selection without ever
-        // executing M68k code. The slot stays frozen at $4=2, so no native loop can spin.
+        // Pure C++20 pose animation for the virtual slot (it is never ticked natively).
+        // Only sprite-facing fields are written; the native animation stepper is left untouched.
         const u16 cid = bus.read16(ext_base + kOffCharId2);
-        const u32 anim_base = bus.read32(kRomTblAnimFrames + static_cast<u32>(cid) * 2u);
-        if (anim_base >= 0x000080u && anim_base < 0x3F0000u) {
-            bus.write32(ext_base + kOffHitboxTbl,
-                        bus.read32(kRomTblHitboxPtr + static_cast<u32>(cid) * 2u));
-            const u32 phase = static_cast<u32>(kTeamHyperExitTimeout - tm.team_hyper_exit_timer) & 7u;
-            const u32 frame_base = anim_base + bus.read16(anim_base + 0x2Au);
-            if (frame_base >= 0x000080u && frame_base < 0x3F0000u) {
-                const u32 anim_ptr = frame_base + bus.read16(frame_base + phase * 2u);
-                if (anim_ptr >= 0x000080u && anim_ptr < 0x3F0000u) {
-                    bus.write32(ext_base + kOffAnimPtr, anim_ptr);
-                    bus.write8(ext_base + kOffAnimFrame, bus.read8(anim_ptr + 7u));
-                }
-            }
+        const u32 phase = static_cast<u32>(kTeamHyperExitTimeout - tm.team_hyper_exit_timer) & 7u;
+        (void)seed_sprite_frame(bus, ext_base, cid, phase);
+        // The virtual slot is never ticked natively, so its frame index is ours to drive ($85).
+        const u32 frame = bus.read32(ext_base + kOffAnimPtr);
+        if (frame >= 0x000080u && frame < 0x3F0000u) {
+            bus.write8(ext_base + kOffAnimFrame, bus.read8(frame + 7u));
         }
     }
 
