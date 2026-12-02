@@ -45,3 +45,13 @@ Observed in live 3-bar play: the 3rd fighter (Dhalsim) kept drifting backwards a
 - Headless real-ROM verification (Cyclops / Wolverine / Sabretooth): partner enters `$A0 = 0x2A`
   (Berserker Barrage), the hyper ends after ~95 frames, the opponent loses HP, and the Point jumps
   right after (responsive). Build 0 warnings, ctest 100%, rollback bit-exact 12.57 ms.
+
+## Open issue (deferred)
+
+- [ ] **T7 (visual, virtual Partner 2)**: live play confirms the Point + hardware Partner 1 now
+  execute the Team Hyper correctly with no freeze, but the **virtual 3rd fighter** (`0xFE0000` /
+  `0xFE0400`) still renders with glitched sprites. Next step: reproduce headlessly
+  (`/tmp/opencode/teamhyper_probe` style harness), inspect the `SPRITE` records of `0xFE0000`
+  (`$8C` frame, `$40` sprite list, `$47` bank, `$48/$4A`, `$228` CRAM) and correct its sprite
+  frame/palette **without** writing the native animation stepper (`$34/$38/$3E/$85`), which froze
+  fighters in earlier attempts.
