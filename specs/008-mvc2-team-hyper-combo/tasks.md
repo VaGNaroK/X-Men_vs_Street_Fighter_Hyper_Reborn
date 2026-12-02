@@ -46,12 +46,39 @@ Observed in live 3-bar play: the 3rd fighter (Dhalsim) kept drifting backwards a
   (Berserker Barrage), the hyper ends after ~95 frames, the opponent loses HP, and the Point jumps
   right after (responsive). Build 0 warnings, ctest 100%, rollback bit-exact 12.57 ms.
 
-## Open issue (deferred)
+## Open issue (deferred) — virtual Partner 2 not visible
 
-- [ ] **T7 (visual, virtual Partner 2)**: live play confirms the Point + hardware Partner 1 now
-  execute the Team Hyper correctly with no freeze, but the **virtual 3rd fighter** (`0xFE0000` /
-  `0xFE0400`) still renders with glitched sprites. Next step: reproduce headlessly
-  (`/tmp/opencode/teamhyper_probe` style harness), inspect the `SPRITE` records of `0xFE0000`
-  (`$8C` frame, `$40` sprite list, `$47` bank, `$48/$4A`, `$228` CRAM) and correct its sprite
-  frame/palette **without** writing the native animation stepper (`$34/$38/$3E/$85`), which froze
-  fighters in earlier attempts.
+Status after live testing (2026-12-02): **Point + hardware Partner 1 execute the Team Hyper
+correctly and hit the opponent with no freeze.** Only the **virtual 3rd fighter** (`0xFE0000` /
+`0xFE0400`) does not show up on screen, although it consumes its Super stock (3 bars = 3
+participants).
+
+### What the live trace already proved (nothing to re-check)
+`/tmp/opencode/xmvsf_th.trace` (filters FRAME+FIGHT+TEAM+HOOK+SPRITE) at the Hyper frame:
+```
+TEAM   active=1 parts=3 p2=1 mask=1
+HOOK   draw mask=1 slot=FE0000 target=004058 / 003F4E      <- queued in the draw list
+SPRITE slot=FE0000 anim=0BFD50..0C03D4 sort=0080 cram=914300 pal=0CFF  <- sprites emitted
+FIGHT  slot=FE0000 active=1 cid=000A pos=296,472 (Point 366,472 / partner 331,472)
+```
+So simulation state, draw-list submission and sprite emission are all happening. The remaining
+problem is **pixel-level** (hidden behind the partner/beam, OBJ priority behind the stage, or an
+off-screen coordinate after clamping).
+
+### Next session — first step (no code change)
+1. Launch with trace: `./build/xmvsf_runtime --assets extracted --3v3 --trace /tmp/opencode/xmvsf_th.trace --trace-level 2 --trace-filter 0x79 --trace-flush-every 30`
+2. Reproduce the Team Hyper with **LEVEL 3** (3 living members).
+3. Press **F12** during the Hyper (saves `extracted/frame_<N>.ppm`) and again ~10 frames later.
+4. Convert/compare the PPM with the trace records of that frame and decide between:
+   - **OBJ priority**: virtual sprites below the scroll layers — check/copy `$46` (priority/scale
+     table index, read by `sub_01DDE2`) from the Point at spawn (`$46` is NOT set today; the
+     virtual slot is zeroed RAM, so it is 0);
+   - **overlap**: virtual spawns 35 px behind Partner 1 (`pos = Point-70`), so it may be fully
+     covered by the partner sprite;
+   - **coordinate**: spawn clamp/camera making it land outside the viewport on that stage.
+5. Fix only that, keeping the native animation stepper (`$34/$38/$3E/$85`) untouched, then verify
+   headless (`th_verify` style: 3 fighters emitted, Hyper ends, Point jumps) before shipping.
+
+### Known-good reference
+- `b9c1aec` — hardware partner executes its own hyper + re-fire guard + Wolverine `$52=0x00` fix.
+- `07b51c8` — virtual Partner 2 also submitted at the native sprite-emitter call sites.
