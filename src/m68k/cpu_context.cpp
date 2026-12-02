@@ -179,6 +179,12 @@ void M68kContext::push32(u32 v) noexcept {
         // resolution pass (sub_07C600 -> sub_07C664). Mirror pending hits from each team's Point
         // onto its live Assist BEFORE the pass runs so both take the same native hit (Happy Birthday).
         hal::mirror_pending_hits_to_assists(*bus, mvc2_assist_shield_mask);
+    } else if ((v == 0x01EB50u || v == 0x01EC1Eu) && mvc2_team_hyper_p2_mask != 0u) [[unlikely]] {
+        // Return addresses of the native `JSR $0000C010` draw-list collection inside the frame
+        // render pass. Submit the virtual Partner 2 here, before the frame's sprite emission:
+        // the old post-frame pass in the runtime ran too late (the list is consumed each frame),
+        // so the 3rd Team Hyper fighter never reached OBJ RAM and stayed invisible.
+        run_mvc2_partner2_pass(true);
     }
     a[7] -= 4u;
     bus->write32(a[7], v);
