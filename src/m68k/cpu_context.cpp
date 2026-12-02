@@ -179,10 +179,13 @@ void M68kContext::push32(u32 v) noexcept {
         // resolution pass (sub_07C600 -> sub_07C664). Mirror pending hits from each team's Point
         // onto its live Assist BEFORE the pass runs so both take the same native hit (Happy Birthday).
         hal::mirror_pending_hits_to_assists(*bus, mvc2_assist_shield_mask);
-    } else if ((v == 0x01EB50u || v == 0x01EC1Eu) && mvc2_team_hyper_p2_mask != 0u) [[unlikely]] {
-        // Return addresses of the native `JSR $0000C010` draw-list collection inside the frame
-        // render pass. Submit the virtual Partner 2 here, before sprite emission: the post-frame
-        // pass was too late (the list is consumed each frame), so the 3rd fighter never rendered.
+    } else if ((v == 0x01EB50u || v == 0x01EC1Eu ||
+                v == 0x01DBFAu || v == 0x01DC36u) && mvc2_team_hyper_p2_mask != 0u) [[unlikely]] {
+        // Return addresses of Capcom's per-frame draw collection (`JSR $0000C010`, 0x01EB50 /
+        // 0x01EC1E) and of the sprite emitter calls (`JSR $0001DD9E`, 0x01DBFA / 0x01DC36).
+        // Submitting the virtual Partner 2 at either point guarantees it is in the draw list before
+        // emission, independent of which frame routine the current game mode uses. The duplicate
+        // guard inside `run_mvc2_partner2_pass(true)` keeps it queued only once per frame.
         run_mvc2_partner2_pass(true);
     }
     a[7] -= 4u;
