@@ -1,5 +1,6 @@
 #include "xmvsf/m68k/cpu_context.hpp"
 #include "xmvsf/debug/machine_trace.hpp"
+#include "xmvsf/hal/mvc2_team_system.hpp"
 
 namespace xmvsf::m68k {
 
@@ -173,6 +174,11 @@ void M68kContext::push32(u32 v) noexcept {
         // Variable-Combo partner auto-swap routine (sub_011C40), while keeping native Tag-In intact.
         if ((mvc2_assist_shield_mask & 1u) != 0u) bus->write8(0xFF4800u, 0u);
         if ((mvc2_assist_shield_mask & 2u) != 0u) bus->write8(0xFF4C00u, 0u);
+    } else if (v == 0x00A50Au && mvc2_assist_shield_mask != 0u) [[unlikely]] {
+        // JSR $0007C600 at 0x00A504 (return address 0x00A50A) is Capcom's per-frame damage
+        // resolution pass (sub_07C600 -> sub_07C664). Mirror pending hits from each team's Point
+        // onto its live Assist BEFORE the pass runs so both take the same native hit (Happy Birthday).
+        hal::mirror_pending_hits_to_assists(*bus, mvc2_assist_shield_mask);
     }
     a[7] -= 4u;
     bus->write32(a[7], v);

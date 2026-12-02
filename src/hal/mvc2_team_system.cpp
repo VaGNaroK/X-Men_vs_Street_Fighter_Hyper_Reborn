@@ -76,6 +76,9 @@ constexpr u32 kOffSideFlag     = 0x00AEu; // byte: 1 = Street Fighter side, 0 = 
 constexpr u32 kOffOppPtr       = 0x00B0u; // long: pointer to opponent Point struct
 constexpr u32 kOffWeightProp   = 0x00B9u; // byte: rom16[0x08BC6C + char_id2] & 0xFF
 constexpr u32 kOffAnimFrame    = 0x0085u; // byte: ROM animation frame index (sub_010380)
+constexpr u32 kOffAnimRequest  = 0x0080u; // byte: requested animation id ($80)
+constexpr u32 kOffPendingHit   = 0x0087u; // byte: pending-hit id ($87, nonzero = hit queued)
+constexpr u32 kOffPendingHitAttacker = 0x0088u; // long: attacker struct pointer ($88)
 constexpr u32 kOffAnimPtr      = 0x008Cu; // long: selected animation frame pointer (sub_010380)
 constexpr u32 kOffHitstun      = 0x00D5u; // byte
 constexpr u32 kOffSpecialId    = 0x00D6u; // byte: special move ID ($D6)
@@ -105,6 +108,9 @@ constexpr u32 kRomTblWeightProp = 0x0008BC6Cu;
 constexpr u32 kRomTblPalettes   = 0x001145A8u; // Verified at 009F6A (sub_009F64): 3 palettes (0x60 bytes) per variant
 
 constexpr u16 kMaxHp           = 0x0090u; // 144
+/// Happy Birthday horizontal strike window (px): the Assist is only caught by the same hit when it
+/// stands on/near the Point the attack was resolved against (assists spawn 48 px behind the Point).
+constexpr i32 kHappyBirthdayRange = 80;
 constexpr u16 kCharRogue       = 0x0006u;
 constexpr u16 kCharApocalypse  = 0x0010u;
 constexpr u16 kCharChunLi      = 0x0016u;
@@ -468,6 +474,61 @@ u8 Mvc2TeamSystem::active_team_hyper_p2_mask() const noexcept {
     if (state_.teams[0].team_hyper_p2_active != 0u) mask |= 1u;
     if (state_.teams[1].team_hyper_p2_active != 0u) mask |= 2u;
     return mask;
+}
+
+u8 Mvc2TeamSystem::refill_bench_hp(int t) noexcept {
+    auto& tm = state_.teams[static_cast<std::size_t>(t & 1)];
+    const u8 point_m   = tm.slot_member[0];
+    const u8 partner_m = tm.slot_member[1];
+    u8 refilled = 0u;
+    for (u8 m = 0u; m < 3u; ++m) {
+        if (m == point_m || m == partner_m) continue; // Live HW slot: owned by the native structs
+        auto& bm = tm.members[m];
+        if (bm.role == static_cast<u8>(FighterRoleState::Ko)) continue;
+        if (bm.green_hp == kMaxHp && bm.red_hp == kMaxHp) continue;
+        bm.green_hp = kMaxHp;
+        bm.red_hp   = kMaxHp;
+        bm.red_regen_tick = 0u;
+        ++refilled;
+    }
+    return refilled;
+}
+
+void mirror_pending_hits_to_assists(MemoryBus& bus, u8 assist_mask) noexcept {
+    if (assist_mask == 0u) return;
+    for (int t = 0; t < 2; ++t) {
+        if ((assist_mask & static_cast<u8>(1u << t)) == 0u) continue;
+        const u32 point_base   = kAddrPointBase[static_cast<std::size_t>(t)];
+        const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
+
+        // The Assist must be a live, hittable hurtbox (on screen & not in startup/exit invulnerability).
+        if (bus.read8(partner_base + kOffActive) == 0u) continue;
+        if (bus.read8(partner_base + kOffInvuln) != 0u) continue;
+        // Never overwrite a pending hit the Assist already carries (e.g. its own direct hit).
+        if (bus.read8(partner_base + kOffPendingHit) != 0u) continue;
+
+        const u8 hit_id = bus.read8(point_base + kOffPendingHit);
+        if (hit_id == 0u) continue;
+        const u32 attacker = bus.read32(point_base + kOffPendingHitAttacker);
+        // The recorded attacker must be a real Work RAM entity (fighter or projectile struct).
+        if (attacker < 0xFF0000u || attacker >= 0x01000000u) continue;
+        // Same-team registration is never a valid cross-up hit.
+        if (attacker == point_base || attacker == partner_base) continue;
+        // Both hurtboxes must share the strike: Capcom resolved the hit at the Point's position,
+        // so the Assist is only legitimately caught when it stands on the same strike box.
+        const i16 point_x   = static_cast<i16>(bus.read16(point_base + kOffPosX));
+        const i16 partner_x = static_cast<i16>(bus.read16(partner_base + kOffPosX));
+        const i32 dx = static_cast<i32>(partner_x) - static_cast<i32>(point_x);
+        if (dx > kHappyBirthdayRange || dx < -kHappyBirthdayRange) continue;
+
+        // Mirror Capcom's registration record so `sub_07C664` resolves this exact attack against
+        // both Point and Assist on the same frame (native damage/hitstun/knockback math).
+        // `$87` = pending hit id, `$88` = attacker struct pointer, `$80` = requested hit reaction
+        // animation (the pass itself propagates `$81` from the attacker's `$80`).
+        bus.write8(partner_base + kOffPendingHit, hit_id);
+        bus.write32(partner_base + kOffPendingHitAttacker, attacker);
+        bus.write8(partner_base + kOffAnimRequest, bus.read8(point_base + kOffAnimRequest));
+    }
 }
 
 void Mvc2TeamSystem::load_char_cram_palettes(

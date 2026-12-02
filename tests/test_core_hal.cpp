@@ -1516,6 +1516,280 @@ int test_mvc2_team_hyper_combo() {
     return 0;
 }
 
+// ============================================================================
+// 007 T4.3 / T5.3 — Cross-feature synergy: Happy Birthday, Assist projectiles,
+// Parry vs. opponent Assists and 3v3 Training Mode (all 3 members immortal).
+// ============================================================================
+
+/// Seeds a deterministic 3v3 live battle (P1: Ryu/Cyclops/Akuma, P2: Wolverine/Ken/Juggernaut)
+/// directly on the bus, exactly like `test_mvc2_3v3_system` does after character select.
+void seed_3v3_battle(hal::MemoryBus& bus) {
+    bus.write16(0xFF5104u, 0x0008u); // Battle mode
+    bus.write8(0xFF5000u, 0x08u);    // Live round
+    bus.write8(0xFF4000u, 1u);       // P1 Point active
+    bus.write8(0xFF4800u, 0u);       // P1 Partner benched
+    bus.write16(0xFF4052u, 0x0012u); // Ryu
+    bus.write16(0xFF4852u, 0x0002u); // Cyclops
+    bus.write16(0xFF400Cu, 0x0140u);
+    bus.write16(0xFF4010u, 0x00C8u);
+    bus.write16(0xFF4054u, 0x00C8u); // Ground Y
+    bus.write8(0xFF40A3u, 1u);
+    bus.write16(0xFF4210u, 0x0090u);
+    bus.write16(0xFF421Au, 0x0090u);
+    bus.write8(0xFF4220u, 0x00u);
+    bus.write16(0xFF4A10u, 0x0090u);
+    bus.write16(0xFF4A1Au, 0x0090u);
+    bus.write8(0xFF4A20u, 0x01u);
+
+    bus.write8(0xFF4400u, 1u);       // P2 Point active
+    bus.write8(0xFF4C00u, 0u);       // P2 Partner benched
+    bus.write16(0xFF4452u, 0x0000u); // Wolverine
+    bus.write16(0xFF4C52u, 0x0014u); // Ken
+    bus.write16(0xFF440Cu, 0x0160u);
+    bus.write16(0xFF4410u, 0x00C8u);
+    bus.write16(0xFF4454u, 0x00C8u);
+    bus.write8(0xFF44A3u, 0u);
+    bus.write16(0xFF4610u, 0x0090u);
+    bus.write16(0xFF461Au, 0x0090u);
+    bus.write8(0xFF4620u, 0x00u);
+    bus.write16(0xFF4E10u, 0x0090u);
+    bus.write16(0xFF4E1Au, 0x0090u);
+    bus.write8(0xFF4E20u, 0x01u);
+}
+
+int test_mvc2_cross_feature_synergy() {
+    // ------------------------------------------------------------------
+    // 1. Happy Birthday: pending-hit mirror from Point onto the active Assist
+    // ------------------------------------------------------------------
+    {
+        hal::MemoryBus hb;
+        // P2 Point carries a pending hit registered by P1's Assist (0xFF4800).
+        hb.write8(0xFF4400u + 0x87u, 0x03u);          // $87 pending hit id
+        hb.write32(0xFF4400u + 0x88u, 0xFF4800u);     // $88 attacker = P1 Assist
+        hb.write8(0xFF4400u + 0x80u, 0x21u);          // $80 requested hit reaction
+        hb.write8(0xFF4400u + 0x81u, 0x1Au);
+        hb.write8(0xFF4400u + 0x85u, 0x02u);          // $85 impact frame
+        hb.write8(0xFF4C00u, 1u);                     // P2 Assist on screen ($0 = 1)
+        hb.write8(0xFF4C00u + 0x0106u, 0u);           // ...and vulnerable
+
+        // Mask bit 1 = P2 Assist active; P1 side must stay untouched.
+        hb.write8(0xFF4800u + 0x87u, 0u);
+        hal::mirror_pending_hits_to_assists(hb, 0x02u);
+        CHECK(hb.read8(0xFF4C00u + 0x87u) == 0x03u);
+        CHECK(hb.read32(0xFF4C00u + 0x88u) == 0xFF4800u);
+        CHECK(hb.read8(0xFF4C00u + 0x80u) == 0x21u);
+        CHECK(hb.read8(0xFF4800u + 0x87u) == 0u);
+
+        // Startup / clean-exit invulnerability ($106 != 0) blocks the mirror.
+        hb.write8(0xFF4C00u + 0x87u, 0u);
+        hb.write8(0xFF4C00u + 0x0106u, 4u);
+        hal::mirror_pending_hits_to_assists(hb, 0x02u);
+        CHECK(hb.read8(0xFF4C00u + 0x87u) == 0u);
+
+        // Off-screen Assist ($0 == 0) blocks the mirror.
+        hb.write8(0xFF4C00u + 0x0106u, 0u);
+        hb.write8(0xFF4C00u, 0u);
+        hal::mirror_pending_hits_to_assists(hb, 0x02u);
+        CHECK(hb.read8(0xFF4C00u + 0x87u) == 0u);
+
+        // Same-team attacker is never mirrored, and an inactive mask is a no-op.
+        hb.write8(0xFF4C00u, 1u);
+        hb.write32(0xFF4400u + 0x88u, 0xFF4C00u);
+        hal::mirror_pending_hits_to_assists(hb, 0x02u);
+        CHECK(hb.read8(0xFF4C00u + 0x87u) == 0u);
+        hb.write32(0xFF4400u + 0x88u, 0xFF4800u);
+        hal::mirror_pending_hits_to_assists(hb, 0x00u);
+        CHECK(hb.read8(0xFF4C00u + 0x87u) == 0u);
+
+        // A pending hit the Assist already owns is never overwritten.
+        hb.write8(0xFF4C00u + 0x87u, 0x07u);
+        hal::mirror_pending_hits_to_assists(hb, 0x02u);
+        CHECK(hb.read8(0xFF4C00u + 0x87u) == 0x07u);
+
+        // An Assist standing far away from the strike is NOT caught by the same hit.
+        hb.write8(0xFF4C00u + 0x87u, 0u);
+        hb.write16(0xFF440Cu, 0x0080u); // P2 Point X = 128
+        hb.write16(0xFF4C0Cu, 0x0300u); // P2 Assist X = 768 (far away)
+        hal::mirror_pending_hits_to_assists(hb, 0x02u);
+        CHECK(hb.read8(0xFF4C00u + 0x87u) == 0u);
+        hb.write16(0xFF4C0Cu, 0x00A0u); // Assist right beside the Point (160 vs 128)
+
+        // End-to-end wiring: the real `JSR $0007C600` (return address 0x00A50A) hook fires the
+        // mirror right before Capcom's damage pass, without touching `recomp_out/`.
+        hal::MemoryBus hook_bus;
+        hook_bus.write8(0xFF4400u + 0x87u, 0x05u);
+        hook_bus.write32(0xFF4400u + 0x88u, 0xFF4800u);
+        hook_bus.write8(0xFF4C00u, 1u);
+        hook_bus.write8(0xFF4C00u + 0x87u, 0u);
+        m68k::M68kContext ctx;
+        ctx.reset(hook_bus);
+        ctx.mvc2_assist_shield_mask = 0x02u;
+        ctx.push32(0x00A50Au);
+        CHECK(hook_bus.read8(0xFF4C00u + 0x87u) == 0x05u);
+        CHECK(hook_bus.read32(0xFF4C00u + 0x88u) == 0xFF4800u);
+    }
+
+    // ------------------------------------------------------------------
+    // 2. Assist projectiles survive CHAR_ASSIST_EXIT: a whole Assist cycle
+    //    never writes Work RAM outside the 4 native fighter structs.
+    // ------------------------------------------------------------------
+    {
+        hal::MemoryBus bus;
+        seed_3v3_battle(bus);
+        hal::Mvc2TeamSystem mvc;
+        mvc.set_mode(hal::TeamMode::Mvc2_3v3);
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+
+        // Plant fake projectile/entity blobs in free Work RAM around the fighters.
+        for (u32 addr = 0xFF5100u; addr < 0xFF5100u + 0x200u; addr += 2u) {
+            bus.write16(addr, static_cast<u16>((addr * 7u) & 0xFFFFu));
+        }
+        auto before = std::vector<u8>(bus.work_ram().begin(), bus.work_ram().end());
+
+        // Call P2 Assist 1 (Ken) and let the full ENTER -> ATTACK -> EXIT cycle finish.
+        bus.input().p2 = hal::PlayerInput{};
+        bus.input().p2.lp = true;
+        bus.input().p2.lk = true;
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+        bus.input().p2 = hal::PlayerInput{};
+        for (int f = 0; f < 160 && mvc.assist_on_screen(1); ++f) {
+            mvc.pre_frame(bus);
+            mvc.post_frame(bus);
+        }
+        CHECK(!mvc.assist_on_screen(1));
+        CHECK(bus.read8(0xFF4C00u) == 0u); // Assist slot cleanly deactivated
+
+        const auto after = bus.work_ram();
+        bool clobbered = false;
+        u32 clobber_addr = 0u;
+        for (std::size_t i = 0; i < after.size(); ++i) {
+            const u32 addr = 0xFF0000u + static_cast<u32>(i);
+            const bool fighter_struct = (addr >= 0xFF4000u && addr < 0xFF5000u);
+            const bool team_mirror    = (addr >= 0xFF50B0u && addr < 0xFF50B8u); // sub_00FF98 mirror words
+            if (fighter_struct || team_mirror) continue;
+            if (before[i] != after[i]) {
+                clobbered = true;
+                clobber_addr = addr;
+                break;
+            }
+        }
+        if (clobbered) std::printf("  [FAIL] Assist cycle clobbered Work RAM at 0x%06X\n", clobber_addr);
+        CHECK(!clobbered); // Projectile/entity RAM outside the fighter structs is untouched!
+    }
+
+    // ------------------------------------------------------------------
+    // 3. SF3 Parry vs. an opponent MvC2 Assist: the Assist is the fighter
+    //    that actually gets the 16f Parry Freeze (not the opponent Point).
+    // ------------------------------------------------------------------
+    {
+        hal::MemoryBus bus;
+        hal::ParrySystem parry;
+        parry.set_mode(hal::ParryMode::Classic);
+
+        bus.write16(0xFF5104u, 0x0008u);
+        bus.write8(0xFF5000u, 0x08u);
+        bus.write8(0xFF4000u, 1u);       // P1 Point (Ryu) attacking
+        bus.write8(0xFF4220u, 0x00u);
+        bus.write8(0xFF4800u, 1u);       // P1 Assist (Cyclops) attacking
+        bus.write32(0xFF48B0u, 0xFF4400u); // Assist $B0 -> P2 Point (its registered target)
+        bus.write8(0xFF48A0u, 0x2Au);      // Assist $A0 = special/attack
+        bus.write16(0xFF4852u, 0x0002u);
+        bus.write8(0xFF4400u, 1u);       // P2 Point (Wolverine) defending
+        bus.write8(0xFF4620u, 0x00u);
+        bus.write8(0xFF44A3u, 0x00u);    // P2 faces left -> Forward = Left
+        bus.write8(0xFF44A4u, 0x00u);
+        bus.write16(0xFF4610u, 0x0090u);
+        bus.write16(0xFF461Au, 0x0090u);
+        bus.write8(0xFF4214u, 0x00u);    // P1 super level
+        bus.write8(0xFF4614u, 0x00u);    // P2 super level
+        bus.write16(0xFF4612u, 0x0000u); // P2 gauge
+
+        bus.input() = hal::InputState{};
+        bus.input().p2.left = true;      // Tap Forward -> parry window on the defending Point
+        parry.pre_frame(bus);
+        CHECK(parry.window_frames(1) == 10u);
+        CHECK(bus.read8(0xFF4547u) == 2u); // P2 $147 armed
+
+        bus.write8(0xFF451Cu, 0x01u);       // guard contact ($11C)
+        bus.write8(0xFF44E2u, 0x00u);       // Mid height
+        bus.write8(0xFF44A0u, 0x24u);       // Ground guard state
+        bus.write16(0xFF4610u, 0x008Cu);    // 4 chip damage
+        bus.write16(0xFF461Au, 0x008Eu);
+        bus.write8(0xFF453Au, 0x14u);
+        bus.write16(0xFF443Eu, 0x0010u);
+        bus.write32(0xFF4414u, 0xFFFD0000u);
+
+        const u8 chain = parry.post_frame(bus);
+        CHECK(chain == 1u);
+        CHECK(bus.read16(0xFF4610u) == 0x0090u);  // 0 damage
+        CHECK(bus.read8(0xFF4485u) == 12u);       // defender freeze
+        CHECK(bus.read8(0xFF4885u) == 16u);       // Assist that actually hit is frozen
+        CHECK(bus.read8(0xFF4085u) == 0u);        // P1 Point was NOT the attacker
+        CHECK(bus.read16(0xFF4612u) == 14u);      // +14 meter on the defender Point
+    }
+
+    // ------------------------------------------------------------------
+    // 4. Training Mode + 3v3: all 3 P2 members immortal & Assist damage tracked
+    // ------------------------------------------------------------------
+    {
+        hal::MemoryBus bus;
+        seed_3v3_battle(bus);
+        hal::Mvc2TeamSystem mvc;
+        mvc.set_mode(hal::TeamMode::Mvc2_3v3);
+        hal::TrainingSystem train;
+        train.set_mode(hal::TrainingMode::P2Infinite);
+        train.bind_team_system(&mvc);
+        CHECK(train.team_system() == &mvc);
+
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+        CHECK(mvc.living_count(1) == 3);
+
+        // Off-screen bank reserve (member #2) is immortal in Training Mode.
+        auto snap = mvc.capture();
+        snap.teams[1].members[2].green_hp = 10u;
+        snap.teams[1].members[2].red_hp   = 40u;
+        mvc.restore(snap);
+        train.pre_frame(bus);
+        train.post_frame(bus);
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+        CHECK(mvc.team(1).members[2].green_hp == 0x0090u);
+        CHECK(mvc.team(1).members[2].red_hp == 0x0090u);
+
+        // Call P2 Assist 1 (Ken) and verify damage taken by the Assist is tracked & visible.
+        bus.input().p2 = hal::PlayerInput{};
+        bus.input().p2.lp = true;
+        bus.input().p2.lk = true;
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+        bus.input().p2 = hal::PlayerInput{};
+        CHECK(mvc.assist_on_screen(1));
+
+        train.pre_frame(bus);                     // records pre-step Assist HP (144)
+        bus.write16(0xFF4E10u, 0x0090u - 20u);    // simulated 20 HP hit on the Assist
+        train.post_frame(bus);
+        CHECK(train.p2_combo_damage() == 20u);    // Assist damage tracked (Happy Birthday DMG HUD!)
+        CHECK(train.p2_last_hit_damage() == 20u);
+        CHECK(bus.read16(0xFF4E10u) == 0x0090u - 20u); // Damage stays visible on the Assist
+
+        // Lethal hit on the Assist can never KO it in Training Mode.
+        bus.write16(0xFF4E10u, 0x0000u);
+        train.post_frame(bus);
+        CHECK(bus.read16(0xFF4E10u) == 0x0090u);
+
+        // Snapshot roundtrip keeps the new partner-tracking fields deterministic.
+        const auto tsnap = train.capture();
+        train.reset();
+        train.restore(tsnap);
+        CHECK(train.capture().idle_frames_partner[0] == tsnap.idle_frames_partner[0]);
+        CHECK(train.capture().pre_partner_hp[1] == tsnap.pre_partner_hp[1]);
+    }
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -1532,6 +1806,7 @@ int main() {
     if (test_training_mode() != 0) return 1;
     if (test_mvc2_3v3_system() != 0) return 1;
     if (test_mvc2_team_hyper_combo() != 0) return 1;
+    if (test_mvc2_cross_feature_synergy() != 0) return 1;
     if (test_machine_trace() != 0) return 1;
     std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster, SF3 Parry, Training, 3v3 MvC2, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;

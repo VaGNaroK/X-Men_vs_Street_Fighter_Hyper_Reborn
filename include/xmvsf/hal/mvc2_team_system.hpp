@@ -147,6 +147,21 @@ public:
     /// Wired into `M68kContext::mvc2_assist_shield_mask` before `runner.step_frame()`.
     [[nodiscard]] u8 active_assist_mask() const noexcept;
 
+    /// True while an MvC2 Assist from `team` is on screen (CHAR_ASSIST_ENTER..CHAR_ASSIST_EXIT).
+    [[nodiscard]] bool assist_on_screen(int t) const noexcept {
+        return team(t).active_assist_index < 3u;
+    }
+
+    /// Member index currently resident in the Partner hardware slot (`0xFF4800`/`0xFF4C00`).
+    [[nodiscard]] u8 partner_member(int t) const noexcept {
+        return team(t).slot_member[1];
+    }
+
+    /// Training Mode integration: refills every off-screen bank member of `team` (the member not
+    /// resident in the Point/Partner hardware slots) to full green/red HP so any later Tag-In or
+    /// Assist call starts at `144`. Returns the number of members refilled.
+    u8 refill_bench_hp(int t) noexcept;
+
     /// Bitmask of teams with an active virtual Partner 2 fighter slot (bit 0 = P1, bit 1 = P2).
     /// Wired into `M68kContext::mvc2_team_hyper_p2_mask` before `runner.step_frame()`.
     [[nodiscard]] u8 active_team_hyper_p2_mask() const noexcept;
@@ -175,5 +190,26 @@ private:
     TeamMode mode_ = TeamMode::Arcade2v2;
     Snapshot state_{};
 };
+
+/// Happy Birthday (FR-005) collision matrix bridge.
+///
+/// Capcom's hit registration (`sub_07CB54` family) records a pending hit on the target fighter
+/// pointed to by the attacker's `$B0(A6)` — in vanilla XMVSF that is ALWAYS the opponent Point.
+/// The two 32-bit words `$87` (pending hit id) + `$88` (attacker pointer) plus `$80` (requested
+/// hit reaction) are then resolved by Capcom's own per-frame damage pass (`sub_07C600` ->
+/// `sub_07C664`, which dispatches through `sub_07C780`/`sub_07C79E` to map the attacker's `$52`
+/// char id onto the matching opponent slot, and finally `sub_014BA4` for damage/hitstun/knockback).
+///
+/// Immediately BEFORE that pass, this helper mirrors a team's pending hit record from its Point
+/// hardware slot onto its active Assist slot (`0xFF4800`/`0xFF4C00`). Capcom's unmodified pass
+/// then resolves the exact same attack against both fighters on the same frame with native
+/// damage, hitstun, knockdown and impact SFX — authentic MvC2 Happy Birthday.
+///
+/// The pending record lives exactly one frame in the real ROM, so each native hit is mirrored
+/// once. Never mirrors when the Assist is off-screen, invulnerable (startup/clean exit
+/// `$106 != 0`), already carrying its own pending hit, standing outside the strike range, or when
+/// the recorded attacker belongs to the same team.
+/// Purely deterministic: it only reads/writes Work RAM inside the 4 fighter structs.
+void mirror_pending_hits_to_assists(MemoryBus& bus, u8 assist_mask) noexcept;
 
 } // namespace xmvsf::hal

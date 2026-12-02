@@ -1,7 +1,7 @@
 # Feature Specification: 3v3 Team Mode with MvC2-Style Assists
 
 - **Spec ID**: `007-mvc2-3v3-assists`
-- **Status**: `In Progress (Phases 1-2 Implemented)`
+- **Status**: `Implemented`
 - **Mode Toggle**: Pause Menu `TEAM MODE` (`< 2V2 ARCADE >` / `< 3V3 MVC2 >`, persisted as `team_mode=2v2|3v3` in `extracted/xmvsf_config.ini`)
 
 ---
@@ -52,6 +52,7 @@ Each side owns 3 persistent team members (`TeamMember members[3]`):
 
 ### 3.3 Collision Matrix (Happy Birthdays & Pushbox Rules)
 - **FR-005 (Attack Hitboxes vs. Hurtboxes)**: Every active attack or projectile from Team `T` checks hurtboxes against **both** Opponent Point **and** Opponent Active Assist (`Point ↔ Point`, `Point ↔ Assist`, `Assist ↔ Point`, `Assist ↔ Assist`), enabling authentic **Happy Birthday** double-hit combos.
+  - **Implementation note**: Capcom registers each hit against the attacker's `$B0(A6)` target only (verified in `recomp_out` `sub_015482` / `sub_07CB54`), so `hal::mirror_pending_hits_to_assists()` mirrors the pending-hit record (`$87` id, `$88` attacker, `$80` hit reaction) from the Point onto the team's live Assist right before the native damage pass (`JSR $0007C600`, return `0x00A50A`, hooked in `M68kContext::push32`). Capcom's own `sub_07C664` → `sub_07C780`/`sub_07C79E` → `sub_014BA4` then resolves the same attack on both fighters in the same frame with native damage, hitstun, knockdown and impact SFX (zero `recomp_out/` edits). The record lives exactly 1 frame in the real ROM and is only mirrored when the Assist is on screen, not invulnerable, within strike range and not already carrying its own hit.
 - **FR-006 (Pushbox Exclusion)**: Physical body pushbox collision is **strictly disabled** between a Point fighter and their own team's Assist so teammates never push each other out of bounds or corrupt corner spacing.
 
 ### 3.4 Assist Interruption (`CHAR_ASSIST_HIT`)
@@ -84,3 +85,5 @@ Each side owns 3 persistent team members (`TeamMember members[3]`):
 - 8-frame rollback resimulation MUST stay `< 16.77 ms` @ `59.64 Hz`.
 - When `team_mode == 2v2`, zero overhead and 100% pure arcade *XMVSF* behavior.
 - Compatible with `SecretRoster`, `ParrySystem` (Parry works against opponent Assists too!), and `TrainingSystem` (all 3 P2 members immortal in Training Mode!).
+  - `ParrySystem::post_frame` resolves the real attacker (`find_attacking_slot()` via `$B0`/`$A0`), so parrying an opponent Assist freezes the Assist for `16f` (defender `12f`, `+14` meter, zero damage).
+  - `TrainingSystem::bind_team_system()` refills all off-screen `TeamMember` reserves to `144` and tracks Assist damage in `p2_combo_dmg` while keeping every P2 member above the anti-KO floor.

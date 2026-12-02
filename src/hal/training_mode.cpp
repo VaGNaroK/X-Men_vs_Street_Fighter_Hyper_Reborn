@@ -186,6 +186,7 @@ void TrainingSystem::pre_frame(MemoryBus& bus) noexcept {
     if (game_mode != 0x0008u || round_state != 0x08u) {
         state_.in_battle = 0u;
         state_.idle_frames = {0u, 0u};
+        state_.idle_frames_partner = {0u, 0u};
         state_.p2_combo_dmg = 0u;
         state_.p2_last_combo_dmg = 0u;
         state_.p2_last_hit_dmg = 0u;
@@ -201,25 +202,47 @@ void TrainingSystem::pre_frame(MemoryBus& bus) noexcept {
 
     // 2. Enforce anti-KO HP safety floor for protected teams & snapshot pre-step HP
     for (int team = 0; team < 2; ++team) {
+        const std::size_t ti = static_cast<std::size_t>(team);
         const bool protected_team = (team == 1) || (mode_ == TrainingMode::Full);
         const int active_slot = find_active_fighter_slot(bus, team);
         const int partner_slot = (active_slot < 2) ? (active_slot + 2) : (active_slot - 2);
         const u32 active_base = kAddrFighterBase[static_cast<std::size_t>(active_slot)];
+        const u32 partner_base = kAddrFighterBase[static_cast<std::size_t>(partner_slot)];
+        const bool assist_live = (teams_ != nullptr) && teams_->assist_on_screen(team);
 
-        if (protected_team) {
-            // Keep tagged-out partner topped up so tag-ins are always 100% healthy
-            set_fighter_full_hp(bus, partner_slot, team, false);
-
-            // Safety floor before frame step: guarantees no single hit/Super can ever trigger KO!
-            u16 hp = bus.read16(active_base + kOffFighterHp);
-            if (hp < kSafetyFloorHp || hp > kMaxHp) {
-                set_fighter_full_hp(bus, active_slot, team, true);
-                hp = kMaxHp;
-            }
-            state_.pre_hp[static_cast<std::size_t>(team)] = hp;
-        } else {
-            state_.pre_hp[static_cast<std::size_t>(team)] = bus.read16(active_base + kOffFighterHp);
+        if (!protected_team) {
+            state_.pre_hp[ti] = bus.read16(active_base + kOffFighterHp);
+            state_.pre_partner_hp[ti] = bus.read16(partner_base + kOffFighterHp);
+            continue;
         }
+
+        if (assist_live) {
+            // The Partner slot is an on-screen teammate taking real hits: only apply the floor,
+            // so Assist damage stays visible and is tracked by post_frame().
+            u16 php = bus.read16(partner_base + kOffFighterHp);
+            if (php < kSafetyFloorHp || php > kMaxHp) {
+                set_fighter_full_hp(bus, partner_slot, team, false);
+                php = kMaxHp;
+            }
+            state_.pre_partner_hp[ti] = php;
+        } else {
+            // Keep the tagged-out partner topped up so tag-ins are always 100% healthy
+            set_fighter_full_hp(bus, partner_slot, team, false);
+            state_.pre_partner_hp[ti] = kMaxHp;
+        }
+
+        // 3v3: the two off-screen reserves live only in the TeamMember bank -> refill them too.
+        if (teams_ != nullptr) {
+            (void)teams_->refill_bench_hp(team);
+        }
+
+        // Safety floor before frame step: guarantees no single hit/Super can ever trigger KO!
+        u16 hp = bus.read16(active_base + kOffFighterHp);
+        if (hp < kSafetyFloorHp || hp > kMaxHp) {
+            set_fighter_full_hp(bus, active_slot, team, true);
+            hp = kMaxHp;
+        }
+        state_.pre_hp[ti] = hp;
     }
 }
 
@@ -247,20 +270,38 @@ void TrainingSystem::post_frame(MemoryBus& bus) noexcept {
         if (!protected_team) continue;
 
         const int active_slot = find_active_fighter_slot(bus, team);
+        const int partner_slot = (active_slot < 2) ? (active_slot + 2) : (active_slot - 2);
         const u32 fbase = kAddrFighterBase[static_cast<std::size_t>(active_slot)];
-        u16 cur_hp = bus.read16(fbase + kOffFighterHp);
-        const u16 old_hp = state_.pre_hp[ti];
+        const u32 pbase = kAddrFighterBase[static_cast<std::size_t>(partner_slot)];
+        const bool assist_live = (teams_ != nullptr) && teams_->assist_on_screen(team);
 
-        bool took_damage = false;
-        if (old_hp <= kMaxHp && cur_hp < old_hp) {
-            const u16 dmg = static_cast<u16>(old_hp - cur_hp);
-            if (dmg <= 90u) {
-                took_damage = true;
-                if (team == 1) {
-                    state_.p2_combo_dmg = static_cast<u16>(std::min<u32>(999u, state_.p2_combo_dmg + dmg));
-                    state_.p2_last_hit_dmg = dmg;
-                    state_.dmg_display_timer = 150u;
+        u16 cur_hp = bus.read16(fbase + kOffFighterHp);
+        u16 dmg_point = 0u;
+        if (state_.pre_hp[ti] <= kMaxHp && cur_hp < state_.pre_hp[ti]) {
+            const u16 dmg = static_cast<u16>(state_.pre_hp[ti] - cur_hp);
+            if (dmg <= 90u) dmg_point = dmg;
+        }
+
+        // On-screen MvC2 Assist (Happy Birthday!) counts as a live teammate for damage tracking.
+        u16 partner_hp = bus.read16(pbase + kOffFighterHp);
+        u16 dmg_assist = 0u;
+        bool partner_took_damage = false;
+        if (assist_live) {
+            if (state_.pre_partner_hp[ti] <= kMaxHp && partner_hp < state_.pre_partner_hp[ti]) {
+                const u16 dmg = static_cast<u16>(state_.pre_partner_hp[ti] - partner_hp);
+                if (dmg <= 90u) {
+                    dmg_assist = dmg;
+                    partner_took_damage = true;
                 }
+            }
+        }
+
+        if (team == 1) {
+            const u16 total = static_cast<u16>(dmg_point + dmg_assist);
+            if (total > 0u) {
+                state_.p2_combo_dmg = static_cast<u16>(std::min<u32>(999u, state_.p2_combo_dmg + total));
+                state_.p2_last_hit_dmg = total;
+                state_.dmg_display_timer = 150u;
             }
         }
 
@@ -269,8 +310,12 @@ void TrainingSystem::post_frame(MemoryBus& bus) noexcept {
             set_fighter_full_hp(bus, active_slot, team, true);
             cur_hp = kMaxHp;
         }
+        if (assist_live && (partner_hp == 0u || partner_hp > kMaxHp)) {
+            set_fighter_full_hp(bus, partner_slot, team, false);
+            partner_hp = kMaxHp;
+        }
 
-        if (took_damage || is_fighter_busy(bus, fbase)) {
+        if (dmg_point > 0u || is_fighter_busy(bus, fbase)) {
             state_.idle_frames[ti] = 0u;
         } else {
             if (state_.idle_frames[ti] < 0xFFFFu) {
@@ -290,6 +335,28 @@ void TrainingSystem::post_frame(MemoryBus& bus) noexcept {
                 if (cur_red < kMaxHp) {
                     const u16 next_red = static_cast<u16>(std::min<u32>(kMaxHp, static_cast<u32>(cur_red) + kRegenRatePerFrame));
                     bus.write16(fbase + kOffFighterRedHp, next_red);
+                }
+            }
+        }
+
+        // Assist slot smooth regeneration (no HUD mirror: it is not the Point life bar).
+        if (assist_live) {
+            if (partner_took_damage || is_fighter_busy(bus, pbase)) {
+                state_.idle_frames_partner[ti] = 0u;
+            } else {
+                if (state_.idle_frames_partner[ti] < 0xFFFFu) {
+                    ++state_.idle_frames_partner[ti];
+                }
+                if (state_.idle_frames_partner[ti] >= kRegenDelayFrames) {
+                    if (partner_hp < kMaxHp) {
+                        const u16 next_hp = static_cast<u16>(std::min<u32>(kMaxHp, static_cast<u32>(partner_hp) + kRegenRatePerFrame));
+                        bus.write16(pbase + kOffFighterHp, next_hp);
+                    }
+                    const u16 cur_red = bus.read16(pbase + kOffFighterRedHp);
+                    if (cur_red < kMaxHp) {
+                        const u16 next_red = static_cast<u16>(std::min<u32>(kMaxHp, static_cast<u32>(cur_red) + kRegenRatePerFrame));
+                        bus.write16(pbase + kOffFighterRedHp, next_red);
+                    }
                 }
             }
         }

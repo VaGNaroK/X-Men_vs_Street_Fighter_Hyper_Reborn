@@ -27,6 +27,7 @@ constexpr u32 kOffAccX         = 0x0018u; // long: 16.16 X accel
 constexpr u32 kOffAnimTimer    = 0x003Eu; // word: animation frame countdown (sub_001AC2)
 constexpr u32 kOffHitstop      = 0x0085u; // byte: hitstop freeze timer (sub_014BA4)
 constexpr u32 kOffStateAction  = 0x00A0u; // byte: 0x24 = Ground Guard, 0x26 = Air Guard
+constexpr u32 kOffOppPtr       = 0x00B0u; // long: attacker's registered target pointer ($B0)
 constexpr u32 kOffFacing       = 0x00A3u; // byte: 1 = facing right (opp_x >= my_x), 0 = facing left (sub_012604)
 constexpr u32 kOffPosture      = 0x00A4u; // byte: 0 = stand, 2 = crouch, 4 = airborne, 6 = downed
 constexpr u32 kOffGuardCnt     = 0x011Cu; // byte: incremented by sub_01576C on every guard contact!
@@ -52,6 +53,24 @@ constexpr u16 kParryMeterBonus = 14u;     // +14 Super meter per Parry (~10% of 
     if (bus.read8(kAddrFighterBase[static_cast<std::size_t>(s0)] + kOffTaggedOut) == 0u) return s0;
     if (bus.read8(kAddrFighterBase[static_cast<std::size_t>(s1)] + kOffTaggedOut) == 0u) return s1;
     return s0;
+}
+
+/// Finds the hardware slot that actually produced the hit on `defender_slot`.
+/// Capcom's character routines register every attack against `$B0(A6)` (their target pointer,
+/// verified in `recomp_out` sub_015482 / 07CB54 families), so the attacking slot — Point or
+/// MvC2 Assist — is the active fighter whose `$B0` points at the defender while executing a
+/// special/attack (`$A0 == 0x2A`). Returns -1 when no fighter owns the contact (projectile).
+[[nodiscard]] int find_attacking_slot(const MemoryBus& bus, int defender_slot) noexcept {
+    const u32 def_base = kAddrFighterBase[static_cast<std::size_t>(defender_slot & 3)];
+    for (int s = 0; s < 4; ++s) {
+        if (s == (defender_slot & 3)) continue;
+        const u32 base = kAddrFighterBase[static_cast<std::size_t>(s)];
+        if (bus.read8(base) == 0u) continue;
+        if (bus.read32(base + kOffOppPtr) != def_base) continue;
+        if (bus.read8(base + kOffStateAction) != 0x2Au) continue;
+        return s;
+    }
+    return -1;
 }
 
 void add_super_meter(MemoryBus& bus, int team, u16 delta) noexcept {
@@ -398,7 +417,10 @@ u8 ParrySystem::post_frame(MemoryBus& bus) noexcept {
         bus.write32(fbase + kOffAccX, 0u);
         bus.write8(fbase + kOffHitstop, 12u);
 
-        const int opp_slot = find_active_fighter_slot(bus, 1 - p);
+        // Freeze the fighter that actually landed the blow — the opponent Point, or their MvC2
+        // Assist when the Assist is the attacker (so parrying Assists gives real frame advantage).
+        const int atk_slot = find_attacking_slot(bus, fslot);
+        const int opp_slot = (atk_slot >= 0) ? atk_slot : find_active_fighter_slot(bus, 1 - p);
         const u32 opp_base = kAddrFighterBase[static_cast<std::size_t>(opp_slot)];
         const u8  opp_hs   = bus.read8(opp_base + kOffHitstop);
         if (opp_hs < 16u) {

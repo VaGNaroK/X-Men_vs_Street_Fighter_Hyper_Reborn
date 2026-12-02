@@ -584,6 +584,8 @@ int main(int argc, char** argv) {
         training_sys.set_mode(rt_cfg.training_mode);
         hal::Mvc2TeamSystem mvc2_team;
         mvc2_team.set_mode(rt_cfg.team_mode);
+        // 3v3 synergy: Training Mode must protect all 3 team members and report Assist damage.
+        training_sys.bind_team_system(&mvc2_team);
         std::vector<u8> overlay_rgba;
         int test_pulse_frames = 0;
 

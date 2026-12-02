@@ -2,6 +2,7 @@
 
 #include "xmvsf/core/types.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/hal/mvc2_team_system.hpp"
 
 #include <array>
 #include <vector>
@@ -31,7 +32,9 @@ class TrainingSystem {
 public:
     struct Snapshot {
         std::array<u16, 2> pre_hp{0x0090u, 0x0090u};
+        std::array<u16, 2> pre_partner_hp{0x0090u, 0x0090u};
         std::array<u16, 2> idle_frames{};
+        std::array<u16, 2> idle_frames_partner{};
         u16 p2_combo_dmg = 0;
         u16 p2_last_combo_dmg = 0;
         u16 p2_last_hit_dmg = 0;
@@ -42,6 +45,12 @@ public:
     TrainingSystem() = default;
 
     void reset() noexcept;
+
+    /// Binds the 3v3 Team subsystem so Training Mode also protects the two off-screen reserves
+    /// (`CHAR_INACTIVE` bank members) and treats an on-screen MvC2 Assist as a live teammate
+    /// (damage tracking + anti-KO + regen) instead of blindly topping it up every frame.
+    void bind_team_system(Mvc2TeamSystem* teams) noexcept { teams_ = teams; }
+    [[nodiscard]] const Mvc2TeamSystem* team_system() const noexcept { return teams_; }
 
     void set_mode(TrainingMode mode) noexcept {
         mode_ = mode;
@@ -79,6 +88,7 @@ public:
 private:
     TrainingMode mode_ = TrainingMode::Off;
     Snapshot state_{};
+    Mvc2TeamSystem* teams_ = nullptr; ///< Optional 3v3 binding (host config, not rollback state)
 };
 
 } // namespace xmvsf::hal
