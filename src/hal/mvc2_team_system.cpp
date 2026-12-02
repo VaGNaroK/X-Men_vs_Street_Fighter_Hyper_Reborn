@@ -698,6 +698,23 @@ void Mvc2TeamSystem::load_member_into_partner_slot(
         bus.write32(partner_base + off, 0u);
     }
 
+    // 2b. Reset the animation state and seed a valid pose frame for the incoming character.
+    //     Without this the slot keeps the previous occupant's animation data ($8C frame pointer
+    //     and $40 sprite list) while already showing the new sprite bank ($47), producing the
+    //     mixed/garbled "patchwork" fighters seen when an Assist replaces another character.
+    bus.write8(partner_base + 0x0080u, 0u);   // $80 requested animation id
+    bus.write8(partner_base + 0x0081u, 0u);   // $81 previous animation id
+    bus.write32(partner_base + kOffAnimPtr, 0u);
+    bus.write32(partner_base + 0x0040u, 0u);  // $40 sprite-list pointer
+    bus.write16(partner_base + 0x003Cu, 0u);  // $3C frame flags
+    bus.write16(partner_base + 0x003Eu, 0u);  // $3E frame timer
+    bus.write32(partner_base + 0x0034u, 0u);  // $34 current frame data
+    bus.write32(partner_base + 0x0038u, 0u);  // $38 next frame
+    for (u32 off = 0x0070u; off <= 0x007Cu; off += 4u) {
+        bus.write32(partner_base + off, 0u);  // $70..$7C hitbox boxes
+    }
+    (void)init_character_pose(bus, partner_base, cid);
+
     // 3. Restore member's exact HP/RedHP & keep Capcom's $220 slot polarity intact!
     bus.write16(partner_base + kOffFighterHp, mem.green_hp);
     bus.write16(partner_base + kOffFighterRedHp, mem.red_hp);
