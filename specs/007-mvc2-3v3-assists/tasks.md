@@ -45,3 +45,27 @@
   - Also `test_mvc2_cross_feature_synergy()`: Happy Birthday pending-hit mirror (+ `push32` hook wiring, gating & strike range), Assist projectile survival (Work RAM no-clobber scan), SF3 Parry vs. opponent Assist (16f freeze on the Assist) and Training Mode protecting all 3 P2 members + tracking Assist damage.
 - [x] **T6.2**: Verify `cmake --build build` (0 warnings), `ctest --test-dir build --output-on-failure` (100% PASS), and `./build/xmvsf_rollback_bench --assets extracted` (100% bit-exact `< 16.77 ms`).
 - [x] **T6.3**: Audit `git status --short` (zero proprietary assets) and commit cleanly per `AGENTS.md`.
+
+## Bugfix: Assist summons the fighter already on screen after Tag-In
+
+Reported live with Wolverine / Cyclops / Sabretooth: after tagging **Sabretooth** in, `LP+LK`
+(Assist 1) summoned **Sabretooth again** (already the Point) with glitched sprites instead of the
+old Point.
+
+- **Cause**: the native tag (`sub_010250`) flips `$220` and moves the character between the two
+  hardware slots, but *not* the way the bookkeeping assumed: after the swap the Partner slot
+  (`0xFF4800`) kept the previous partner's character instead of receiving the old Point.
+  `post_frame()` blindly swapped `slot_member[]`, so `slot_member[1]` no longer matched the
+  fighter physically in the slot. `begin_assist_call()` then skipped the 0-frame remultiplex
+  (`slot_member[1] == target_member`) and launched whatever was in the slot — the tagged-in
+  fighter, duplicated on screen.
+- **Fix**:
+  - `post_frame()` now resynchronizes `slot_member[0..1]`/`point_index` from the real HW char ids
+    (`$52` at `0xFF4000`/`0xFF4800`, via `member_for_char()`) after a tag swap.
+  - `begin_assist_call()` and `trigger_direct_tag_in()` decide whether to reload the Partner slot
+    from the **hardware `$52`**, not from the bookkeeping index. The outgoing fighter's HP is
+    banked into whoever is physically resident.
+- **Verification**: headless real-ROM probe (Wolverine/Cyclops/Sabretooth, hold `LT` → tag
+  Sabretooth in → `LP+LK`): after the tag `point_index=2, slots={2,1}`, and Assist 1 loads
+  **Wolverine** (`$52 = 0x00`) with `active_assist_index = 0`. Regression test added in
+  `test_mvc2_cross_feature_synergy()` §5.

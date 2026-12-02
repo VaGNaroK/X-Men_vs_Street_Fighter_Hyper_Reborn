@@ -1787,6 +1787,65 @@ int test_mvc2_cross_feature_synergy() {
         CHECK(train.capture().idle_frames_partner[0] == tsnap.idle_frames_partner[0]);
         CHECK(train.capture().pre_partner_hp[1] == tsnap.pre_partner_hp[1]);
     }
+
+    // ------------------------------------------------------------------
+    // 5. Tag-In bookkeeping: after tagging Sabretooth in, Assist 1 must summon
+    //    Wolverine (the old Point), never the fighter already on screen.
+    // ------------------------------------------------------------------
+    {
+        hal::MemoryBus bus;
+        seed_3v3_battle(bus);
+        bus.write16(0xFF4052u, 0x0000u); // Point = Wolverine
+        bus.write16(0xFF4852u, 0x0002u); // Partner = Cyclops
+        hal::Mvc2TeamSystem mvc;
+        mvc.set_mode(hal::TeamMode::Mvc2_3v3);
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+        auto snap = mvc.capture();
+        snap.teams[0].members[0].char_id = 0x0000u; // Wolverine
+        snap.teams[0].members[1].char_id = 0x0002u; // Cyclops
+        snap.teams[0].members[2].char_id = 0x000Au; // Sabretooth
+        mvc.restore(snap);
+
+        // Hold LT (A2 = Sabretooth) -> loads him into the Partner HW slot and pulses HP+HK.
+        bus.input().p1 = hal::PlayerInput{};
+        bus.input().p1.assist2 = true;
+        for (int f = 0; f < hal::Mvc2TeamSystem::kHoldTagFrames; ++f) {
+            mvc.pre_frame(bus);
+            mvc.post_frame(bus);
+        }
+        bus.input().p1 = hal::PlayerInput{};
+        CHECK(mvc.team(0).slot_member[1] == 2u);
+        CHECK(bus.read16(0xFF4852u) == 0x000Au);
+
+        // Native tag swap (sub_010250): $220 flips and the tagged fighter lands in the Point
+        // slot; the Partner slot keeps the old partner char (observed on the real ROM).
+        bus.write8(0xFF4220u, 0x01u);
+        bus.write8(0xFF4A20u, 0x00u);
+        bus.write16(0xFF4052u, 0x000Au); // Sabretooth is now the Point
+        bus.write16(0xFF4852u, 0x0002u); // Partner slot still holds Cyclops
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+        CHECK(mvc.team(0).point_index == 2u);        // bookkeeping follows the hardware
+        CHECK(mvc.team(0).slot_member[1] == 1u);     // ...and knows the slot holds Cyclops
+
+        // Let the synthetic HP+HK tag pulse drain before the next chord.
+        for (int f = 0; f < 4; ++f) {
+            mvc.pre_frame(bus);
+            mvc.post_frame(bus);
+        }
+        CHECK(mvc.team(0).tag_pulse_frames == 0u);
+
+        // Assist 1 (LP+LK) must reload Wolverine into the slot instead of re-summoning Sabretooth.
+        bus.input().p1 = hal::PlayerInput{};
+        bus.input().p1.lp = true;
+        bus.input().p1.lk = true;
+        mvc.pre_frame(bus);
+        bus.input().p1 = hal::PlayerInput{};
+        CHECK(mvc.team(0).active_assist_index == 0u);
+        CHECK(bus.read16(0xFF4852u) == 0x0000u); // Wolverine really loaded in 0xFF4800
+        mvc.post_frame(bus);
+    }
     return 0;
 }
 

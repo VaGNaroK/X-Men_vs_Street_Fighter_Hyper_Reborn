@@ -216,6 +216,15 @@ constexpr std::array<TeamHyperMoveSpec, 19> kTeamHyperMoveTable = {{
     return kAddrTeamCharMirrorBase + static_cast<u32>(team_idx & 1) * 4u + static_cast<u32>(slot_220 & 1u) * 2u;
 }
 
+/// Member index (0..2) whose character is `char_id`, or 0xFF when unknown (0 = unused slot).
+[[nodiscard]] u8 member_for_char(const Mvc2TeamSystem::TeamState& tm, u16 char_id) noexcept {
+    if (char_id == 0u) return 0xFFu;
+    for (u8 m = 0u; m < 3u; ++m) {
+        if (tm.members[m].char_id == char_id) return m;
+    }
+    return 0xFFu;
+}
+
 [[nodiscard]] PlayerInput& player_input_for(MemoryBus& bus, int team_idx) noexcept {
     return ((team_idx & 1) == 0) ? bus.input().p1 : bus.input().p2;
 }
@@ -891,12 +900,13 @@ void Mvc2TeamSystem::trigger_direct_tag_in(MemoryBus& bus, int team_idx, u8 targ
 
     const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
 
-    // If requested reserve is currently off-screen in the 3rd-member bank, multiplex into Partner HW slot in 0 frames!
-    if (tm.slot_member[1] != target_member) {
-        const u8 old_partner = tm.slot_member[1];
-        if (old_partner < 3u) {
-            tm.members[old_partner].green_hp = bus.read16(partner_base + kOffFighterHp);
-            tm.members[old_partner].red_hp   = bus.read16(partner_base + kOffFighterRedHp);
+    // Multiplex into the Partner HW slot unless the requested member is already physically there
+    // (verify the HW character id, not only the bookkeeping index).
+    const u8 resident = member_for_char(tm, bus.read16(partner_base + kOffCharId2));
+    if (resident != target_member) {
+        if (resident < 3u) {
+            tm.members[resident].green_hp = bus.read16(partner_base + kOffFighterHp);
+            tm.members[resident].red_hp   = bus.read16(partner_base + kOffFighterRedHp);
         }
         load_member_into_partner_slot(bus, t, target_member);
     }
@@ -916,12 +926,14 @@ void Mvc2TeamSystem::begin_assist_call(MemoryBus& bus, int team_idx, u8 target_m
     const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
     const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
 
-    // Multiplex target reserve into Partner HW slot in 0 frames if not already resident!
-    if (tm.slot_member[1] != target_member) {
-        const u8 old_partner = tm.slot_member[1];
-        if (old_partner < 3u) {
-            tm.members[old_partner].green_hp = bus.read16(partner_base + kOffFighterHp);
-            tm.members[old_partner].red_hp   = bus.read16(partner_base + kOffFighterRedHp);
+    // Multiplex target reserve into Partner HW slot in 0 frames unless it is already there.
+    // Always verify the HW character ($52), not just the bookkeeping index: after a native
+    // Tag-In the slot may hold a different fighter than `slot_member[1]` reports.
+    const u8 resident = member_for_char(tm, bus.read16(partner_base + kOffCharId2));
+    if (resident != target_member) {
+        if (resident < 3u) {
+            tm.members[resident].green_hp = bus.read16(partner_base + kOffFighterHp);
+            tm.members[resident].red_hp   = bus.read16(partner_base + kOffFighterRedHp);
         }
         load_member_into_partner_slot(bus, t, target_member);
     }
@@ -1773,6 +1785,15 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
         const u8 cur_point_220 = static_cast<u8>(bus.read8(point_base + kOffTeamSlotId) & 1u);
         if (cur_point_220 != tm.prev_point_220) {
             std::swap(tm.slot_member[0], tm.slot_member[1]);
+            // The native tag moves character data between the two HW slots (sub_010250 swaps
+            // $220/$210/$21A and re-derives $52 from the 0xFF50B0..B6 mirror), so trust the
+            // hardware char ids instead of the swapped bookkeeping: otherwise the partner slot
+            // keeps a stale member index and the next Assist call summons the wrong fighter
+            // (e.g. re-summoning the Point that was just tagged in).
+            const u8 hw_point_m = member_for_char(tm, bus.read16(point_base + kOffCharId2));
+            const u8 hw_partner_m = member_for_char(tm, bus.read16(partner_base + kOffCharId2));
+            if (hw_point_m < 3u) tm.slot_member[0] = hw_point_m;
+            if (hw_partner_m < 3u && hw_partner_m != tm.slot_member[0]) tm.slot_member[1] = hw_partner_m;
             tm.point_index    = tm.slot_member[0];
             tm.prev_point_220 = cur_point_220;
             // Clear any transient TagOut/TagIn role markers
