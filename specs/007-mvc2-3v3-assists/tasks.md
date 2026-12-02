@@ -69,21 +69,3 @@ old Point.
   Sabretooth in → `LP+LK`): after the tag `point_index=2, slots={2,1}`, and Assist 1 loads
   **Wolverine** (`$52 = 0x00`) with `active_assist_index = 0`. Regression test added in
   `test_mvc2_cross_feature_synergy()` §5.
-
-## Bugfix: Assist sprite "patchwork" when the slot changes character
-
-Reported live (screenshot): a summoned Assist rendered with a head/body from **two different
-fighters** (e.g. blue head + yellow body).
-- **Cause**: `load_member_into_partner_slot()` updated the character id, sprite bank (`$47`),
-  animation table (`$6C`), hitboxes (`$68`) and palettes, but **not** the animation state
-  (`$80`/`$81` requested id, `$8C` frame pointer, `$40` sprite-list pointer, `$34`/`$38`/`$3C`/`$3E`
-  timers, `$70..$7C` hitbox boxes). The slot therefore kept the previous occupant's frame/sprite
-  list while already using the new character's sprite bank -> mixed sprites until the native
-  routine happened to refresh it.
-- **Fix**: the slot load now clears that animation state and seeds a valid pose frame for the
-  incoming character (`init_character_pose()`), so the first drawn frame already belongs to the
-  new fighter. Applies to Assist calls, manual Tag-In and KO auto-promotion (all share the helper).
-- **Verification**: headless real-ROM probe (Partner slot holding Zangief, Assist 1 = Ken):
-  before `$8C = 0x0A50CC` (Zangief stale) while `$52 = 0x14` (Ken) -> rendered Zangief; after
-  `$8C = 0x0D549C`, `$40 = 0x26E58E` and the rendered sprites are Ken's. Regression test added in
-  `test_mvc2_cross_feature_synergy()` §6.

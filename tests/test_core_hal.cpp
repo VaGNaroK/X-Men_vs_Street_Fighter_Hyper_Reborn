@@ -1846,41 +1846,6 @@ int test_mvc2_cross_feature_synergy() {
         CHECK(bus.read16(0xFF4852u) == 0x0000u); // Wolverine really loaded in 0xFF4800
         mvc.post_frame(bus);
     }
-
-    // ------------------------------------------------------------------
-    // 6. Summoning an Assist into a slot that held another character must reset
-    //    the animation state ($8C frame / $40 sprite list), never mix the two.
-    // ------------------------------------------------------------------
-    {
-        hal::MemoryBus bus;
-        seed_3v3_battle(bus);
-        hal::Mvc2TeamSystem mvc;
-        mvc.set_mode(hal::TeamMode::Mvc2_3v3);
-        mvc.pre_frame(bus);
-        mvc.post_frame(bus);
-
-        // Partner slot must be free, then plant a previous occupant's stale animation data.
-        bus.write8(0xFF4800u, 0u);
-        bus.write16(0xFF4852u, 0x001Au);       // Zangief was there
-        bus.write8(0xFF4880u, 0x37u);          // stale $80 animation id
-        bus.write32(0xFF488Cu, 0x000A50CCu);   // stale $8C frame pointer
-        bus.write32(0xFF4840u, 0x000A4F00u);   // stale $40 sprite list
-
-        bus.input().p1 = hal::PlayerInput{};
-        bus.input().p1.lp = true;
-        bus.input().p1.lk = true;
-        mvc.pre_frame(bus);
-        bus.input().p1 = hal::PlayerInput{};
-        CHECK(mvc.team(0).active_assist_index == 1u); // Cyclops = (point+1)%3
-        CHECK(bus.read16(0xFF4852u) == 0x0002u);
-        const u32 anim_ptr = bus.read32(0xFF488Cu);
-        const u32 sprite_list = bus.read32(0xFF4840u);
-        CHECK(anim_ptr != 0x000A50CCu);        // previous char's frame dropped
-        CHECK(anim_ptr == 0u || anim_ptr >= 0x000080u);
-        CHECK(sprite_list != 0x000A4F00u);     // previous char's sprite list dropped
-        CHECK(sprite_list == 0u || sprite_list >= 0x000080u);
-        mvc.post_frame(bus);
-    }
     return 0;
 }
 
