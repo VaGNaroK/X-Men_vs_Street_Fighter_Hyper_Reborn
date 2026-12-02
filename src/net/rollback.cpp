@@ -206,6 +206,7 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
             append_raw(&tm.team_hyper_prev_opp_hp, sizeof(tm.team_hyper_prev_opp_hp));
             append_raw(&tm.team_hyper_prev_chord, sizeof(tm.team_hyper_prev_chord));
             append_raw(&tm.team_hyper_exit_timer, sizeof(tm.team_hyper_exit_timer));
+            append_raw(&tm.team_hyper_partner_frames, sizeof(tm.team_hyper_partner_frames));
         }
         append_raw(&state.mvc2_team.in_char_select, sizeof(state.mvc2_team.in_char_select));
         append_raw(&state.mvc2_team.in_battle, sizeof(state.mvc2_team.in_battle));

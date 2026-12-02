@@ -26,3 +26,22 @@ Observed in live 3-bar play: the 3rd fighter (Dhalsim) kept drifting backwards a
 - **Cause 1**: the virtual fighter struct was zero-filled, but Capcom's native `sub_00FEB2` initializes `$82`/`$83` to `0x80` (**neutral input latches**). A zero latch is decoded as "hold back" by the animation selector (`0x07C7F2..0x07CB08`), producing a walk-backward animation. Hardware Partner 1 inherits native-initialized values, so only the virtual slot was affected.
 - **Cause 2**: `$4 = 2` maps through ROM jump table `0x00C0E4` to a bare `RTS` at `0x00E46A`, so the virtual tick never advances `$A0 = 0x2A`. Exit detection based on `$A0 == 0` therefore never fired and the fighter lingered until the 240-frame safety timeout.
 - **Fix**: `spawn_team_hyper_fighter()` now clears `$A0..$21F` and restores the full native neutral state (`$1/$2/$3`, `$44`, `$4B/$A3`, `$82/$83 = 0x80`, `$80/$84..$86`, `$F6`, `$160/$162`, `$32`, `$B0 = Point`, `$224 = Point`, Super meter mirror). Virtual Partner 2 now exits on a fixed 96-frame lifetime instead of `$A0`. Regression tests cover the neutral latches and the timed exit.
+
+## Feature: hardware partner also executes the hyper (3-fighter attack)
+
+- The hardware Partner 1 is ticked by Capcom's 4-slot loop, so it can run its own hyper:
+  `spawn_team_hyper_fighter()` now installs the ROM non-throw hyper move for it
+  (`$A0 = 0x2A`, `$259 = 0x0C`, `$D6/$4D/$4C` from the `0x011EDE` table) and points `$B0` at the
+  **opponent** Point so its hitboxes register on the enemy. The virtual Partner 2 stays posed
+  (it is frozen at `$4=2` and never ticked natively).
+- Re-fire guard: `update_team_hyper_post()` caps the partner at `kTeamHyperPartnerAttackFrames`
+  (80) frames in `$A0 = 0x2A`; when the cap is hit (or the action state leaves 0x2A) it clears
+  `$A0`/`$D6`/`$259` and zeroes the hitboxes, so the old Berserker Barrage infinite-hit freeze
+  cannot come back. New deterministic field `team_hyper_partner_frames` is hashed in
+  `compute_full_state_crc32()`.
+- Fix: `$52 == 0x00` is **Wolverine**, not an invalid id. The "stale member" repair now only
+  triggers for uninitialised members or out-of-roster/odd ids, so a Wolverine partner is no longer
+  silently replaced during the Team Hyper.
+- Headless real-ROM verification (Cyclops / Wolverine / Sabretooth): partner enters `$A0 = 0x2A`
+  (Berserker Barrage), the hyper ends after ~95 frames, the opponent loses HP, and the Point jumps
+  right after (responsive). Build 0 warnings, ctest 100%, rollback bit-exact 12.57 ms.

@@ -83,6 +83,7 @@ public:
         u16 team_hyper_prev_opp_hp = 0x0090u;  // Opponent Point HP at frame start (0.45x damage scaling)
         u8  team_hyper_prev_chord = 0u;        // Rising-edge detector for LB+LT / HP+HK hyper input
         u8  team_hyper_exit_timer = 0u;        // Safety timeout (frames) before partners leap off-screen
+        u8  team_hyper_partner_frames = 0u;    // Frames the hardware partner spent in $A0=0x2A (re-fire cap)
     };
 
     struct Snapshot {
@@ -137,6 +138,7 @@ public:
     static constexpr u8  kTeamHyperInvulnFrames  = 28u;  ///< Startup invulnerability for all Hyper participants
     static constexpr u8  kTeamHyperExitTimeout   = 240u; ///< Safety timeout before hardware partner leaps off-screen
     static constexpr u8  kTeamHyperVirtualExitFrames = 96u; ///< Virtual Partner 2 never advances $A0 natively -> fixed lifetime
+    static constexpr u8  kTeamHyperPartnerAttackFrames = 80u; ///< Max frames the hardware partner may hold $A0=0x2A
 
     [[nodiscard]] const TeamState& team(int t) const noexcept {
         return state_.teams[static_cast<std::size_t>(t & 1)];

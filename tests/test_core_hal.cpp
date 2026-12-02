@@ -1331,9 +1331,10 @@ int test_mvc2_team_hyper_combo() {
     CHECK(mvc.active_assist_mask() == 1u);
     CHECK(mvc.active_team_hyper_p2_mask() == 0u);
     CHECK(bus.read16(0xFF480Cu) == static_cast<u16>(320u - 35u));
-    CHECK(bus.read8(0xFF4A59u) == 0u); // partners never enter native VarCombo Hyper state
+    CHECK(bus.read8(0xFF4A59u) == 0x0Cu); // hardware partner joins the native VarCombo Hyper state
     CHECK(bus.read8(0xFF4906u) == hal::Mvc2TeamSystem::kTeamHyperInvulnFrames);
-    CHECK(bus.read8(0xFF48D6u) == 0u); // no repeating $D6 special in a held partner slot
+    CHECK(bus.read8(0xFF48D6u) == 0x04u); // Cyclops Mega Optic Blast hyper (0x011EDE)
+    CHECK(bus.read8(0xFF48A0u) == 0x2Au); // partner runs the native hyper action
     CHECK(bus.read8(0xFF40D6u) == 0x0Au); // Ryu Shinku Hadoken
     mvc.post_frame(bus);
     bus.input().p1 = hal::PlayerInput{};
@@ -1476,22 +1477,33 @@ int test_mvc2_team_hyper_combo() {
     }
     CHECK(banner_pixel);
 
-    // 7. Wolverine 2-bar regression: $D6=08 Berserker Barrage in a held partner slot used to
-    //    re-fire its hitbox forever and freeze the window. No native special may be installed.
+    // 7. Wolverine 2-bar regression: $D6=08 Berserker Barrage used to re-fire its hitbox forever
+    //    and freeze the window. The partner now runs the hyper, but the re-fire guard must cap
+    //    the action state and strip $D6/$259 so it can never loop.
     setup_battle();
     bus.write16(0xFF4852u, 0x0000u); // P1 Partner = Wolverine
+    {
+        auto snap = mvc.capture();
+        snap.teams[0].members[1].char_id = 0x0000u;
+        mvc.restore(snap);
+    }
     bus.write8(0xFF4214u, 2u);
     bus.input().p1.assist1 = true;
     bus.input().p1.assist2 = true;
     mvc.pre_frame(bus);
     CHECK(mvc.team(0).team_hyper_participants == 2u);
-    CHECK(bus.read8(0xFF48D6u) == 0u);  // NOT Berserker Barrage
-    CHECK(bus.read8(0xFF4A59u) == 0u);  // NOT native VarCombo Hyper state
-    CHECK(bus.read8(0xFF48A0u) == 0u);  // no native action state to advance
+    CHECK(bus.read8(0xFF48D6u) == 0x08u); // Wolverine Berserker Barrage hyper installed
+    CHECK(bus.read8(0xFF4A59u) == 0x0Cu); // native VarCombo Hyper state
+    CHECK(bus.read8(0xFF48A0u) == 0x2Au); // native action state advances the hyper
     CHECK(bus.read8(0xFF4800u) == 1u);
     for (int f = 0; f < 110; ++f) {
         mvc.pre_frame(bus);
         mvc.post_frame(bus);
+        if (f == static_cast<int>(hal::Mvc2TeamSystem::kTeamHyperPartnerAttackFrames) + 2) {
+            CHECK(bus.read8(0xFF48A0u) == 0u); // re-fire guard capped the action state
+            CHECK(bus.read8(0xFF48D6u) == 0u); // ...and stripped the repeating special
+            CHECK(bus.read8(0xFF4A59u) == 0u);
+        }
     }
     CHECK(bus.read8(0xFF4800u) == 0u); // clean timed exit, no infinite hit loop
 

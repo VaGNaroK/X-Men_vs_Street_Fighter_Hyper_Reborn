@@ -735,9 +735,12 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
         tm.slot_member[1] = member_idx;
     }
 
-    // A stale member may carry $52=0 (invalid character -> garbage sprite pointers).
+    // A stale member may carry an invalid $52 (uninitialised slot -> garbage sprite pointers).
     // Repair deterministically from the other two members before any ROM table lookup.
-    if (cid == 0u || cid > 0x24u || (cid & 1u) != 0u) {
+    // NOTE: $52 == 0x00 is WOLVERINE, a valid roster entry, so only repair members that were
+    // never initialised (or carry an out-of-roster / odd id).
+    const bool valid_cid = (cid <= 0x24u && (cid & 1u) == 0u);
+    if (!valid_cid || mem.initialized == 0u) {
         const u16 other0 = tm.members[static_cast<std::size_t>((tm.point_index + 1u) % 3u)].char_id;
         const u16 other1 = tm.members[static_cast<std::size_t>((tm.point_index + 2u) % 3u)].char_id;
         cid = pick_distinct_fallback_char(other0, other1, t);
@@ -840,17 +843,30 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     bus.write8(slot_base + kOffFacing, facing);
     bus.write8(slot_base + kOffSpriteFlip, facing);
     bus.write8(slot_base + kOffAirState, 0u);
-    // NEVER install a repeating special move ($D6) in a partner slot: a frozen slot cannot
-    // advance its action state, so Wolverine's $D6=08 Berserker Barrage re-fires its hitbox
-    // every frame -> infinite hits -> frozen window. Partners hold aHyper pose with invuln only;
-    // Point keeps the authentic ROM hyper move (sub_011EB0 / 0x011EDE table).
-    bus.write8(slot_base + kOffActionState, 0u);
-    bus.write8(slot_base + kOffPrevAction, 0u);
+    // Hardware Partner 1 IS ticked by Capcom's 4-slot loop, so it can execute its own hyper:
+    // install the ROM-verified non-throw hyper move ($A0=0x2A, $259=0x0C, $D6/$4D/$4C) and point
+    // $B0 at the OPPONENT Point so its hitboxes register on the enemy.
+    // The virtual Partner 2 is frozen at $4=2 (no native tick at all) and stays posed.
+    const bool hardware_partner = (slot_base == kAddrPartnerBase[static_cast<std::size_t>(t)]);
+    if (hardware_partner) {
+        const TeamHyperMoveSpec spec = team_hyper_move_for(cid);
+        bus.write32(slot_base + kOffOppPtr, kAddrPointBase[static_cast<std::size_t>(1 - t)]);
+        bus.write8(slot_base + kOffPrevAction, 0u);
+        bus.write8(slot_base + kOffActionState, 0x2Au);
+        bus.write8(slot_base + kOffSpecialFlag, 0x0Cu); // $259 = VarCombo Hyper state
+        bus.write8(slot_base + kOffSpecialId, spec.action_d6);
+        bus.write8(slot_base + kOffMoveStr, spec.strength_4d);
+        bus.write8(slot_base + kOffMoveSub, 0u);
+        tm.team_hyper_partner_frames = 0u;
+    } else {
+        bus.write8(slot_base + kOffActionState, 0u);
+        bus.write8(slot_base + kOffPrevAction, 0u);
+        bus.write8(slot_base + kOffSpecialFlag, 0u);
+        bus.write8(slot_base + kOffSpecialId, 0u);
+        bus.write8(slot_base + kOffMoveStr, 0u);
+        bus.write8(slot_base + kOffMoveSub, 0u);
+    }
     bus.write8(slot_base + kOffInvuln, kTeamHyperInvulnFrames);
-    bus.write8(slot_base + kOffSpecialFlag, 0u); // $259 = 0 (no VarCombo Hyper state)
-    bus.write8(slot_base + kOffSpecialId, 0u);   // $D6 = 0 (no repeating attack)
-    bus.write8(slot_base + kOffMoveStr, 0u);
-    bus.write8(slot_base + kOffMoveSub, 0u);
 
     // Virtual Partner 2 uses dedicated OBJ palette block $48/$4A (verified sub_0100E2).
     if (slot_base >= kAddrExtPartnerBase[0]) {
@@ -1358,6 +1374,32 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
     const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
 
     if (tm.team_hyper_flash_timer > 0u) --tm.team_hyper_flash_timer;
+
+    // Safety net for the attacking hardware partner: if Capcom's action state ever stops advancing
+    // while $A0 is still 0x2A (the old Berserker Barrage re-fire freeze), cap it and strip the move
+    // so the hitbox can never fire forever. Clearing $D6/$259 also stops any lingering attack.
+    if (bus.read8(partner_base + kOffActive) != 0u) {
+        if (bus.read8(partner_base + kOffActionState) == 0x2Au) {
+            if (tm.team_hyper_partner_frames < 0xFFu) ++tm.team_hyper_partner_frames;
+            if (tm.team_hyper_partner_frames > kTeamHyperPartnerAttackFrames) {
+                bus.write8(partner_base + kOffActionState, 0u);
+                bus.write8(partner_base + kOffSpecialFlag, 0u);
+                bus.write8(partner_base + kOffSpecialId, 0u);
+                bus.write16(partner_base + kOffHitbox60, 0u);
+                bus.write16(partner_base + kOffHitbox3C, 0u);
+                bus.write16(partner_base + kOffHitbox66, 0u);
+                bus.write16(partner_base + kOffHitbox64, 0u);
+            }
+        } else {
+            tm.team_hyper_partner_frames = 0u;
+            if (bus.read8(partner_base + kOffSpecialId) != 0u) {
+                bus.write8(partner_base + kOffSpecialId, 0u);
+            }
+            if (bus.read8(partner_base + kOffSpecialFlag) != 0u) {
+                bus.write8(partner_base + kOffSpecialFlag, 0u);
+            }
+        }
+    }
 
     // Keep the virtual Partner 2 frozen at $4=2 (native sub_00C0B6 jumps to a bare RTS).
     // Releasing it to $4=0 puts it under normal player control: it walks backwards on its own
