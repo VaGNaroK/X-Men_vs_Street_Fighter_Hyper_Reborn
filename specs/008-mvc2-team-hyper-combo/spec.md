@@ -1,7 +1,7 @@
 # Feature Specification: 3-Character Simultaneous Team Hyper Combo (MvC2 Style)
 
 - **Spec ID**: `008-mvc2-team-hyper-combo`
-- **Status**: Implemented (verified: 0-warning build, 100% ctest, 8-frame rollback < 16.77 ms; partners + virtual 3rd fighter rendering fixed live)
+- **Status**: Implemented (verified: 0-warning build, 100% ctest, 8-frame rollback 13.63 ms < 16.77 ms)
 - **Related Specs**: [007-mvc2-3v3-assists](file:///home/vagnarok/xmvsf/specs/007-mvc2-3v3-assists/spec.md), [001-core-architecture](file:///home/vagnarok/xmvsf/specs/001-core-architecture/spec.md)
 
 ---

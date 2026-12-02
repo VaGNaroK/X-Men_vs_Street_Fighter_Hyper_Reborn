@@ -249,97 +249,6 @@ void deactivate_partner_slot(MemoryBus& bus, u32 partner_base, u16 ground_y) noe
     }
 }
 
-/// Applies a ROM animation frame (`$8C`) to a fighter struct exactly like `sub_001AE6`:
-/// `$3C` flags, `$40` sprite-list pointer (the sprite emitter bails out when it is 0!),
-/// `$62`/`$66` metadata, `$70..$7C` hitbox boxes and `$3E`/`$34`/`$38` frame timers.
-void apply_animation_frame(MemoryBus& bus, u32 slot_base, u32 frame_ptr) noexcept {
-    if (frame_ptr < 0x000080u || frame_ptr >= 0x3F0000u) return;
-    bus.write32(slot_base + kOffAnimPtr, frame_ptr);
-    bus.write16(slot_base + 0x003Cu, bus.read16(frame_ptr + 0u));
-    bus.write16(slot_base + kOffAnimFrame, bus.read8(frame_ptr + 7u));
-    const u32 sprite_list = bus.read32(frame_ptr + 4u);
-    if (sprite_list < 0x3F0000u) {
-        bus.write32(slot_base + 0x0040u, sprite_list);
-    }
-    bus.write32(slot_base + 0x0062u, bus.read32(frame_ptr + 8u));
-    bus.write16(slot_base + 0x0066u, bus.read16(frame_ptr + 12u));
-    bus.write16(slot_base + 0x003Eu, bus.read16(frame_ptr + 2u));
-    bus.write32(slot_base + 0x0034u, frame_ptr);
-    bus.write16(slot_base + 0x0038u, 0u);
-    const u32 hitbox_tbl = bus.read32(slot_base + kOffHitboxTbl);
-    const u32 hb_off = static_cast<u32>(bus.read16(frame_ptr + 14u)) << 4u;
-    if (hitbox_tbl >= 0x000080u && hitbox_tbl < 0x3F0000u &&
-        hitbox_tbl + hb_off + 16u <= 0x3F0000u) {
-        for (u32 i = 0; i < 4u; ++i) {
-            bus.write32(slot_base + 0x0070u + i * 4u, bus.read32(hitbox_tbl + hb_off + i * 4u));
-        }
-    }
-}
-
-/// Live fight camera X for a fighter camera layer: `sub_01E800` loads the layer's camera struct
-/// from the PC table at `0x01E7EC` (`MOVEA.L 0(A1,D2.W), A1`) and reads its X word. CPS-2 sprite
-/// world→screen mapping is `screen_x = world_x - camera_x - 64`, so the visible world window is
-/// `[camera_x + 64, camera_x + 64 + 384)`. Returns 0 when the layer is unknown.
-[[nodiscard]] i32 camera_x_for_layer(const MemoryBus& bus, u8 layer) noexcept {
-    const u32 ptr = bus.read32(0x01E7ECu + static_cast<u32>(layer));
-    if (ptr < 0xFF0000u || ptr >= 0x01000000u) return 0;
-    return static_cast<i32>(static_cast<i16>(bus.read16(ptr)));
-}
-
-/// Places a summoned fighter `x_offset` px behind its Point without ever leaving the live viewport.
-/// When there is no room behind (Point at the screen edge) it spawns in front instead, so 3v3
-/// Team Hyper partners and Assists are always visible and never stack on the same pixel.
-[[nodiscard]] u16 spawn_x_near_point(
-    const MemoryBus& bus,
-    u32 point_base,
-    i16 point_x,
-    i32 dir,
-    u32 x_offset) noexcept {
-    constexpr i32 kSpriteOriginX = 64;   // CPS-2 OBJ world→screen origin
-    constexpr i32 kScreenWidth   = static_cast<i32>(kCps2NativeWidth);
-    constexpr i32 kMargin        = 24;
-    const i32 cam   = camera_x_for_layer(bus, bus.read8(point_base + 0x0030u));
-    const i32 min_x = std::max<i32>(cam + kSpriteOriginX + kMargin, 0x0040);
-    const i32 max_x = std::min<i32>(cam + kSpriteOriginX + kScreenWidth - kMargin, 0x05C0);
-    const i32 off   = static_cast<i32>(x_offset);
-    const i32 base  = static_cast<i32>(point_x);
-    i32 want = base - dir * off;
-    if (want < min_x || want > max_x) {
-        const i32 alt = base + dir * off;
-        want = (alt >= min_x && alt <= max_x) ? alt : std::clamp(want, min_x, max_x);
-    }
-    return static_cast<u16>(static_cast<i16>(want));
-}
-
-
-/// Selects a Team Hyper pose frame (0x2A) for `cid` straight from the ROM frame tables and applies
-/// it to the fighter struct. Used for held partners whose native animation state machine never
-/// advances: without it the sprite emitter reads a stale/NULL `$8C`/`$40` (glitched partner bodies).
-/// Returns false when the character's tables are outside the ROM window.
-[[nodiscard]] bool init_character_pose(MemoryBus& bus, u32 slot_base, u16 cid) noexcept {
-    const u32 anim_base = bus.read32(kRomTblAnimFrames + static_cast<u32>(cid) * 2u);
-    if (anim_base < 0x000080u || anim_base >= 0x3F0000u) return false;
-    const u32 frame_base = anim_base + bus.read16(anim_base + 0x2Au);
-    if (frame_base < 0x000080u || frame_base >= 0x3F0000u) return false;
-    const u32 anim_ptr = frame_base + bus.read16(frame_base);
-    if (anim_ptr < 0x000080u || anim_ptr >= 0x3F0000u) return false;
-    apply_animation_frame(bus, slot_base, anim_ptr);
-    return true;
-}
-
-/// Advances the Team Hyper pose animation of one held partner slot in pure C++ (same ROM tables as
-/// the virtual 3rd-fighter slot), so it can never fall back to a stale/NULL sprite frame.
-void animate_team_hyper_partner(MemoryBus& bus, u32 slot_base, u16 cid, u32 phase) noexcept {
-    const u32 anim_base = bus.read32(kRomTblAnimFrames + static_cast<u32>(cid) * 2u);
-    if (anim_base < 0x000080u || anim_base >= 0x3F0000u) return;
-    bus.write32(slot_base + kOffHitboxTbl,
-                bus.read32(kRomTblHitboxPtr + static_cast<u32>(cid) * 2u));
-    const u32 frame_base = anim_base + bus.read16(anim_base + 0x2Au);
-    if (frame_base < 0x000080u || frame_base >= 0x3F0000u) return;
-    const u32 anim_ptr = frame_base + bus.read16(frame_base + (phase & 7u) * 2u);
-    apply_animation_frame(bus, slot_base, anim_ptr);
-}
-
 // ============================================================================
 // Compact 5x7 Pixel Font & Drawing Helpers for 3-Pick Bar & Stacked 3v3 HUD
 // ============================================================================
@@ -793,11 +702,6 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     bus.write16(slot_base + 0x0160u, 0u);
     bus.write8(slot_base + 0x0162u, 0u);
     bus.write16(slot_base + 0x0032u, 0u);
-    // Camera layer: sub_01E800 derives the shared OBJ scroll ($7A96/$7A98) from `$30`/`$32`.
-    // A held partner must follow the Point's camera, otherwise it overwrites the scroll with 0
-    // and every fighter emitted after it is drawn at the wrong screen position.
-    bus.write8(slot_base + 0x0030u, bus.read8(point_base + 0x0030u));
-    bus.write16(slot_base + 0x0032u, bus.read16(point_base + 0x0032u));
     bus.write32(slot_base + kOffOppPtr, point_base); // $B0 = own team's Point (sub_00FF98)
     bus.write32(slot_base + 0x0224u, point_base); // $224: partner (Point) pointer for meter sync
     bus.write16(slot_base + 0x0212u, bus.read16(point_base + 0x0212u));
@@ -817,12 +721,6 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     bus.write32(slot_base + kOffCharMask, char_mask);
     bus.write8(slot_base + kOffSideFlag, (char_mask & 0x0007FE00u) != 0u ? 1u : 0u);
     bus.write8(slot_base + kOffArmorFlag, (char_mask & 0x00000084u) != 0u ? 1u : 0u);
-
-    // Selected animation frame pointer ($8C) + frame index ($85) from the ROM pose table.
-    // A held Team Hyper partner never advances its native animation state ($A0 stays 0), so without
-    // this the sprite emitter read a stale/NULL $8C (e.g. Sabretooth's glitched body) instead of
-    // valid frame tiles. Mirrors sub_010380's per-character frame selection for pose 0x2A.
-    (void)init_character_pose(bus, slot_base, cid);
 
     // Clear transient combat/KO state & character-private scratch ($340..$3FF).
     bus.write16(slot_base + kOffSubState, 2u);
@@ -851,7 +749,8 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     const i16 point_x = static_cast<i16>(bus.read16(point_base + kOffPosX));
     const u8 facing   = bus.read8(point_base + kOffFacing);
     const i32 dir     = (facing != 0u) ? 1 : -1;
-    const u16 spawn_x = spawn_x_near_point(bus, point_base, point_x, dir, x_offset);
+    const i32 spawn_x = std::clamp<i32>(
+        static_cast<i32>(point_x) - dir * static_cast<i32>(x_offset), 0x0040, 0x05C0);
     u16 ground_y = bus.read16(point_base + kOffGroundY);
     if (ground_y == 0u) ground_y = bus.read16(point_base + kOffPosY);
     bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(spawn_x)));
@@ -944,7 +843,7 @@ void Mvc2TeamSystem::begin_assist_call(MemoryBus& bus, int team_idx, u8 target_m
     if (ground_y == 0u) ground_y = bus.read16(point_base + kOffPosY);
     const u8 facing    = bus.read8(point_base + kOffFacing);
     const i32 dir      = (facing != 0u) ? 1 : -1;
-    const u16 spawn_x  = spawn_x_near_point(bus, point_base, point_x, dir, 48u);
+    const i32 spawn_x  = std::clamp<i32>(static_cast<i32>(point_x) - dir * 48, 0x0040, 0x05C0);
     const u16 spawn_y  = (ground_y > 30u) ? static_cast<u16>(ground_y - 30u) : ground_y;
 
     bus.write8(partner_base + kOffActive, 1u);
@@ -1385,13 +1284,6 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
 
     if (tm.team_hyper_flash_timer > 0u) --tm.team_hyper_flash_timer;
 
-    // Partner 1 (hardware slot): held in a posed state, so drive its ROM pose animation from
-    // C++ (like the virtual slot) instead of relying on a native animation tick that never runs.
-    if (bus.read8(partner_base + kOffActive) != 0u) {
-        const u32 phase = static_cast<u32>(kTeamHyperExitTimeout - tm.team_hyper_exit_timer) & 7u;
-        animate_team_hyper_partner(bus, partner_base, bus.read16(partner_base + kOffCharId2), phase);
-    }
-
     // Keep the virtual Partner 2 frozen at $4=2 (native sub_00C0B6 jumps to a bare RTS).
     // Releasing it to $4=0 puts it under normal player control: it walks backwards on its own
     // and can drive character routines into unbounded loops -> whole-window hang.
@@ -1402,11 +1294,23 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
         bus.write16(ext_base + kOffPosY, hover_y);
         bus.write8(ext_base + kOffInvuln, kTeamHyperInvulnFrames);
 
-        // Pure C++20 animation: reproduce sub_010380 + sub_001AE6 pose selection without ever
-        // executing M68k code (sets $8C frame, $40 sprite list, hitboxes, timers).
+        // Pure C++20 animation: reproduce sub_010380's ROM-table pose selection without ever
+        // executing M68k code. The slot stays frozen at $4=2, so no native loop can spin.
         const u16 cid = bus.read16(ext_base + kOffCharId2);
-        const u32 phase = static_cast<u32>(kTeamHyperExitTimeout - tm.team_hyper_exit_timer) & 7u;
-        animate_team_hyper_partner(bus, ext_base, cid, phase);
+        const u32 anim_base = bus.read32(kRomTblAnimFrames + static_cast<u32>(cid) * 2u);
+        if (anim_base >= 0x000080u && anim_base < 0x3F0000u) {
+            bus.write32(ext_base + kOffHitboxTbl,
+                        bus.read32(kRomTblHitboxPtr + static_cast<u32>(cid) * 2u));
+            const u32 phase = static_cast<u32>(kTeamHyperExitTimeout - tm.team_hyper_exit_timer) & 7u;
+            const u32 frame_base = anim_base + bus.read16(anim_base + 0x2Au);
+            if (frame_base >= 0x000080u && frame_base < 0x3F0000u) {
+                const u32 anim_ptr = frame_base + bus.read16(frame_base + phase * 2u);
+                if (anim_ptr >= 0x000080u && anim_ptr < 0x3F0000u) {
+                    bus.write32(ext_base + kOffAnimPtr, anim_ptr);
+                    bus.write8(ext_base + kOffAnimFrame, bus.read8(anim_ptr + 7u));
+                }
+            }
+        }
     }
 
     // 0.45x Team Hyper damage scaling + progressive hitstun decay after 8 hits.
