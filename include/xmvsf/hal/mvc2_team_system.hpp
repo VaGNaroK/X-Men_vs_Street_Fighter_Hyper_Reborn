@@ -85,6 +85,7 @@ public:
         u8  team_hyper_exit_timer = 0u;        // Safety timeout (frames) before partners leap off-screen
         u8  team_hyper_partner_frames = 0u;    // Frames the hardware partner spent in $A0=0x2A (re-fire cap)
         u8  orphan_partner_frames = 0u;        // Watchdog for partner left active on-screen outside Assist/Hyper/Tag
+        std::array<u8, 2> team_hyper_chord_buf{0u, 0u}; // 4-frame LB/LT chord tolerance buffer
     };
 
     struct Snapshot {
@@ -137,6 +138,7 @@ public:
     // 008: MvC2 3-character simultaneous Team Hyper Combo tuning
     static constexpr u8  kTeamHyperFlashFrames   = 42u;  ///< Super Flash portrait banner duration
     static constexpr u8  kTeamHyperInvulnFrames  = 28u;  ///< Startup invulnerability for all Hyper participants
+    static constexpr u8  kTeamHyperChordWindow   = 4u;   ///< LB+LT chord tolerance (digital LB vs analog LT trigger)
     static constexpr u8  kTeamHyperExitTimeout   = 240u; ///< Safety timeout before hardware partner leaps off-screen
     static constexpr u8  kTeamHyperVirtualExitFrames = 96u; ///< Virtual Partner 2 never advances $A0 natively -> fixed lifetime
     static constexpr u8  kTeamHyperPartnerAttackFrames = 80u; ///< Max frames the hardware partner may hold $A0=0x2A

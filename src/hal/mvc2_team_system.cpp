@@ -989,8 +989,21 @@ void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexce
     const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
     const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
 
-    // LB + LT chord ONLY: HP + HK belongs to Capcom's native Tag-In swap and must never be stolen!
-    const bool chord = (pinp.assist1 && pinp.assist2);
+    // LB + LT chord ONLY (with 4-frame tolerance between digital LB and analog LT trigger).
+    // HP + HK belongs to Capcom's native Tag-In swap and must never be stolen!
+    if (pinp.assist1) {
+        tm.team_hyper_chord_buf[0] = kTeamHyperChordWindow;
+    } else if (tm.team_hyper_chord_buf[0] > 0u) {
+        --tm.team_hyper_chord_buf[0];
+    }
+    if (pinp.assist2) {
+        tm.team_hyper_chord_buf[1] = kTeamHyperChordWindow;
+    } else if (tm.team_hyper_chord_buf[1] > 0u) {
+        --tm.team_hyper_chord_buf[1];
+    }
+    const bool chord = (pinp.assist1 && pinp.assist2) ||
+                       (pinp.assist1 && tm.team_hyper_chord_buf[1] > 0u) ||
+                       (pinp.assist2 && tm.team_hyper_chord_buf[0] > 0u);
     const bool rising = chord && tm.team_hyper_prev_chord == 0u;
     tm.team_hyper_prev_chord = chord ? 1u : 0u;
     if (!rising) return;
@@ -1062,8 +1075,11 @@ void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexce
     pinp.assist2 = false;
     pinp.hp      = false;
     pinp.hk      = false;
-    tm.assist_hold_frames = {0u, 0u};
-    tm.assist_consumed    = {1u, 1u};
+    tm.assist_hold_frames   = {0u, 0u};
+    tm.assist_consumed      = {1u, 1u};
+    tm.team_hyper_chord_buf = {0u, 0u};
+    tm.macro_3p_frames      = 0u;
+    tm.macro_3k_frames      = 0u;
 }
 
 void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
@@ -1696,6 +1712,7 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.team_hyper_exit_timer   = 0u;
         tm.team_hyper_partner_frames = 0u;
         tm.orphan_partner_frames   = 0u;
+        tm.team_hyper_chord_buf    = {0u, 0u};
         const u32 ext_base = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
         for (u32 off = 0u; off < 0x0800u; off += 4u) {
             bus.write32(ext_base + off, 0u);
@@ -1768,6 +1785,7 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
             tm.team_hyper_flash_timer  = 0u;
             tm.team_hyper_prev_chord   = 0u;
             tm.orphan_partner_frames   = 0u;
+            tm.team_hyper_chord_buf    = {0u, 0u};
             if (tm.team_hyper_p2_active != 0u) {
                 const u32 ext_base = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
                 bus.write8(ext_base + kOffActive, 0u);
