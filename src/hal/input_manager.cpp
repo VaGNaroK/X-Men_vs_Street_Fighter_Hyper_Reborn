@@ -2,9 +2,79 @@
 
 #include <SDL2/SDL.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 
 namespace xmvsf::hal {
+
+const char* pad_control_name(PadControl ctrl) noexcept {
+    switch (ctrl) {
+        case PadControl::None:  return "NONE";
+        case PadControl::A:     return "A";
+        case PadControl::B:     return "B";
+        case PadControl::X:     return "X";
+        case PadControl::Y:     return "Y";
+        case PadControl::LB:    return "LB";
+        case PadControl::RB:    return "RB";
+        case PadControl::LT:    return "LT";
+        case PadControl::RT:    return "RT";
+        case PadControl::Back:  return "BACK";
+        case PadControl::Start: return "START";
+        case PadControl::Guide: return "GUIDE";
+        case PadControl::L3:    return "L3";
+        case PadControl::R3:    return "R3";
+    }
+    return "NONE";
+}
+
+PadControl parse_pad_control(std::string_view name, PadControl fallback) noexcept {
+    std::string up;
+    up.reserve(name.size());
+    for (char c : name) {
+        if (!std::isspace(static_cast<unsigned char>(c))) {
+            up.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+        }
+    }
+    if (up == "NONE")  return PadControl::None;
+    if (up == "A")     return PadControl::A;
+    if (up == "B")     return PadControl::B;
+    if (up == "X")     return PadControl::X;
+    if (up == "Y")     return PadControl::Y;
+    if (up == "LB")    return PadControl::LB;
+    if (up == "RB")    return PadControl::RB;
+    if (up == "LT")    return PadControl::LT;
+    if (up == "RT")    return PadControl::RT;
+    if (up == "BACK" || up == "SELECT") return PadControl::Back;
+    if (up == "START") return PadControl::Start;
+    if (up == "GUIDE" || up == "HOME")  return PadControl::Guide;
+    if (up == "L3")    return PadControl::L3;
+    if (up == "R3")    return PadControl::R3;
+    return fallback;
+}
+
+bool is_pad_control_pressed(
+    const GamepadSnapshot& pad,
+    PadControl ctrl,
+    i16 trigger_threshold) noexcept {
+    switch (ctrl) {
+        case PadControl::None:  return false;
+        case PadControl::A:     return pad.btn_a;
+        case PadControl::B:     return pad.btn_b;
+        case PadControl::X:     return pad.btn_x;
+        case PadControl::Y:     return pad.btn_y;
+        case PadControl::LB:    return pad.btn_lb;
+        case PadControl::RB:    return pad.btn_rb;
+        case PadControl::LT:    return pad.trigger_l > trigger_threshold;
+        case PadControl::RT:    return pad.trigger_r > trigger_threshold;
+        case PadControl::Back:  return pad.btn_back;
+        case PadControl::Start: return pad.btn_start;
+        case PadControl::Guide: return pad.btn_guide;
+        case PadControl::L3:    return pad.btn_l3;
+        case PadControl::R3:    return pad.btn_r3;
+    }
+    return false;
+}
 
 void sanitize_socd(PlayerInput& p) noexcept {
     if (p.left && p.right) {
@@ -22,8 +92,12 @@ void merge_gamepad_into_player(
     PlayerInput& dst,
     i16 stick_deadzone,
     i16 trigger_threshold,
-    bool assist_buttons_enabled) noexcept {
+    bool assist_buttons_enabled,
+    const GamepadButtonMap* map) noexcept {
     if (!pad.connected) return;
+
+    const GamepadButtonMap def = GamepadButtonMap::default_capcom();
+    const GamepadButtonMap& m = map ? *map : def;
 
     // 8-way direction: D-Pad OR Left Analog Stick
     if (pad.dpad_up    || pad.axis_ly < -stick_deadzone) dst.up = true;
@@ -31,38 +105,50 @@ void merge_gamepad_into_player(
     if (pad.dpad_left  || pad.axis_lx < -stick_deadzone) dst.left = true;
     if (pad.dpad_right || pad.axis_lx >  stick_deadzone) dst.right = true;
 
-    // Standard Capcom CPS-2 6-Button Fighting Game Layout:
-    //   Punches: X = LP, Y = MP, RB = HP
-    //   Kicks  : A = LK, B = MK, RT = HK
-    if (pad.btn_x) dst.lp = true;
-    if (pad.btn_y) dst.mp = true;
-    if (pad.btn_rb) dst.hp = true;
-    if (pad.btn_a) dst.lk = true;
-    if (pad.btn_b) dst.mk = true;
-    if (pad.trigger_r > trigger_threshold) dst.hk = true;
+    auto pressed = [&](GameButtonAction act) noexcept -> bool {
+        return is_pad_control_pressed(pad, m.get(act), trigger_threshold);
+    };
+
+    if (pressed(GameButtonAction::Lp)) dst.lp = true;
+    if (pressed(GameButtonAction::Mp)) dst.mp = true;
+    if (pressed(GameButtonAction::Hp)) dst.hp = true;
+    if (pressed(GameButtonAction::Lk)) dst.lk = true;
+    if (pressed(GameButtonAction::Mk)) dst.mk = true;
+    if (pressed(GameButtonAction::Hk)) dst.hk = true;
 
     if (assist_buttons_enabled) {
         // 3v3 MvC2 Mode: dedicated Assist 1 (LB) & Assist 2 (LT) buttons!
-        if (pad.btn_lb) dst.assist1 = true;
-        if (pad.trigger_l > trigger_threshold) dst.assist2 = true;
+        if (pressed(GameButtonAction::Assist1)) dst.assist1 = true;
+        if (pressed(GameButtonAction::Assist2)) dst.assist2 = true;
     } else {
-        // Classic 2v2 Arcade Macros:
-        //   LB = 3P (LP+MP+HP) for instant Hyper Combos / Dashes
-        //   LT = 3K (LK+MK+HK) for instant 3K Hypers / Tag assists
-        if (pad.btn_lb) {
+        // Classic 2v2 Arcade Macros: Assist1 = 3P, Assist2 = 3K
+        if (pressed(GameButtonAction::Assist1)) {
             dst.lp = true;
             dst.mp = true;
             dst.hp = true;
         }
-        if (pad.trigger_l > trigger_threshold) {
+        if (pressed(GameButtonAction::Assist2)) {
             dst.lk = true;
             dst.mk = true;
             dst.hk = true;
         }
     }
 
-    if (pad.btn_start) dst.start = true;
-    if (pad.btn_back)  dst.coin = true;
+    if (pressed(GameButtonAction::Start)) dst.start = true;
+    if (pressed(GameButtonAction::Coin))  dst.coin = true;
+
+    // Arcade fightstick convenience: if Coin is still bound to Back and Guide isn't explicitly
+    // bound to another action, accept Guide/Home (b8) as Coin too.
+    if (m.get(GameButtonAction::Coin) == PadControl::Back && pad.btn_guide) {
+        bool guide_bound = false;
+        for (const PadControl c : m.bindings) {
+            if (c == PadControl::Guide) {
+                guide_bound = true;
+                break;
+            }
+        }
+        if (!guide_bound) dst.coin = true;
+    }
 }
 
 InputManager::~InputManager() {
@@ -262,9 +348,10 @@ GamepadSnapshot InputManager::sample_slot(std::size_t slot_idx) const noexcept {
         snap.btn_lb     = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) != 0;
         snap.btn_rb     = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) != 0;
         snap.btn_start  = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_START) != 0;
-        // Accept both Back/Select (b6) and Guide/Home (b8) as Coin/Select — many USB arcade sticks wire Coin to b8.
-        snap.btn_back   = (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_BACK) != 0) ||
-                          (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_GUIDE) != 0);
+        snap.btn_back   = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_BACK) != 0;
+        snap.btn_guide  = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_GUIDE) != 0;
+        snap.btn_l3     = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_LEFTSTICK) != 0;
+        snap.btn_r3     = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_RIGHTSTICK) != 0;
     } else if (slot.joystick) {
         SDL_Joystick* joy = slot.joystick;
         snap.connected = true;
@@ -298,6 +385,9 @@ GamepadSnapshot InputManager::sample_slot(std::size_t slot_idx) const noexcept {
         snap.trigger_r = btn(7) ? 32767 : 0; // HK
         snap.btn_back  = btn(8); // Coin / Select
         snap.btn_start = btn(9); // Start
+        snap.btn_guide = btn(10);
+        snap.btn_l3    = btn(11);
+        snap.btn_r3    = btn(12);
     }
     return snap;
 }
@@ -355,11 +445,11 @@ void InputManager::poll(InputState& out_input) noexcept {
         const GamepadSnapshot pad1 = sample_slot(1);
 
         if (!swap_pads_) {
-            merge_gamepad_into_player(pad0, p1, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_);
-            merge_gamepad_into_player(pad1, p2, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_);
+            merge_gamepad_into_player(pad0, p1, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_, &button_maps_[0]);
+            merge_gamepad_into_player(pad1, p2, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_, &button_maps_[1]);
         } else {
-            merge_gamepad_into_player(pad0, p2, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_);
-            merge_gamepad_into_player(pad1, p1, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_);
+            merge_gamepad_into_player(pad0, p2, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_, &button_maps_[1]);
+            merge_gamepad_into_player(pad1, p1, kDefaultStickDeadzone, kDefaultTriggerThreshold, assist_buttons_enabled_, &button_maps_[0]);
         }
     }
 
@@ -389,6 +479,48 @@ std::size_t InputManager::connected_count() const noexcept {
         if (s.controller || s.joystick) ++c;
     }
     return c;
+}
+
+namespace {
+
+[[nodiscard]] u16 sample_pad_control_mask(const GamepadSnapshot& pad, i16 trigger_threshold) noexcept {
+    if (!pad.connected) return 0u;
+    u16 mask = 0u;
+    for (u8 i = 1u; i <= static_cast<u8>(PadControl::R3); ++i) {
+        if (is_pad_control_pressed(pad, static_cast<PadControl>(i), trigger_threshold)) {
+            mask |= static_cast<u16>(1u << i);
+        }
+    }
+    return mask;
+}
+
+} // namespace
+
+void InputManager::begin_button_capture(int player_idx) noexcept {
+    if (!initialized_) return;
+    SDL_GameControllerUpdate();
+    SDL_JoystickUpdate();
+    const std::size_t p = static_cast<std::size_t>(player_idx & 1);
+    const std::size_t slot = swap_pads_ ? (1u - p) : p;
+    capture_prev_mask_[p] = sample_pad_control_mask(sample_slot(slot), kDefaultTriggerThreshold);
+}
+
+PadControl InputManager::poll_pressed_control(int player_idx) noexcept {
+    if (!initialized_) return PadControl::None;
+    SDL_GameControllerUpdate();
+    SDL_JoystickUpdate();
+    const std::size_t p = static_cast<std::size_t>(player_idx & 1);
+    const std::size_t slot = swap_pads_ ? (1u - p) : p;
+    const u16 cur = sample_pad_control_mask(sample_slot(slot), kDefaultTriggerThreshold);
+    const u16 rising = static_cast<u16>(cur & ~capture_prev_mask_[p]);
+    capture_prev_mask_[p] = cur;
+    if (rising == 0u) return PadControl::None;
+    for (u8 i = 1u; i <= static_cast<u8>(PadControl::R3); ++i) {
+        if ((rising & static_cast<u16>(1u << i)) != 0u) {
+            return static_cast<PadControl>(i);
+        }
+    }
+    return PadControl::None;
 }
 
 } // namespace xmvsf::hal
