@@ -1909,6 +1909,89 @@ int test_mvc2_cross_feature_synergy() {
     return 0;
 }
 
+int test_button_config_menu() {
+    // 1. GamepadButtonMap default layout, clean swap without duplicates, and Guide Coin fallback.
+    auto map = hal::GamepadButtonMap::default_capcom();
+    CHECK(map.get(hal::GameButtonAction::Lp) == hal::PadControl::X);
+    CHECK(map.get(hal::GameButtonAction::Hk) == hal::PadControl::RT);
+
+    // Swapping LP -> A must cleanly move LK to X (no duplicate A binding).
+    map.bind_with_swap(hal::GameButtonAction::Lp, hal::PadControl::A);
+    CHECK(map.get(hal::GameButtonAction::Lp) == hal::PadControl::A);
+    CHECK(map.get(hal::GameButtonAction::Lk) == hal::PadControl::X);
+
+    hal::GamepadSnapshot pad{};
+    pad.connected = true;
+    pad.btn_a = true;
+    pad.btn_guide = true; // Guide fallback for Coin when Coin == Back & Guide unbound
+    hal::PlayerInput pinp{};
+    hal::merge_gamepad_into_player(pad, pinp, 10000, 8000, true, &map);
+    CHECK(pinp.lp && !pinp.lk);
+    CHECK(pinp.coin);
+
+    // Once Guide is explicitly bound to Start, Guide no longer triggers Coin fallback.
+    map.bind_with_swap(hal::GameButtonAction::Start, hal::PadControl::Guide);
+    pinp = hal::PlayerInput{};
+    hal::merge_gamepad_into_player(pad, pinp, 10000, 8000, true, &map);
+    CHECK(pinp.start && !pinp.coin);
+
+    // 2. INI persistence round-trip for P1 & P2 custom button maps.
+    hal::RuntimeConfig cfg_save{};
+    cfg_save.pad_maps[0] = map;
+    cfg_save.pad_maps[1].bind_with_swap(hal::GameButtonAction::Hp, hal::PadControl::L3);
+    const std::filesystem::path ini_path = std::filesystem::temp_directory_path() / "xmvsf_test_btn_cfg.ini";
+    CHECK(hal::save_runtime_config(ini_path, cfg_save));
+    hal::RuntimeConfig cfg_load{};
+    CHECK(hal::load_runtime_config(ini_path, cfg_load));
+    std::error_code ec;
+    std::filesystem::remove(ini_path, ec);
+    CHECK(cfg_load.pad_maps[0] == cfg_save.pad_maps[0]);
+    CHECK(cfg_load.pad_maps[1] == cfg_save.pad_maps[1]);
+
+    // 3. OverlayMenu interactive BUTTON CONFIG sub-menu + live capture + reset defaults.
+    hal::OverlayMenu menu;
+    menu.open();
+    hal::InputState idle{};
+    // Release initial edge latch
+    (void)menu.update_menu_input(idle, false, false, cfg_load);
+    // Navigate down 8 times to item 8 (BUTTON CONFIG)
+    for (int i = 0; i < 8; ++i) {
+        hal::InputState dn{};
+        dn.p1.down = true;
+        (void)menu.update_menu_input(dn, false, false, cfg_load);
+        (void)menu.update_menu_input(idle, false, false, cfg_load);
+    }
+    CHECK(menu.selected_index() == 8);
+    // Confirm -> enters BUTTON CONFIG sub-menu
+    (void)menu.update_menu_input(idle, true, false, cfg_load);
+    (void)menu.update_menu_input(idle, false, false, cfg_load);
+    CHECK(menu.is_in_button_config());
+    CHECK(!menu.is_capturing_button());
+
+    // Move down 1 (to LIGHT PUNCH) and press Confirm -> enters live capture mode
+    {
+        hal::InputState dn{};
+        dn.p1.down = true;
+        (void)menu.update_menu_input(dn, false, false, cfg_load);
+        (void)menu.update_menu_input(idle, false, false, cfg_load);
+    }
+    (void)menu.update_menu_input(idle, true, false, cfg_load);
+    CHECK(menu.is_capturing_button());
+
+    // Render capture overlay cleanly
+    std::vector<u8> rgba;
+    hal::MenuStatusInfo st{};
+    menu.render_rgba(cfg_load, st, rgba);
+    CHECK(rgba.size() == static_cast<std::size_t>(hal::OverlayMenu::kCanvasWidth * hal::OverlayMenu::kCanvasHeight * 4));
+
+    // Feed captured PadControl::R3 -> binds LP to R3 and emits SettingsChanged
+    const hal::MenuAction act = menu.update_menu_input(idle, false, false, cfg_load, hal::PadControl::R3);
+    CHECK(act == hal::MenuAction::SettingsChanged);
+    CHECK(!menu.is_capturing_button());
+    CHECK(cfg_load.pad_maps[0].get(hal::GameButtonAction::Lp) == hal::PadControl::R3);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -1927,6 +2010,7 @@ int main() {
     if (test_mvc2_team_hyper_combo() != 0) return 1;
     if (test_mvc2_cross_feature_synergy() != 0) return 1;
     if (test_machine_trace() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, SecretRoster, SF3 Parry, Training, 3v3 MvC2, Team Hyper, Machine Trace & Rollback tests passed!\n");
+    if (test_button_config_menu() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, SecretRoster, SF3 Parry, Training, 3v3 MvC2, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }

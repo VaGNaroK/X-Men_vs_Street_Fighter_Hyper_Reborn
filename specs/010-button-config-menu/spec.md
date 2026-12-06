@@ -1,6 +1,6 @@
 # Spec `010`: Configuração de Botões no Menu de Pausa
 
-- **Status:** `In Implementation`
+- **Status:** `Implemented`
 - **Criado em:** `2026-12-06`
 - **Constituição Aplicável:** `.specify/memory/constitution.md`
 
