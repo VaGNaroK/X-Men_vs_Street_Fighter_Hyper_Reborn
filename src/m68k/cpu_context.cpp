@@ -234,9 +234,9 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
     const auto saved_budget = on_cycle_budget;
 
     mvc2_in_p2_hook = true;
-    // Bounded native work: an unbounded limit let a character routine spin forever and
-    // freeze the whole window when the virtual slot was released from its $4=2 freeze.
-    cycle_limit = cycles + 30000u;
+    // Bounded native work: 15,000 cycles/frame for tick (draw uses 30,000) prevents any
+    // character routine from spinning forever or hanging the window.
+    cycle_limit = cycles + (is_draw ? 30000u : 15000u);
     yield_requested = false;
     pending_irq_mask = 0u;
     on_cycle_budget = [](M68kContext& c) { c.yield_requested = true; };
@@ -247,6 +247,16 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
         if (bus->read8(vbase) == 0u) continue;
 
         if (!is_draw) {
+            // Only execute Capcom's native fighter tick while virtual Partner 2 is actively
+            // performing its Hyper Combo ($A0 == 0x2A, $4 == 0). Once it leaves $A0 == 0x2A
+            // (or is frozen at $4 == 2), skip native ticking so it never enters normal player
+            // control or walks backwards.
+            if (bus->read8(vbase + 0x00A0u) != 0x2Au || bus->read16(vbase + 0x0004u) != 0u) {
+                continue;
+            }
+            // Reinforce neutral input latches ($82/$83 = 0x80) before ticking.
+            bus->write8(vbase + 0x0082u, 0x80u);
+            bus->write8(vbase + 0x0083u, 0x80u);
             bus->write8(0xFF5010u, 0u); // CLR.B -$2FF0(A5)
             a[5] = 0x00FF8000u;
             a[6] = vbase;
@@ -254,7 +264,8 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
             const u64 dbg_before = cycles;
             dispatch_indirect(0x0000C0B6u);
             dbg_after(vbase, 0x0000C0B6u, dbg_before);
-            if (bus->read8(0xFF5010u) != 0u) {
+            if (!yield_requested && bus->read8(0xFF5010u) != 0u &&
+                bus->read8(vbase + 0x00A0u) == 0x2Au) {
                 bus->write8(0xFF5010u, 0u);
                 a[5] = 0x00FF8000u;
                 a[6] = vbase;
@@ -262,6 +273,15 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
                 const u64 dbg_before2 = cycles;
                 dispatch_indirect(0x0000C0B6u);
                 dbg_after(vbase, 0x0000C0B6u, dbg_before2);
+            }
+            if (yield_requested) {
+                // Safety fallback: if this character's hyper routine hit the cycle budget,
+                // freeze the virtual slot cleanly so it never stalls the frame loop.
+                bus->write16(vbase + 0x0004u, 2u);
+                bus->write8(vbase + 0x00A0u, 0u);
+                bus->write8(vbase + 0x00D6u, 0u);
+                bus->write8(vbase + 0x0259u, 0u);
+                yield_requested = false;
             }
         } else {
             a[5] = 0x00FF8000u;

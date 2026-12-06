@@ -1375,7 +1375,11 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFE0048u) == 12u);  // P1 Partner 2 OBJ palette slot 24..26
     CHECK(bus.read8(0xFE004Au) == 0xFFu);
     CHECK(bus.read32(0xFE0228u) == 0x914300u);
-    CHECK(bus.read8(0xFE00D6u) == 0u); // virtual slot never fires a repeating special
+    // Virtual Partner 2 executes its own ROM non-throw Hyper Combo ($A0=0x2A, $259=0x0C, $4=0)!
+    CHECK(bus.read8(0xFE00A0u) == 0x2Au);
+    CHECK(bus.read8(0xFE0259u) == 0x0Cu);
+    CHECK(bus.read8(0xFE00D6u) != 0u);    // Real 0x011EDE hyper move ID installed!
+    CHECK(bus.read16(0xFE0004u) == 0u);   // Active under bounded native tick while $A0==0x2A
     // Native neutral init: zeroed input latches would be decoded as "hold back" -> walk away!
     CHECK(bus.read8(0xFE0082u) == 0x80u); // $82 neutral
     CHECK(bus.read8(0xFE0083u) == 0x80u); // $83 neutral
@@ -1383,18 +1387,17 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFE0002u) == 0u);  // P1 side
     CHECK(bus.read8(0xFE0003u) == 1u);
     CHECK(bus.read16(0xFE0044u) == 0x0080u);
-    CHECK(bus.read32(0xFE00B0u) == 0xFF4000u); // opponent = P1 Point
+    CHECK(bus.read32(0xFE00B0u) == 0xFF4400u); // opponent = P2 Point so hitboxes/projectiles land!
     CHECK(bus.read32(0xFE0224u) == 0xFF4000u); // $224 partner (Point) pointer
     mvc.post_frame(bus);
     bus.input().p1 = hal::PlayerInput{};
 
-    // 2c. Deterministic C++20 animation of the virtual 3rd fighter (no M68k execution).
-    const u32 anim0 = bus.read32(0xFE008Cu);
-    CHECK(anim0 != 0u);                     // $8C animation pointer selected from ROM table
-    CHECK(bus.read8(0xFE0085u) != 0u);      // $85 frame index read back from ROM
+    // 2c. Initial ROM pose seeded before native tick runs; attack counter increments while $A0==0x2A.
+    CHECK(bus.read32(0xFE008Cu) != 0u);
+    CHECK(mvc.team(0).team_hyper_p2_attack_frames == 1u);
     mvc.pre_frame(bus);
     mvc.post_frame(bus);
-    CHECK(bus.read32(0xFE008Cu) != anim0);  // advances exactly one frame per game frame
+    CHECK(mvc.team(0).team_hyper_p2_attack_frames == 2u);
 
     // 3. 0.45x damage scaling + progressive hitstun decay on the opponent.
     mvc.pre_frame(bus);

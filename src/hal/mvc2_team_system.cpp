@@ -849,28 +849,25 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     bus.write8(slot_base + kOffFacing, facing);
     bus.write8(slot_base + kOffSpriteFlip, facing);
     bus.write8(slot_base + kOffAirState, 0u);
-    // Hardware Partner 1 IS ticked by Capcom's 4-slot loop, so it can execute its own hyper:
-    // install the ROM-verified non-throw hyper move ($A0=0x2A, $259=0x0C, $D6/$4D/$4C) and point
-    // $B0 at the OPPONENT Point so its hitboxes register on the enemy.
-    // The virtual Partner 2 is frozen at $4=2 (no native tick at all) and stays posed.
+    // Both Hardware Partner 1 (0xFF4800/0xFF4C00) and Virtual Partner 2 (0xFE0000/0xFE0400)
+    // execute their own ROM-verified non-throw Hyper Combo from 0x011EDE ($A0=0x2A, $259=0x0C,
+    // $D6/$4D/$4C) with $B0 pointing at the OPPONENT Point so all 3 fighters' hitboxes &
+    // projectiles land on the enemy. Virtual Partner 2 runs under $4=0 ONLY while $A0==0x2A
+    // (bounded 15k cycles/frame + 80f cap), then re-freezes to $4=2 so it never walks away.
     const bool hardware_partner = (slot_base == kAddrPartnerBase[static_cast<std::size_t>(t)]);
+    const TeamHyperMoveSpec spec = team_hyper_move_for(cid);
+    bus.write32(slot_base + kOffOppPtr, kAddrPointBase[static_cast<std::size_t>(1 - t)]);
+    bus.write8(slot_base + kOffPrevAction, 0u);
+    bus.write8(slot_base + kOffActionState, 0x2Au);
+    bus.write8(slot_base + kOffSpecialFlag, 0x0Cu); // $259 = VarCombo Hyper state
+    bus.write8(slot_base + kOffSpecialId, spec.action_d6);
+    bus.write8(slot_base + kOffMoveStr, spec.strength_4d);
+    bus.write8(slot_base + kOffMoveSub, 0u);
     if (hardware_partner) {
-        const TeamHyperMoveSpec spec = team_hyper_move_for(cid);
-        bus.write32(slot_base + kOffOppPtr, kAddrPointBase[static_cast<std::size_t>(1 - t)]);
-        bus.write8(slot_base + kOffPrevAction, 0u);
-        bus.write8(slot_base + kOffActionState, 0x2Au);
-        bus.write8(slot_base + kOffSpecialFlag, 0x0Cu); // $259 = VarCombo Hyper state
-        bus.write8(slot_base + kOffSpecialId, spec.action_d6);
-        bus.write8(slot_base + kOffMoveStr, spec.strength_4d);
-        bus.write8(slot_base + kOffMoveSub, 0u);
         tm.team_hyper_partner_frames = 0u;
     } else {
-        bus.write8(slot_base + kOffActionState, 0u);
-        bus.write8(slot_base + kOffPrevAction, 0u);
-        bus.write8(slot_base + kOffSpecialFlag, 0u);
-        bus.write8(slot_base + kOffSpecialId, 0u);
-        bus.write8(slot_base + kOffMoveStr, 0u);
-        bus.write8(slot_base + kOffMoveSub, 0u);
+        bus.write16(slot_base + kOffSubState, 0u); // Active only while $A0==0x2A (bounded tick)
+        tm.team_hyper_p2_attack_frames = 0u;
     }
     bus.write8(slot_base + kOffInvuln, kTeamHyperInvulnFrames);
 
@@ -1427,25 +1424,42 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
         }
     }
 
-    // Keep the virtual Partner 2 frozen at $4=2 (native sub_00C0B6 jumps to a bare RTS).
-    // Releasing it to $4=0 puts it under normal player control: it walks backwards on its own
-    // and can drive character routines into unbounded loops -> whole-window hang.
-    // A tiny deterministic hover below gives a visible "charging" motion with zero M68k risk.
+    // Virtual Partner 2 runs its own native ROM Hyper Combo while $A0==0x2A and $4==0
+    // (capped at kTeamHyperPartnerAttackFrames = 80f to prevent infinite-hit freezes).
+    // Once its Hyper finishes or hits the cap, re-freeze to $4=2 with neutral latches so it
+    // never enters normal control or walks backwards, and fall back to pose animation only if
+    // its sprite list ($40) is ever empty.
     if (tm.team_hyper_p2_active != 0u && bus.read8(ext_base + kOffActive) != 0u) {
-        const u16 hover_y = static_cast<u16>(bus.read16(ext_base + kOffGroundY) -
-                                             (tm.team_hyper_flash_timer & 1u));
-        bus.write16(ext_base + kOffPosY, hover_y);
         bus.write8(ext_base + kOffInvuln, kTeamHyperInvulnFrames);
-
-        // Pure C++20 pose animation for the virtual slot (it is never ticked natively).
-        // Only sprite-facing fields are written; the native animation stepper is left untouched.
-        const u16 cid = bus.read16(ext_base + kOffCharId2);
-        const u32 phase = static_cast<u32>(kTeamHyperExitTimeout - tm.team_hyper_exit_timer) & 7u;
-        (void)seed_sprite_frame(bus, ext_base, cid, phase);
-        // The virtual slot is never ticked natively, so its frame index is ours to drive ($85).
-        const u32 frame = bus.read32(ext_base + kOffAnimPtr);
-        if (frame >= 0x000080u && frame < 0x3F0000u) {
-            bus.write8(ext_base + kOffAnimFrame, bus.read8(frame + 7u));
+        bus.write8(ext_base + 0x0082u, 0x80u);
+        bus.write8(ext_base + 0x0083u, 0x80u);
+        const bool p2_attacking = (bus.read8(ext_base + kOffActionState) == 0x2Au &&
+                                   bus.read16(ext_base + kOffSubState) == 0u);
+        if (p2_attacking) {
+            if (tm.team_hyper_p2_attack_frames < 0xFFu) ++tm.team_hyper_p2_attack_frames;
+            if (tm.team_hyper_p2_attack_frames > kTeamHyperPartnerAttackFrames) {
+                bus.write16(ext_base + kOffSubState, 2u);
+                bus.write8(ext_base + kOffActionState, 0u);
+                bus.write8(ext_base + kOffSpecialFlag, 0u);
+                bus.write8(ext_base + kOffSpecialId, 0u);
+                bus.write16(ext_base + kOffHitbox60, 0u);
+                bus.write16(ext_base + kOffHitbox3C, 0u);
+                bus.write16(ext_base + kOffHitbox66, 0u);
+                bus.write16(ext_base + kOffHitbox64, 0u);
+            }
+        } else {
+            bus.write16(ext_base + kOffSubState, 2u);
+            if (bus.read8(ext_base + kOffSpecialId) != 0u) {
+                bus.write8(ext_base + kOffSpecialId, 0u);
+            }
+            if (bus.read8(ext_base + kOffSpecialFlag) != 0u) {
+                bus.write8(ext_base + kOffSpecialFlag, 0u);
+            }
+            const u16 cid = bus.read16(ext_base + kOffCharId2);
+            const u32 phase = (static_cast<u32>(kTeamHyperExitTimeout - tm.team_hyper_exit_timer) >> 2u) & 7u;
+            if (bus.read32(ext_base + 0x0040u) == 0u) {
+                (void)seed_sprite_frame(bus, ext_base, cid, phase);
+            }
         }
     }
 
@@ -1711,6 +1725,7 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.team_hyper_prev_chord   = 0u;
         tm.team_hyper_exit_timer   = 0u;
         tm.team_hyper_partner_frames = 0u;
+        tm.team_hyper_p2_attack_frames = 0u;
         tm.orphan_partner_frames   = 0u;
         tm.team_hyper_chord_buf    = {0u, 0u};
         const u32 ext_base = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
