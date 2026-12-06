@@ -760,6 +760,10 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     bus.write8(slot_base + 0x0002u, side); // $2: P1/P2 side (sub_00C196 uses it for facing)
     bus.write8(slot_base + 0x0003u, 1u);  // $3: belongs to a joined player
     bus.write16(slot_base + 0x0044u, side != 0u ? 0x0100u : 0x0080u); // native sprite sort key
+    // Copy OBJ priority ($46, indexed into 0x01DFF4 by sub_01DE48/sub_01E004) from Point so
+    // virtual Partner 2 renders above stage scroll layers (sc1/sc2/sc3); fallback 0x0C = prio 6.
+    const u8 point_prio = bus.read8(point_base + 0x0046u);
+    bus.write8(slot_base + 0x0046u, point_prio != 0u ? point_prio : 0x0Cu);
     bus.write8(slot_base + kOffSpriteFlip, spawn_facing);
     bus.write8(slot_base + 0x004Bu, spawn_facing);
     bus.write16(slot_base + 0x004Eu, 0u);

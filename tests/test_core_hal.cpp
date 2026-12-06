@@ -1352,6 +1352,7 @@ int test_mvc2_team_hyper_combo() {
 
     // 2b. Three-bar Team Hyper via LB+LT: 3 simultaneous fighters incl. virtual slot.
     setup_battle();
+    bus.write8(0xFF4046u, 0x0Cu); // Native fighter OBJ priority ($46 = 0x0C -> spr_prio 6)
     bus.write8(0xFF4214u, 3u);
     bus.input().p1.assist1 = true;
     bus.input().p1.assist2 = true;
@@ -1361,6 +1362,7 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFE0000u) == 1u);
     CHECK(mvc.active_team_hyper_p2_mask() == 1u);
     CHECK(bus.read16(0xFE000Cu) == static_cast<u16>(320u - 70u));
+    CHECK(bus.read8(0xFE0046u) == 0x0Cu); // OBJ priority copied from Point (never 0 behind stage!)
     CHECK(bus.read8(0xFE0048u) == 12u);  // P1 Partner 2 OBJ palette slot 24..26
     CHECK(bus.read8(0xFE004Au) == 0xFFu);
     CHECK(bus.read32(0xFE0228u) == 0x914300u);
