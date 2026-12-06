@@ -208,6 +208,28 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
             } else if (k == "team_mode") {
                 if (v == "3v3" || v == "mvc2" || v == "1") out.team_mode = TeamMode::Mvc2_3v3;
                 else out.team_mode = TeamMode::Arcade2v2;
+            } else if (k.size() >= 4 && (k.rfind("p1_", 0) == 0 || k.rfind("p2_", 0) == 0)) {
+                const std::size_t pidx = (k[1] == '1') ? 0u : 1u;
+                const std::string_view suffix = std::string_view(k).substr(3);
+                static constexpr std::array<std::pair<std::string_view, GameButtonAction>, GamepadButtonMap::kActionCount> kActionKeys = {{
+                    {"lp",    GameButtonAction::Lp},
+                    {"mp",    GameButtonAction::Mp},
+                    {"hp",    GameButtonAction::Hp},
+                    {"lk",    GameButtonAction::Lk},
+                    {"mk",    GameButtonAction::Mk},
+                    {"hk",    GameButtonAction::Hk},
+                    {"a1",    GameButtonAction::Assist1},
+                    {"a2",    GameButtonAction::Assist2},
+                    {"start", GameButtonAction::Start},
+                    {"coin",  GameButtonAction::Coin},
+                }};
+                for (const auto& [ak, act] : kActionKeys) {
+                    if (suffix == ak) {
+                        const PadControl def = out.pad_maps[pidx].get(act);
+                        out.pad_maps[pidx].set(act, parse_pad_control(v, def));
+                        break;
+                    }
+                }
             }
         }
         return true;
@@ -256,6 +278,24 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "parry=" << pr << "\n"
                 << "training=" << tr << "\n"
                 << "team_mode=" << tm << "\n";
+            static constexpr std::array<std::pair<const char*, GameButtonAction>, GamepadButtonMap::kActionCount> kActionKeys = {{
+                {"lp",    GameButtonAction::Lp},
+                {"mp",    GameButtonAction::Mp},
+                {"hp",    GameButtonAction::Hp},
+                {"lk",    GameButtonAction::Lk},
+                {"mk",    GameButtonAction::Mk},
+                {"hk",    GameButtonAction::Hk},
+                {"a1",    GameButtonAction::Assist1},
+                {"a2",    GameButtonAction::Assist2},
+                {"start", GameButtonAction::Start},
+                {"coin",  GameButtonAction::Coin},
+            }};
+            for (std::size_t p = 0; p < 2u; ++p) {
+                for (const auto& [ak, act] : kActionKeys) {
+                    ofs << "p" << (p + 1u) << "_" << ak << "="
+                        << pad_control_name(cfg.pad_maps[p].get(act)) << "\n";
+                }
+            }
             if (!ofs) return false;
         }
         std::error_code ec;

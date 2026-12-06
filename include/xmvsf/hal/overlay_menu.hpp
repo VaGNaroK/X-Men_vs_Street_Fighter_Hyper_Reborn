@@ -2,6 +2,7 @@
 
 #include "xmvsf/core/types.hpp"
 #include "xmvsf/hal/input.hpp"
+#include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/training_mode.hpp"
@@ -27,6 +28,10 @@ struct RuntimeConfig {
     ParryMode parry_mode = ParryMode::Classic;
     TrainingMode training_mode = TrainingMode::Off;
     TeamMode team_mode = TeamMode::Arcade2v2;
+    std::array<GamepadButtonMap, 2> pad_maps{
+        GamepadButtonMap::default_capcom(),
+        GamepadButtonMap::default_capcom()
+    };
 };
 
 [[nodiscard]] bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) noexcept;
