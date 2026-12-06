@@ -71,7 +71,7 @@ struct Glyph5 {
     std::array<u8, 7> rows;
 };
 
-constexpr std::array<Glyph5, 32> kTrainFont = {{
+constexpr std::array<Glyph5, 39> kTrainFont = {{
     {' ', {0x00,0x00,0x00,0x00,0x00,0x00,0x00}},
     {':', {0x00,0x04,0x00,0x00,0x00,0x04,0x00}},
     {'0', {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}},
@@ -104,6 +104,13 @@ constexpr std::array<Glyph5, 32> kTrainFont = {{
     {'-', {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}},
     {'/', {0x01,0x02,0x02,0x04,0x08,0x08,0x10}},
     {'X', {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}},
+    {'B', {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}},
+    {'C', {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}},
+    {'K', {0x11,0x12,0x14,0x18,0x14,0x12,0x11}},
+    {'V', {0x11,0x11,0x11,0x11,0x11,0x0A,0x04}},
+    {'W', {0x11,0x11,0x11,0x15,0x15,0x1B,0x11}},
+    {'Y', {0x11,0x11,0x0A,0x04,0x04,0x04,0x04}},
+    {'.', {0x00,0x00,0x00,0x00,0x00,0x00,0x04}},
 }};
 
 const std::array<u8, 7>& glyph5(char raw) noexcept {
@@ -169,10 +176,73 @@ void draw_str5(std::vector<u8>& buf, int w, int h, int x, int y, const std::stri
     }
 }
 
+void draw_dir_icon(std::vector<u8>& buf, int w, int h, int x, int y, u8 dir_mask) noexcept {
+    // 7x7 directional arrow icon (bit0=R, bit1=L, bit2=D, bit3=U)
+    const bool r = (dir_mask & 1u) != 0u;
+    const bool l = (dir_mask & 2u) != 0u;
+    const bool d = (dir_mask & 4u) != 0u;
+    const bool u = (dir_mask & 8u) != 0u;
+    const Col4 bg{18, 28, 52, 220};
+    const Col4 fg = (dir_mask == 0u) ? Col4{110, 128, 156, 210} : Col4{255, 232, 92, 255};
+    fill_rect(buf, w, h, x, y, 7, 7, bg);
+    if (dir_mask == 0u) {
+        fill_rect(buf, w, h, x + 2, y + 2, 3, 3, fg); // Neutral dot
+        return;
+    }
+    const int dx = (r ? 1 : 0) - (l ? 1 : 0);
+    const int dy = (d ? 1 : 0) - (u ? 1 : 0);
+    // Shaft from center (3,3) toward tip (3+2*dx, 3+2*dy) + arrowhead pixels
+    put_px(buf, w, h, x + 3 - dx, y + 3 - dy, fg);
+    put_px(buf, w, h, x + 3,      y + 3,      fg);
+    put_px(buf, w, h, x + 3 + dx, y + 3 + dy, fg);
+    put_px(buf, w, h, x + 3 + 2 * dx, y + 3 + 2 * dy, fg);
+    if (dx != 0 && dy == 0) {
+        put_px(buf, w, h, x + 3 + dx, y + 2, fg);
+        put_px(buf, w, h, x + 3 + dx, y + 4, fg);
+    } else if (dy != 0 && dx == 0) {
+        put_px(buf, w, h, x + 2, y + 3 + dy, fg);
+        put_px(buf, w, h, x + 4, y + 3 + dy, fg);
+    } else {
+        put_px(buf, w, h, x + 3 + 2 * dx, y + 3 + dy, fg);
+        put_px(buf, w, h, x + 3 + dx,     y + 3 + 2 * dy, fg);
+    }
+}
+
 } // namespace
 
 void TrainingSystem::reset() noexcept {
     state_ = Snapshot{};
+    history_ = {};
+    history_count_ = 0u;
+}
+
+void TrainingSystem::record_input_history(const PlayerInput& p1) noexcept {
+    u8 dir = 0u;
+    if (p1.right) dir |= 1u;
+    if (p1.left)  dir |= 2u;
+    if (p1.down)  dir |= 4u;
+    if (p1.up)    dir |= 8u;
+    u8 btn = 0u;
+    if (p1.lp)      btn |= 1u << 0;
+    if (p1.mp)      btn |= 1u << 1;
+    if (p1.hp)      btn |= 1u << 2;
+    if (p1.lk)      btn |= 1u << 3;
+    if (p1.mk)      btn |= 1u << 4;
+    if (p1.hk)      btn |= 1u << 5;
+    if (p1.assist1) btn |= 1u << 6;
+    if (p1.assist2) btn |= 1u << 7;
+
+    if (history_count_ > 0u && history_[0].dir_mask == dir && history_[0].btn_mask == btn) {
+        if (history_[0].frames < 99u) ++history_[0].frames;
+        return;
+    }
+    // Shift newest entry to index 0 (ignore purely neutral repeats after neutral)
+    const std::size_t keep = std::min(history_count_, kInputHistoryMax - 1u);
+    for (std::size_t i = keep; i > 0u; --i) {
+        history_[i] = history_[i - 1u];
+    }
+    history_[0] = InputHistoryEntry{dir, btn, 1u};
+    history_count_ = keep + 1u;
 }
 
 void TrainingSystem::pre_frame(MemoryBus& bus) noexcept {
@@ -195,6 +265,9 @@ void TrainingSystem::pre_frame(MemoryBus& bus) noexcept {
     }
 
     state_.in_battle = 1u;
+    if (show_input_history_) {
+        record_input_history(bus.input().p1);
+    }
 
     // 1. Infinite Round Timer (99s, verified at 00A4AC/00A4B2)
     bus.write8(kAddrTimerBcd, 0x99u);
@@ -387,6 +460,49 @@ void TrainingSystem::render_overlay_rgba(
         out_rgba.assign(needed, 0u);
     }
     if (!needs_overlay()) return;
+
+    // 1. P1 Input History vertical strip on the left (below 3v3 reserve HUD)
+    if (show_input_history_ && history_count_ > 0u) {
+        const int ox = (canvas_w - kCps2NativeWidth) / 2;
+        const int hx = std::max(2, ox + 4);
+        const int hy = 52;
+        const int row_h = 10;
+        const int panel_h = static_cast<int>(history_count_) * row_h + 4;
+        fill_rect(out_rgba, canvas_w, canvas_h, hx, hy, 78, panel_h, Col4{8, 14, 28, 168});
+        stroke_rect(out_rgba, canvas_w, canvas_h, hx, hy, 78, panel_h, Col4{56, 118, 196, 180});
+
+        static constexpr std::array<Col4, 8> kBtnCols = {{
+            Col4{96, 184, 255, 255},  // LP
+            Col4{255, 224, 72, 255},  // MP
+            Col4{255, 86, 86, 255},   // HP
+            Col4{88, 240, 228, 255},  // LK
+            Col4{104, 236, 120, 255}, // MK
+            Col4{255, 148, 64, 255},  // HK
+            Col4{208, 128, 255, 255}, // A1
+            Col4{255, 120, 210, 255}, // A2
+        }};
+        static constexpr std::array<const char*, 8> kBtnLbl = {
+            "LP", "MP", "HP", "LK", "MK", "HK", "A1", "A2"
+        };
+
+        for (std::size_t i = 0; i < history_count_; ++i) {
+            const auto& e = history_[i];
+            const int ry = hy + 2 + static_cast<int>(i) * row_h;
+            char fbuf[8]{};
+            std::snprintf(fbuf, sizeof(fbuf), "%02u", static_cast<unsigned>(std::min<u16>(e.frames, 99u)));
+            draw_str5(out_rgba, canvas_w, canvas_h, hx + 2, ry + 1, fbuf, Col4{164, 192, 224, 230});
+            draw_dir_icon(out_rgba, canvas_w, canvas_h, hx + 16, ry + 1, e.dir_mask);
+            int bx = hx + 25;
+            for (int b = 0; b < 8; ++b) {
+                if ((e.btn_mask & static_cast<u8>(1u << b)) == 0u) continue;
+                if (bx + 13 > hx + 76) break;
+                const std::size_t bi = static_cast<std::size_t>(b);
+                fill_rect(out_rgba, canvas_w, canvas_h, bx, ry + 1, 13, 7, Col4{20, 28, 48, 235});
+                draw_str5(out_rgba, canvas_w, canvas_h, bx + 1, ry + 1, kBtnLbl[bi], kBtnCols[bi]);
+                bx += 14;
+            }
+        }
+    }
 
     char label[40]{};
     const u16 shown_dmg = (state_.p2_combo_dmg > 0u) ? state_.p2_combo_dmg : state_.p2_last_combo_dmg;

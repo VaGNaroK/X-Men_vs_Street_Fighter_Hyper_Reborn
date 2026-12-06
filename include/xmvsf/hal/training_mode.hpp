@@ -42,6 +42,13 @@ public:
         u8  in_battle = 0;
     };
 
+    struct InputHistoryEntry {
+        u8  dir_mask = 0u; // bit0=R, bit1=L, bit2=D, bit3=U
+        u8  btn_mask = 0u; // bit0=LP, 1=MP, 2=HP, 3=LK, 4=MK, 5=HK, 6=A1, 7=A2
+        u16 frames   = 0u; // consecutive frames held (displayed 1..99)
+    };
+    static constexpr std::size_t kInputHistoryMax = 10u;
+
     TrainingSystem() = default;
 
     void reset() noexcept;
@@ -79,6 +86,13 @@ public:
         std::vector<u8>& out_rgba,
         bool clear_canvas = true) const;
 
+    void set_show_input_history(bool on) noexcept { show_input_history_ = on; }
+    [[nodiscard]] bool show_input_history() const noexcept { return show_input_history_; }
+    [[nodiscard]] std::size_t input_history_count() const noexcept { return history_count_; }
+    [[nodiscard]] InputHistoryEntry input_history_at(std::size_t idx) const noexcept {
+        return (idx < history_count_) ? history_[idx] : InputHistoryEntry{};
+    }
+
     [[nodiscard]] u16 p2_combo_damage() const noexcept { return state_.p2_combo_dmg; }
     [[nodiscard]] u16 p2_last_hit_damage() const noexcept { return state_.p2_last_hit_dmg; }
 
@@ -86,9 +100,14 @@ public:
     void restore(const Snapshot& snap) noexcept { state_ = snap; }
 
 private:
+    void record_input_history(const PlayerInput& p1) noexcept;
+
     TrainingMode mode_ = TrainingMode::Off;
     Snapshot state_{};
     Mvc2TeamSystem* teams_ = nullptr; ///< Optional 3v3 binding (host config, not rollback state)
+    bool show_input_history_ = true;
+    std::array<InputHistoryEntry, kInputHistoryMax> history_{};
+    std::size_t history_count_ = 0u;
 };
 
 } // namespace xmvsf::hal
