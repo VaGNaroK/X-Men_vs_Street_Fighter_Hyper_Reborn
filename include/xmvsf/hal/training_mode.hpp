@@ -49,6 +49,15 @@ public:
     };
     static constexpr std::size_t kInputHistoryMax = 10u;
 
+    struct FrameDataInfo {
+        u16 last_startup = 0u;
+        u16 last_active  = 0u;
+        i16 last_advantage = 0;
+        bool has_startup   = false;
+        bool has_advantage = false;
+        u8 display_timer   = 0u;
+    };
+
     TrainingSystem() = default;
 
     void reset() noexcept;
@@ -93,6 +102,10 @@ public:
         return (idx < history_count_) ? history_[idx] : InputHistoryEntry{};
     }
 
+    void set_show_frame_data(bool on) noexcept { show_frame_data_ = on; }
+    [[nodiscard]] bool show_frame_data() const noexcept { return show_frame_data_; }
+    [[nodiscard]] const FrameDataInfo& frame_data() const noexcept { return fd_; }
+
     [[nodiscard]] u16 p2_combo_damage() const noexcept { return state_.p2_combo_dmg; }
     [[nodiscard]] u16 p2_last_hit_damage() const noexcept { return state_.p2_last_hit_dmg; }
 
@@ -101,13 +114,27 @@ public:
 
 private:
     void record_input_history(const PlayerInput& p1) noexcept;
+    void update_frame_data(const MemoryBus& bus) noexcept;
 
     TrainingMode mode_ = TrainingMode::Off;
     Snapshot state_{};
     Mvc2TeamSystem* teams_ = nullptr; ///< Optional 3v3 binding (host config, not rollback state)
     bool show_input_history_ = true;
+    bool show_frame_data_ = true;
     std::array<InputHistoryEntry, kInputHistoryMax> history_{};
     std::size_t history_count_ = 0u;
+
+    // Live Frame Data tracker (host-only display telemetry, zero rollback impact)
+    FrameDataInfo fd_{};
+    bool fd_prev_p1_atk_ = false;
+    bool fd_saw_active_ = false;
+    bool fd_saw_p2_stun_ = false;
+    bool fd_tracking_ = false;
+    u16  fd_cur_startup_ = 0u;
+    u16  fd_cur_active_ = 0u;
+    i32  fd_tick_ = 0;
+    i32  fd_p1_done_ = -1;
+    i32  fd_p2_done_ = -1;
 };
 
 } // namespace xmvsf::hal

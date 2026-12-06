@@ -23,6 +23,8 @@ constexpr std::array<u32, 2> kAddrTeamActiveHp = {0xFF5040u, 0xFF5044u};
 
 // Fighter struct offsets verified from recomp_out/
 constexpr u32 kOffHurtState    = 0x0006u; // word: 0x08 / 0x0C = hurt / dizzy
+constexpr u32 kOffAttackBoxIdx = 0x0060u; // word: active attack hitbox index (!=0 when active)
+constexpr u32 kOffActionState  = 0x00A0u; // byte: !=0 during attack/special/hyper
 constexpr u32 kOffPosture      = 0x00A4u; // byte: 0x06 = downed
 constexpr u32 kOffHitstun      = 0x00D5u; // byte: !=0 when in hitstun
 constexpr u32 kOffGuardFlag    = 0x00F1u; // byte: !=0 when in guardstun
@@ -214,6 +216,70 @@ void TrainingSystem::reset() noexcept {
     state_ = Snapshot{};
     history_ = {};
     history_count_ = 0u;
+    fd_ = FrameDataInfo{};
+    fd_prev_p1_atk_ = false;
+    fd_saw_active_ = false;
+    fd_saw_p2_stun_ = false;
+    fd_tracking_ = false;
+    fd_cur_startup_ = 0u;
+    fd_cur_active_ = 0u;
+    fd_tick_ = 0;
+    fd_p1_done_ = -1;
+    fd_p2_done_ = -1;
+}
+
+void TrainingSystem::update_frame_data(const MemoryBus& bus) noexcept {
+    if (fd_.display_timer > 0u) --fd_.display_timer;
+
+    const u32 p1_base = kAddrFighterBase[static_cast<std::size_t>(find_active_fighter_slot(bus, 0))];
+    const u32 p2_base = kAddrFighterBase[static_cast<std::size_t>(find_active_fighter_slot(bus, 1))];
+
+    const bool p1_atk = (bus.read8(p1_base + kOffActionState) != 0u);
+    const bool p1_box = (bus.read16(p1_base + kOffAttackBoxIdx) != 0u);
+    const bool p2_stun = is_fighter_busy(bus, p2_base);
+
+    if (p1_atk && !fd_prev_p1_atk_) {
+        fd_cur_startup_ = 0u;
+        fd_cur_active_ = 0u;
+        fd_saw_active_ = false;
+        fd_saw_p2_stun_ = false;
+        fd_tracking_ = true;
+        fd_tick_ = 0;
+        fd_p1_done_ = -1;
+        fd_p2_done_ = -1;
+    }
+
+    if (p1_atk) {
+        if (p1_box) {
+            if (!fd_saw_active_) {
+                fd_saw_active_ = true;
+                fd_.last_startup = static_cast<u16>(fd_cur_startup_ + 1u);
+                fd_.has_startup = true;
+            }
+            ++fd_cur_active_;
+            fd_.last_active = fd_cur_active_;
+            fd_.display_timer = 180u;
+        } else if (!fd_saw_active_) {
+            ++fd_cur_startup_;
+        }
+    }
+
+    if (fd_tracking_) {
+        ++fd_tick_;
+        if (p2_stun) fd_saw_p2_stun_ = true;
+        if (!p1_atk && fd_p1_done_ < 0) fd_p1_done_ = fd_tick_;
+        if (fd_saw_p2_stun_ && !p2_stun && fd_p2_done_ < 0) fd_p2_done_ = fd_tick_;
+
+        if (fd_p1_done_ >= 0 && fd_p2_done_ >= 0) {
+            fd_.last_advantage = static_cast<i16>(std::clamp<i32>(fd_p2_done_ - fd_p1_done_, -99, 99));
+            fd_.has_advantage = true;
+            fd_.display_timer = 180u;
+            fd_tracking_ = false;
+        } else if (fd_tick_ > 240) {
+            fd_tracking_ = false;
+        }
+    }
+    fd_prev_p1_atk_ = p1_atk;
 }
 
 void TrainingSystem::record_input_history(const PlayerInput& p1) noexcept {
@@ -443,6 +509,10 @@ void TrainingSystem::post_frame(MemoryBus& bus) noexcept {
             bus.write16(team_base + kOffSuperGauge, 0u);
         }
     }
+
+    if (show_frame_data_) {
+        update_frame_data(bus);
+    }
 }
 
 bool TrainingSystem::needs_overlay() const noexcept {
@@ -502,6 +572,32 @@ void TrainingSystem::render_overlay_rgba(
                 bx += 14;
             }
         }
+    }
+
+    // 2. Live Frame Data bar right above the bottom-center Training badge
+    if (show_frame_data_ && fd_.display_timer > 0u && (fd_.has_startup || fd_.has_advantage)) {
+        char fdbuf[48]{};
+        if (fd_.has_advantage) {
+            std::snprintf(fdbuf, sizeof(fdbuf), "ST:%02u ACT:%02u ADV:%+dF",
+                          static_cast<unsigned>(fd_.last_startup),
+                          static_cast<unsigned>(fd_.last_active),
+                          static_cast<int>(fd_.last_advantage));
+        } else {
+            std::snprintf(fdbuf, sizeof(fdbuf), "ST:%02u ACT:%02u",
+                          static_cast<unsigned>(fd_.last_startup),
+                          static_cast<unsigned>(fd_.last_active));
+        }
+        const std::string ftxt(fdbuf);
+        const int fw = static_cast<int>(ftxt.size()) * 6 + 10;
+        const int fx = (canvas_w - fw) / 2;
+        const int fy = canvas_h - 27;
+        const Col4 adv_col = !fd_.has_advantage ? Col4{164, 224, 255, 255}
+                           : (fd_.last_advantage > 0 ? Col4{104, 255, 136, 255}
+                           : (fd_.last_advantage < 0 ? Col4{255, 108, 108, 255}
+                                                     : Col4{255, 232, 96, 255}));
+        fill_rect(out_rgba, canvas_w, canvas_h, fx, fy, fw, 11, Col4{8, 18, 36, 208});
+        stroke_rect(out_rgba, canvas_w, canvas_h, fx, fy, fw, 11, adv_col);
+        draw_str5(out_rgba, canvas_w, canvas_h, fx + 5, fy + 2, ftxt, adv_col);
     }
 
     char label[40]{};
