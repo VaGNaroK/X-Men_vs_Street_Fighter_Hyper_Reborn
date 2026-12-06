@@ -262,7 +262,9 @@ GamepadSnapshot InputManager::sample_slot(std::size_t slot_idx) const noexcept {
         snap.btn_lb     = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) != 0;
         snap.btn_rb     = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) != 0;
         snap.btn_start  = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_START) != 0;
-        snap.btn_back   = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_BACK) != 0;
+        // Accept both Back/Select (b6) and Guide/Home (b8) as Coin/Select — many USB arcade sticks wire Coin to b8.
+        snap.btn_back   = (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_BACK) != 0) ||
+                          (SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_GUIDE) != 0);
     } else if (slot.joystick) {
         SDL_Joystick* joy = slot.joystick;
         snap.connected = true;
