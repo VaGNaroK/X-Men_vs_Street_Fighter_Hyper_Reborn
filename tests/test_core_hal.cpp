@@ -1392,8 +1392,11 @@ int test_mvc2_team_hyper_combo() {
     mvc.post_frame(bus);
     bus.input().p1 = hal::PlayerInput{};
 
-    // 2c. Initial ROM pose seeded before native tick runs; attack counter increments while $A0==0x2A.
+    // 2c. Initial ROM pose seeded before native tick runs; attack counter increments while $A0==0x2A,
+    //     and Partner 1 ($48=6) stays distinct from Virtual Partner 2 ($48=12) during Triple Hyper.
     CHECK(bus.read32(0xFE008Cu) != 0u);
+    CHECK(bus.read8(0xFF4848u) == 6u);
+    CHECK(bus.read8(0xFE0048u) == 12u);
     CHECK(mvc.team(0).team_hyper_p2_attack_frames == 1u);
     mvc.pre_frame(bus);
     mvc.post_frame(bus);

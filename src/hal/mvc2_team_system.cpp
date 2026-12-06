@@ -1402,6 +1402,10 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
     // while $A0 is still 0x2A (the old Berserker Barrage re-fire freeze), cap it and strip the move
     // so the hitbox can never fire forever. Clearing $D6/$259 also stops any lingering attack.
     if (bus.read8(partner_base + kOffActive) != 0u) {
+        // Keep Hardware Partner 1 on its own CRAM palette block (0x914240 / 0x9142A0 -> $48 = 6/9)
+        // so Capcom's Hyper afterimage (+6) never collides with Virtual Partner 2 (0x914300 -> $48 = 12/15).
+        bus.write8(partner_base + kOffPaletteSlot, (t == 0) ? 6u : 9u);
+        bus.write8(partner_base + kOffPaletteFlag, 0xFFu);
         if (bus.read8(partner_base + kOffActionState) == 0x2Au) {
             if (tm.team_hyper_partner_frames < 0xFFu) ++tm.team_hyper_partner_frames;
             if (tm.team_hyper_partner_frames > kTeamHyperPartnerAttackFrames) {
