@@ -84,6 +84,7 @@ public:
         u8  team_hyper_prev_chord = 0u;        // Rising-edge detector for LB+LT / HP+HK hyper input
         u8  team_hyper_exit_timer = 0u;        // Safety timeout (frames) before partners leap off-screen
         u8  team_hyper_partner_frames = 0u;    // Frames the hardware partner spent in $A0=0x2A (re-fire cap)
+        u8  orphan_partner_frames = 0u;        // Watchdog for partner left active on-screen outside Assist/Hyper/Tag
     };
 
     struct Snapshot {

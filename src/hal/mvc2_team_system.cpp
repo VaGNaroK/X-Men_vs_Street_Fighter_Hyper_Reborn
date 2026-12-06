@@ -216,11 +216,12 @@ constexpr std::array<TeamHyperMoveSpec, 19> kTeamHyperMoveTable = {{
     return kAddrTeamCharMirrorBase + static_cast<u32>(team_idx & 1) * 4u + static_cast<u32>(slot_220 & 1u) * 2u;
 }
 
-/// Member index (0..2) whose character is `char_id`, or 0xFF when unknown (0 = unused slot).
+/// Member index (0..2) whose character is `char_id`, or 0xFF when unknown.
+/// NOTE: `char_id == 0x00` is WOLVERINE, a valid playable fighter — never reject 0x00!
 [[nodiscard]] u8 member_for_char(const Mvc2TeamSystem::TeamState& tm, u16 char_id) noexcept {
-    if (char_id == 0u) return 0xFFu;
+    if (char_id > 0x0024u || (char_id & 1u) != 0u) return 0xFFu;
     for (u8 m = 0u; m < 3u; ++m) {
-        if (tm.members[m].char_id == char_id) return m;
+        if (tm.members[m].initialized != 0u && tm.members[m].char_id == char_id) return m;
     }
     return 0xFFu;
 }
@@ -306,6 +307,7 @@ void deactivate_partner_slot(MemoryBus& bus, u32 partner_base, u16 ground_y) noe
     bus.write16(partner_base + kOffHitbox66, 0u);
     bus.write16(partner_base + kOffHitbox64, 0u);
     bus.write8(partner_base + kOffActionState, 0u);
+    bus.write8(partner_base + kOffSpecialId, 0u);
     bus.write8(partner_base + kOffSpecialFlag, 0u);
     bus.write16(partner_base + kOffHurtState, 0u);
     bus.write8(partner_base + kOffHitstun, 0u);
@@ -1364,6 +1366,10 @@ void Mvc2TeamSystem::update_assist_fsm_post(MemoryBus& bus, int team_idx) noexce
             tm.assist_timer        = 0u;
             tm.assist_was_hit      = 0u;
         }
+    } else {
+        // Guard against an unexpected role overwrite (e.g. native swap during Assist): exit cleanly.
+        amem.role = static_cast<u8>(FighterRoleState::AssistExit);
+        tm.assist_timer = 0u;
     }
 }
 
@@ -1688,6 +1694,8 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.team_hyper_prev_opp_hp  = static_cast<u16>(bus.read16(kAddrPointBase[static_cast<std::size_t>(1 - t)] + kOffFighterHp));
         tm.team_hyper_prev_chord   = 0u;
         tm.team_hyper_exit_timer   = 0u;
+        tm.team_hyper_partner_frames = 0u;
+        tm.orphan_partner_frames   = 0u;
         const u32 ext_base = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
         for (u32 off = 0u; off < 0x0800u; off += 4u) {
             bus.write32(ext_base + off, 0u);
@@ -1759,6 +1767,7 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
             tm.team_hyper_active       = 0u;
             tm.team_hyper_flash_timer  = 0u;
             tm.team_hyper_prev_chord   = 0u;
+            tm.orphan_partner_frames   = 0u;
             if (tm.team_hyper_p2_active != 0u) {
                 const u32 ext_base = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
                 bus.write8(ext_base + kOffActive, 0u);
@@ -1814,9 +1823,12 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
             if (hw_partner_m < 3u && hw_partner_m != tm.slot_member[0]) tm.slot_member[1] = hw_partner_m;
             tm.point_index    = tm.slot_member[0];
             tm.prev_point_220 = cur_point_220;
-            // Clear any transient TagOut/TagIn role markers
-            if (tm.slot_member[0] < 3u) tm.members[tm.slot_member[0]].role = static_cast<u8>(FighterRoleState::Point);
-            if (tm.slot_member[1] < 3u && tm.members[tm.slot_member[1]].green_hp > 0u) {
+            // Clear any transient TagOut/TagIn role markers (never clobber an active Assist role!)
+            if (tm.slot_member[0] < 3u && tm.active_assist_index != tm.slot_member[0]) {
+                tm.members[tm.slot_member[0]].role = static_cast<u8>(FighterRoleState::Point);
+            }
+            if (tm.slot_member[1] < 3u && tm.active_assist_index != tm.slot_member[1] &&
+                tm.members[tm.slot_member[1]].green_hp > 0u) {
                 tm.members[tm.slot_member[1]].role = static_cast<u8>(FighterRoleState::Inactive);
             }
         }
@@ -1826,6 +1838,30 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
 
         // 2b. 008: Team Hyper damage scaling, hitstun decay and partner leap-out/exit.
         update_team_hyper_post(bus, t);
+
+        // 2c. Orphaned partner watchdog: if the hardware partner slot remains active on-screen
+        //     outside any Assist, Team Hyper, or active Tag-In/Out transition (e.g. interrupted
+        //     combo/tag transition), cleanly dismiss it so a partner can never stay stuck on screen.
+        if (tm.active_assist_index == 0xFFu && tm.team_hyper_active == 0u && tm.tag_pulse_frames == 0u) {
+            if (bus.read8(partner_base + kOffActive) != 0u) {
+                if (tm.orphan_partner_frames < 0xFFu) ++tm.orphan_partner_frames;
+                const bool native_tag_busy =
+                    (bus.read8(partner_base + kOffActionState) == 0x2Au) ||
+                    (bus.read8(partner_base + kOffSpecialFlag) != 0u) ||
+                    (bus.read16(point_base + kOffFighterHp) == 0u);
+                if ((!native_tag_busy && tm.orphan_partner_frames >= 12u) ||
+                    tm.orphan_partner_frames >= 120u) {
+                    u16 ground_y = bus.read16(partner_base + kOffGroundY);
+                    if (ground_y == 0u) ground_y = bus.read16(point_base + kOffGroundY);
+                    deactivate_partner_slot(bus, partner_base, ground_y);
+                    tm.orphan_partner_frames = 0u;
+                }
+            } else {
+                tm.orphan_partner_frames = 0u;
+            }
+        } else {
+            tm.orphan_partner_frames = 0u;
+        }
 
         // 3. Sync Point (slot_member[0]) & Partner (slot_member[1]) HP / RedHP from HW structs
         const u16 hp_pt   = bus.read16(point_base + kOffFighterHp);

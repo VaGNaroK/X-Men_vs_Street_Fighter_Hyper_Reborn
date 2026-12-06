@@ -1430,6 +1430,20 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read16(0xFF4052u) == 0x0012u); // Ryu still Point!
     CHECK(mvc.team(0).point_index == 0u);
 
+    // 4b. Orphaned partner watchdog: if 0xFF4800 is left active idle outside Assist/Hyper/Tag
+    //     (e.g. interrupted combo/tag transition), Mvc2TeamSystem cleanly dismisses it!
+    bus.write8(0xFF4800u, 1u);
+    bus.write8(0xFF4801u, 1u);
+    bus.write8(0xFF48A0u, 0u);
+    bus.write8(0xFF4A59u, 0u);
+    for (int f = 0; f < 14; ++f) {
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+    }
+    CHECK(bus.read8(0xFF4800u) == 0u);
+    CHECK(bus.read8(0xFF4801u) == 0u);
+    CHECK(mvc.team(0).orphan_partner_frames == 0u);
+
     // 5. All new state is CRC-hashed and restored bit-exact by GGPO rollback.
     net::FullMachineState s{};
     s.has_mvc2_team = 1u;
@@ -1447,6 +1461,9 @@ int test_mvc2_team_hyper_combo() {
     CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
     altered = s;
     altered.mvc2_team.teams[0].team_hyper_active = 0u;
+    CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
+    altered = s;
+    altered.mvc2_team.teams[0].orphan_partner_frames = 5u;
     CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
 
     std::vector<u8> opcodes(8u, 0u);
