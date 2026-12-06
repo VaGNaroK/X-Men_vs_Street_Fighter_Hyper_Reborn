@@ -89,11 +89,17 @@ public:
     }
 
     /// Processes gamepad + keyboard navigation while the menu is open (edge-triggered with repeat).
+    /// Pass `captured_ctrl` from `InputManager::poll_pressed_control()` when `is_capturing_button()` is true.
     [[nodiscard]] MenuAction update_menu_input(
         const InputState& inp,
         bool key_confirm,
         bool key_cancel,
-        RuntimeConfig& cfg) noexcept;
+        RuntimeConfig& cfg,
+        PadControl captured_ctrl = PadControl::None) noexcept;
+
+    [[nodiscard]] bool is_in_button_config() const noexcept { return open_ && in_btn_config_; }
+    [[nodiscard]] bool is_capturing_button() const noexcept { return open_ && in_btn_config_ && capturing_; }
+    [[nodiscard]] int button_config_player() const noexcept { return btn_player_; }
 
     /// Renders either the full Pause Menu modal or the compact "HOLD START" progress HUD into RGBA8 pixels.
     void render_rgba(
@@ -109,11 +115,19 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 19;
+    static constexpr int kItemCount = 20;
+    static constexpr int kBtnConfigItemCount = 13; // Player + 10 actions + Reset + Back
+    static constexpr int kCaptureTimeoutFrames = 300; // 5.0 seconds @ ~60 Hz
 
     [[nodiscard]] MenuAction activate_or_adjust(int item, int dir, RuntimeConfig& cfg) noexcept;
+    [[nodiscard]] MenuAction activate_or_adjust_btn_config(int item, int dir, RuntimeConfig& cfg) noexcept;
 
     bool open_ = false;
+    bool in_btn_config_ = false;
+    bool capturing_ = false;
+    int btn_player_ = 0; // 0 = P1, 1 = P2
+    int btn_selected_ = 0;
+    int capture_timeout_ = 0;
     int selected_ = 0;
     int hold_frames_ = 0;
     bool wait_start_release_ = false;

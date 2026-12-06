@@ -312,6 +312,9 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
 
 void OverlayMenu::open() noexcept {
     open_ = true;
+    in_btn_config_ = false;
+    capturing_ = false;
+    capture_timeout_ = 0;
     hold_frames_ = 0;
     wait_start_release_ = true;
     prev_up_ = prev_down_ = prev_left_ = prev_right_ = true;
@@ -321,6 +324,9 @@ void OverlayMenu::open() noexcept {
 
 void OverlayMenu::close() noexcept {
     open_ = false;
+    in_btn_config_ = false;
+    capturing_ = false;
+    capture_timeout_ = 0;
     hold_frames_ = 0;
     wait_start_release_ = false;
 }
@@ -389,56 +395,64 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             cfg.swap_pads = !cfg.swap_pads;
             return MenuAction::SettingsChanged;
 
-        case 8: // Secret Roster (Akuma Left=Zero Chun-Li, Right=Shadow)
+        case 8: // Button Config Sub-Menu (P1 / P2)
+            if (dir == 0) {
+                in_btn_config_ = true;
+                capturing_ = false;
+                btn_selected_ = 0;
+            }
+            return MenuAction::None;
+
+        case 9: // Secret Roster (Akuma Left=Zero Chun-Li, Right=Shadow)
             cfg.secret_roster = !cfg.secret_roster;
             return MenuAction::SettingsChanged;
 
-        case 9: // Secret Character Boost (+DMG / +Super Meter)
+        case 10: // Secret Character Boost (+DMG / +Super Meter)
             cfg.secret_boost = !cfg.secret_boost;
             return MenuAction::SettingsChanged;
 
-        case 10: // SF3: 3rd Strike Parry Mode (Off / Classic 10f / Easy 15f)
+        case 11: // SF3: 3rd Strike Parry Mode (Off / Classic 10f / Easy 15f)
             cfg.parry_mode = static_cast<ParryMode>(
                 step_mod(static_cast<int>(cfg.parry_mode), (dir == 0 ? 1 : dir), 3));
             return MenuAction::SettingsChanged;
 
-        case 11: // Training Mode (Off / P2 Infinite HP + Timer / Full HP + Super)
+        case 12: // Training Mode (Off / P2 Infinite HP + Timer / Full HP + Super)
             cfg.training_mode = static_cast<TrainingMode>(
                 step_mod(static_cast<int>(cfg.training_mode), (dir == 0 ? 1 : dir), 3));
             return MenuAction::SettingsChanged;
 
-        case 12: // Team Mode (2v2 Arcade / 3v3 MvC2)
+        case 13: // Team Mode (2v2 Arcade / 3v3 MvC2)
             cfg.team_mode = (cfg.team_mode == TeamMode::Mvc2_3v3)
                 ? TeamMode::Arcade2v2 : TeamMode::Mvc2_3v3;
             return MenuAction::SettingsChanged;
 
-        case 13: // Save State
+        case 14: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 14: // Load State
+        case 15: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 15: // Screenshot
+        case 16: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 16: // CPS-2 Test Menu
+        case 17: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 17: // Reset Game
+        case 18: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 18: // Quit
+        case 19: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -450,11 +464,50 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
     }
 }
 
+MenuAction OverlayMenu::activate_or_adjust_btn_config(int item, int dir, RuntimeConfig& cfg) noexcept {
+    if (item == 0) { // Player selector (P1 / P2)
+        btn_player_ = 1 - (btn_player_ & 1);
+        return MenuAction::None;
+    }
+    if (item >= 1 && item <= 10) {
+        const auto act = static_cast<GameButtonAction>(item - 1);
+        if (dir == 0) {
+            capturing_ = true;
+            capture_timeout_ = kCaptureTimeoutFrames;
+            return MenuAction::None;
+        }
+        // Left/Right cycles physical PadControl manually (works even without controller plugged in)
+        constexpr int kCtrlCount = static_cast<int>(PadControl::R3) + 1;
+        const int cur = static_cast<int>(cfg.pad_maps[static_cast<std::size_t>(btn_player_)].get(act));
+        int next = (cur + dir) % kCtrlCount;
+        if (next < 0) next += kCtrlCount;
+        cfg.pad_maps[static_cast<std::size_t>(btn_player_)].bind_with_swap(act, static_cast<PadControl>(next));
+        return MenuAction::SettingsChanged;
+    }
+    if (item == 11) { // Reset Defaults
+        if (dir == 0) {
+            cfg.pad_maps[static_cast<std::size_t>(btn_player_)] = GamepadButtonMap::default_capcom();
+            set_toast(btn_player_ == 0 ? "P1 BUTTONS RESET" : "P2 BUTTONS RESET");
+            return MenuAction::SettingsChanged;
+        }
+        return MenuAction::None;
+    }
+    if (item == 12) { // Back to Main Menu
+        if (dir == 0) {
+            in_btn_config_ = false;
+            capturing_ = false;
+        }
+        return MenuAction::None;
+    }
+    return MenuAction::None;
+}
+
 MenuAction OverlayMenu::update_menu_input(
     const InputState& inp,
     bool key_confirm,
     bool key_cancel,
-    RuntimeConfig& cfg) noexcept {
+    RuntimeConfig& cfg,
+    PadControl captured_ctrl) noexcept {
     if (!open_) return MenuAction::None;
 
     const bool start_now = inp.p1.start || inp.p2.start;
@@ -474,6 +527,33 @@ MenuAction OverlayMenu::update_menu_input(
     // Gamepad B(MK) / Back(Coin) OR Keyboard ESC = Cancel/Resume
     const bool cancel  = key_cancel || inp.p1.mk || inp.p2.mk;
 
+    // Interactive Button Capture mode ("PRESS BUTTON...")
+    if (in_btn_config_ && capturing_) {
+        MenuAction action = MenuAction::None;
+        if (key_cancel) {
+            capturing_ = false;
+            capture_timeout_ = 0;
+            set_toast("CAPTURE CANCELLED");
+        } else if (captured_ctrl != PadControl::None) {
+            const auto act = static_cast<GameButtonAction>(std::clamp(btn_selected_ - 1, 0, 9));
+            cfg.pad_maps[static_cast<std::size_t>(btn_player_)].bind_with_swap(act, captured_ctrl);
+            capturing_ = false;
+            capture_timeout_ = 0;
+            set_toast(std::string("BOUND -> ") + pad_control_name(captured_ctrl));
+            action = MenuAction::SettingsChanged;
+        } else if (--capture_timeout_ <= 0) {
+            capturing_ = false;
+            set_toast("CAPTURE TIMEOUT");
+        }
+        prev_up_ = up;
+        prev_down_ = down;
+        prev_left_ = left;
+        prev_right_ = right;
+        prev_confirm_ = true;
+        prev_cancel_ = true;
+        return action;
+    }
+
     auto edge = [](bool cur, bool prev) noexcept { return cur && !prev; };
 
     bool move_up = edge(up, prev_up_);
@@ -488,19 +568,36 @@ MenuAction OverlayMenu::update_menu_input(
     }
 
     MenuAction action = MenuAction::None;
-    if (edge(cancel, prev_cancel_)) {
-        close();
-        action = MenuAction::Resume;
-    } else if (move_up) {
-        selected_ = (selected_ + kItemCount - 1) % kItemCount;
-    } else if (move_down) {
-        selected_ = (selected_ + 1) % kItemCount;
-    } else if (edge(left, prev_left_)) {
-        action = activate_or_adjust(selected_, -1, cfg);
-    } else if (edge(right, prev_right_)) {
-        action = activate_or_adjust(selected_, +1, cfg);
-    } else if (edge(confirm, prev_confirm_)) {
-        action = activate_or_adjust(selected_, 0, cfg);
+    if (in_btn_config_) {
+        if (edge(cancel, prev_cancel_)) {
+            in_btn_config_ = false;
+            capturing_ = false;
+        } else if (move_up) {
+            btn_selected_ = (btn_selected_ + kBtnConfigItemCount - 1) % kBtnConfigItemCount;
+        } else if (move_down) {
+            btn_selected_ = (btn_selected_ + 1) % kBtnConfigItemCount;
+        } else if (edge(left, prev_left_)) {
+            action = activate_or_adjust_btn_config(btn_selected_, -1, cfg);
+        } else if (edge(right, prev_right_)) {
+            action = activate_or_adjust_btn_config(btn_selected_, +1, cfg);
+        } else if (edge(confirm, prev_confirm_)) {
+            action = activate_or_adjust_btn_config(btn_selected_, 0, cfg);
+        }
+    } else {
+        if (edge(cancel, prev_cancel_)) {
+            close();
+            action = MenuAction::Resume;
+        } else if (move_up) {
+            selected_ = (selected_ + kItemCount - 1) % kItemCount;
+        } else if (move_down) {
+            selected_ = (selected_ + 1) % kItemCount;
+        } else if (edge(left, prev_left_)) {
+            action = activate_or_adjust(selected_, -1, cfg);
+        } else if (edge(right, prev_right_)) {
+            action = activate_or_adjust(selected_, +1, cfg);
+        } else if (edge(confirm, prev_confirm_)) {
+            action = activate_or_adjust(selected_, 0, cfg);
+        }
     }
 
     prev_up_ = up;
@@ -547,6 +644,78 @@ void OverlayMenu::render_rgba(
 
     // Header bar
     fill_rect(out_rgba, W, H, px + 3, py + 3, pw - 6, 12, Color{24, 46, 96, 240});
+    if (in_btn_config_) {
+        draw_text(out_rgba, W, H, px + 14, py + 5,
+                  btn_player_ == 0 ? "BUTTON CONFIG - PLAYER 1" : "BUTTON CONFIG - PLAYER 2",
+                  Color{255, 224, 72, 255});
+
+        const auto& bmap = cfg.pad_maps[static_cast<std::size_t>(btn_player_)];
+        struct BtnRow {
+            const char* label;
+            std::string value;
+        };
+        auto fmt_bind = [&](int row_idx, GameButtonAction act) -> std::string {
+            if (capturing_ && btn_selected_ == row_idx) {
+                return "[PRESS BTN...]";
+            }
+            return std::string("< ") + pad_control_name(bmap.get(act)) + " >";
+        };
+        const std::array<BtnRow, kBtnConfigItemCount> brows = {{
+            {"EDIT PLAYER",     btn_player_ == 0 ? "< PLAYER 1 >" : "< PLAYER 2 >"},
+            {"LIGHT PUNCH",     fmt_bind(1,  GameButtonAction::Lp)},
+            {"MEDIUM PUNCH",    fmt_bind(2,  GameButtonAction::Mp)},
+            {"HEAVY PUNCH",     fmt_bind(3,  GameButtonAction::Hp)},
+            {"LIGHT KICK",      fmt_bind(4,  GameButtonAction::Lk)},
+            {"MEDIUM KICK",     fmt_bind(5,  GameButtonAction::Mk)},
+            {"HEAVY KICK",      fmt_bind(6,  GameButtonAction::Hk)},
+            {"ASSIST 1 / 3P",   fmt_bind(7,  GameButtonAction::Assist1)},
+            {"ASSIST 2 / 3K",   fmt_bind(8,  GameButtonAction::Assist2)},
+            {"START",           fmt_bind(9,  GameButtonAction::Start)},
+            {"COIN / SELECT",   fmt_bind(10, GameButtonAction::Coin)},
+            {"RESET DEFAULTS",  "CAPCOM 6-BTN"},
+            {"BACK TO MENU",    ""},
+        }};
+
+        const int list_y = py + 20;
+        const int row_h = 13;
+        for (int i = 0; i < kBtnConfigItemCount; ++i) {
+            const int ry = list_y + i * row_h;
+            const bool sel = (i == btn_selected_);
+            const bool is_cap = (sel && capturing_);
+            if (sel) {
+                const Color bg = is_cap ? Color{148, 86, 18, 235} : Color{38, 92, 168, 225};
+                const Color br = is_cap ? Color{255, 110, 64, 255} : Color{255, 224, 72, 230};
+                fill_rect(out_rgba, W, H, px + 6, ry - 1, pw - 12, row_h - 1, bg);
+                stroke_rect(out_rgba, W, H, px + 6, ry - 1, pw - 12, row_h - 1, br);
+            }
+            const Color lbl_col = sel ? Color{255, 240, 110, 255} : Color{216, 228, 248, 255};
+            const Color val_col = is_cap ? Color{255, 255, 120, 255}
+                                : (sel ? Color{120, 248, 255, 255} : Color{148, 192, 236, 255});
+            if (sel) {
+                draw_text(out_rgba, W, H, px + 10, ry + 2, ">", Color{255, 224, 72, 255});
+            }
+            draw_text(out_rgba, W, H, px + 20, ry + 2, brows[static_cast<std::size_t>(i)].label, lbl_col);
+            if (!brows[static_cast<std::size_t>(i)].value.empty()) {
+                const auto& val = brows[static_cast<std::size_t>(i)].value;
+                const int vx = px + pw - 14 - static_cast<int>(val.size()) * 8;
+                draw_text(out_rgba, W, H, vx, ry + 2, val, val_col);
+            }
+        }
+
+        fill_rect(out_rgba, W, H, px + 3, py + ph - 17, pw - 6, 14, Color{10, 16, 32, 235});
+        if (capturing_) {
+            draw_text(out_rgba, W, H, px + 14, py + ph - 14,
+                      "PRESS ANY PAD BUTTON (ESC: CANCEL)", Color{255, 224, 96, 255});
+        } else if (toast_timer_ > 0 && !toast_msg_.empty()) {
+            --toast_timer_;
+            draw_text(out_rgba, W, H, px + 10, py + ph - 14, toast_msg_, Color{110, 255, 148, 255});
+        } else {
+            draw_text(out_rgba, W, H, px + 14, py + ph - 14,
+                      "ENT/A:BIND LT/RT:CYCLE B/ESC:BACK", Color{170, 202, 238, 255});
+        }
+        return;
+    }
+
     draw_text(out_rgba, W, H, px + 14, py + 5, "X-MEN VS. SF - QUICK MENU", Color{255, 224, 72, 255});
 
     // Build rows
@@ -595,6 +764,7 @@ void OverlayMenu::render_rgba(
         {"RESOLUTION",      res_str},
         {"QSOUND AUDIO",    aud_str},
         {"USB GAMEPADS",    pad_str},
+        {"BUTTON CONFIG",   "EDIT P1/P2 >"},
         {"SECRET ROSTER",   sec_str},
         {"SECRET BOOST",    bst_str},
         {"SF3 PARRY",       pry_str},

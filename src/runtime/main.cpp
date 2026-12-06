@@ -556,6 +556,8 @@ int main(int argc, char** argv) {
         hal::InputManager input_mgr;
         input_mgr.set_swap_pads(rt_cfg.swap_pads);
         input_mgr.set_assist_buttons_enabled(rt_cfg.team_mode == hal::TeamMode::Mvc2_3v3);
+        input_mgr.set_button_map(0, rt_cfg.pad_maps[0]);
+        input_mgr.set_button_map(1, rt_cfg.pad_maps[1]);
         {
             std::string input_err;
             if (!input_mgr.init(input_err)) {
@@ -606,6 +608,8 @@ int main(int argc, char** argv) {
             }
             input_mgr.set_swap_pads(rt_cfg.swap_pads);
             input_mgr.set_assist_buttons_enabled(rt_cfg.team_mode == hal::TeamMode::Mvc2_3v3);
+            input_mgr.set_button_map(0, rt_cfg.pad_maps[0]);
+            input_mgr.set_button_map(1, rt_cfg.pad_maps[1]);
             secret_roster.set_enabled(rt_cfg.secret_roster);
             secret_roster.set_boost_enabled(rt_cfg.secret_boost);
             parry_sys.set_mode(rt_cfg.parry_mode);
@@ -689,7 +693,14 @@ int main(int argc, char** argv) {
                 input_mgr.poll(bus.input());
 
                 if (menu.is_open()) {
-                    const hal::MenuAction act = menu.update_menu_input(bus.input(), key_confirm, key_cancel, rt_cfg);
+                    const bool was_capturing = menu.is_capturing_button();
+                    const hal::PadControl captured = was_capturing
+                        ? input_mgr.poll_pressed_control(menu.button_config_player())
+                        : hal::PadControl::None;
+                    const hal::MenuAction act = menu.update_menu_input(bus.input(), key_confirm, key_cancel, rt_cfg, captured);
+                    if (!was_capturing && menu.is_capturing_button()) {
+                        input_mgr.begin_button_capture(menu.button_config_player());
+                    }
                     switch (act) {
                         case hal::MenuAction::Resume:
                             if (audio_active) audio_sys.set_sdl_paused(false);
