@@ -866,7 +866,8 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     if (hardware_partner) {
         tm.team_hyper_partner_frames = 0u;
     } else {
-        bus.write16(slot_base + kOffSubState, 0u); // Active only while $A0==0x2A (bounded tick)
+        // $4 = 2 is Capcom's live combat state (L_00C1C4 in sub_00C0B6; $4 = 0 is round-start intro!).
+        bus.write16(slot_base + kOffSubState, 2u);
         tm.team_hyper_p2_attack_frames = 0u;
     }
     bus.write8(slot_base + kOffInvuln, kTeamHyperInvulnFrames);
@@ -1428,21 +1429,20 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
         }
     }
 
-    // Virtual Partner 2 runs its own native ROM Hyper Combo while $A0==0x2A and $4==0
-    // (capped at kTeamHyperPartnerAttackFrames = 80f to prevent infinite-hit freezes).
-    // Once its Hyper finishes or hits the cap, re-freeze to $4=2 with neutral latches so it
-    // never enters normal control or walks backwards, and fall back to pose animation only if
-    // its sprite list ($40) is ever empty.
+    // Virtual Partner 2 runs its own native ROM Hyper Combo while $A0==0x2A and $4==2
+    // (L_00C1C4 live combat, capped at kTeamHyperPartnerAttackFrames = 80f to prevent freezes).
+    // Once its Hyper finishes or hits the cap, freeze to $4=4 (L_00E46A bare RTS) with neutral
+    // latches so it never enters normal control or walks backwards.
     if (tm.team_hyper_p2_active != 0u && bus.read8(ext_base + kOffActive) != 0u) {
         bus.write8(ext_base + kOffInvuln, kTeamHyperInvulnFrames);
         bus.write8(ext_base + 0x0082u, 0x80u);
         bus.write8(ext_base + 0x0083u, 0x80u);
         const bool p2_attacking = (bus.read8(ext_base + kOffActionState) == 0x2Au &&
-                                   bus.read16(ext_base + kOffSubState) == 0u);
+                                   bus.read16(ext_base + kOffSubState) == 2u);
         if (p2_attacking) {
             if (tm.team_hyper_p2_attack_frames < 0xFFu) ++tm.team_hyper_p2_attack_frames;
             if (tm.team_hyper_p2_attack_frames > kTeamHyperPartnerAttackFrames) {
-                bus.write16(ext_base + kOffSubState, 2u);
+                bus.write16(ext_base + kOffSubState, 4u);
                 bus.write8(ext_base + kOffActionState, 0u);
                 bus.write8(ext_base + kOffSpecialFlag, 0u);
                 bus.write8(ext_base + kOffSpecialId, 0u);
@@ -1452,7 +1452,7 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
                 bus.write16(ext_base + kOffHitbox64, 0u);
             }
         } else {
-            bus.write16(ext_base + kOffSubState, 2u);
+            bus.write16(ext_base + kOffSubState, 4u);
             if (bus.read8(ext_base + kOffSpecialId) != 0u) {
                 bus.write8(ext_base + kOffSpecialId, 0u);
             }

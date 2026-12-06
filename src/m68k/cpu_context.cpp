@@ -248,10 +248,10 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
 
         if (!is_draw) {
             // Only execute Capcom's native fighter tick while virtual Partner 2 is actively
-            // performing its Hyper Combo ($A0 == 0x2A, $4 == 0). Once it leaves $A0 == 0x2A
-            // (or is frozen at $4 == 2), skip native ticking so it never enters normal player
-            // control or walks backwards.
-            if (bus->read8(vbase + 0x00A0u) != 0x2Au || bus->read16(vbase + 0x0004u) != 0u) {
+            // performing its Hyper Combo ($A0 == 0x2A, $4 == 2 = live combat at L_00C1C4).
+            // Once it leaves $A0 == 0x2A (or is frozen at $4 == 4 = bare RTS at L_00E46A),
+            // skip native ticking so it never enters normal player control or walks backwards.
+            if (bus->read8(vbase + 0x00A0u) != 0x2Au || bus->read16(vbase + 0x0004u) != 2u) {
                 continue;
             }
             // Reinforce neutral input latches ($82/$83 = 0x80) before ticking.
@@ -276,8 +276,8 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
             }
             if (yield_requested) {
                 // Safety fallback: if this character's hyper routine hit the cycle budget,
-                // freeze the virtual slot cleanly so it never stalls the frame loop.
-                bus->write16(vbase + 0x0004u, 2u);
+                // freeze the virtual slot at $4=4 (L_00E46A bare RTS) so it never stalls.
+                bus->write16(vbase + 0x0004u, 4u);
                 bus->write8(vbase + 0x00A0u, 0u);
                 bus->write8(vbase + 0x00D6u, 0u);
                 bus->write8(vbase + 0x0259u, 0u);

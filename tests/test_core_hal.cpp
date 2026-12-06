@@ -1375,11 +1375,11 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFE0048u) == 12u);  // P1 Partner 2 OBJ palette slot 24..26
     CHECK(bus.read8(0xFE004Au) == 0xFFu);
     CHECK(bus.read32(0xFE0228u) == 0x914300u);
-    // Virtual Partner 2 executes its own ROM non-throw Hyper Combo ($A0=0x2A, $259=0x0C, $4=0)!
+    // Virtual Partner 2 executes its own ROM non-throw Hyper Combo ($A0=0x2A, $259=0x0C, $4=2 live combat)!
     CHECK(bus.read8(0xFE00A0u) == 0x2Au);
     CHECK(bus.read8(0xFE0259u) == 0x0Cu);
     CHECK(bus.read8(0xFE00D6u) != 0u);    // Real 0x011EDE hyper move ID installed!
-    CHECK(bus.read16(0xFE0004u) == 0u);   // Active under bounded native tick while $A0==0x2A
+    CHECK(bus.read16(0xFE0004u) == 2u);   // $4=2 (L_00C1C4 live combat, NOT $4=0 round-start intro!)
     // Native neutral init: zeroed input latches would be decoded as "hold back" -> walk away!
     CHECK(bus.read8(0xFE0082u) == 0x80u); // $82 neutral
     CHECK(bus.read8(0xFE0083u) == 0x80u); // $83 neutral
@@ -1429,7 +1429,7 @@ int test_mvc2_team_hyper_combo() {
     mvc.post_frame(bus);
     CHECK(bus.read8(0xFF4800u) == 1u); // both partners share the fixed lifetime
     CHECK(bus.read8(0xFE0000u) == 1u); // still alive before 96f
-    CHECK(bus.read16(0xFE0004u) == 2u); // stays safely frozen at $4=2 (no native walk/hang)
+    CHECK(bus.read16(0xFE0004u) == 4u); // frozen at $4=4 (L_00E46A bare RTS) once $A0 leaves 0x2A!
     CHECK(mvc.active_team_hyper_p2_mask() == 1u);
     for (int f = 0; f < 96; ++f) {
         mvc.pre_frame(bus);
