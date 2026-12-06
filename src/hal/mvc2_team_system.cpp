@@ -1043,13 +1043,26 @@ void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexce
     bus.write8(partner_base + kOffSuperLevel, new_meter);
 
     // Point buffers the native synchronized Super Flash + Hyper move (no swap at the end).
+    // Mirror Capcom's sub_011EB0 init ($4=2, $6=0, $8=0, $A4=0, $4C=0): when canceling out of
+    // a ground combo (e.g. LP->LK->MP -> LB+LT), stale non-zero $8/$6/$4C caused Wolverine's
+    // Berserker Barrage X ($D6=0x08) to skip phase-0 counter init and loop infinitely!
     const TeamHyperMoveSpec point_move = team_hyper_move_for(bus.read16(point_base + kOffCharId2));
+    bus.write16(point_base + kOffSubState, 2u);
+    bus.write16(point_base + kOffHurtState, 0u);
+    bus.write32(point_base + kOffHurtSub, 0u);
+    bus.write32(point_base + kOffVelX, 0u);
+    bus.write32(point_base + kOffAccX, 0u);
+    bus.write32(point_base + kOffVelY, 0u);
+    bus.write32(point_base + kOffAccY, 0u);
+    bus.write8(point_base + kOffAirState, 0u);
     bus.write8(point_base + kOffPrevAction, bus.read8(point_base + kOffActionState));
     bus.write8(point_base + kOffActionState, 0x2Au);
     bus.write8(point_base + kOffSpecialFlag, 0x0Cu);
     bus.write8(point_base + kOffSpecialId, point_move.action_d6);
     bus.write8(point_base + kOffMoveStr, point_move.strength_4d);
+    bus.write8(point_base + kOffMoveSub, 0u);
     bus.write8(point_base + kOffInvuln, kTeamHyperInvulnFrames);
+    tm.team_hyper_point_frames = 0u;
 
     // Partner 1 enters the hardware partner slot; Partner 2 uses the virtual 3rd-fighter slot.
     spawn_team_hyper_fighter(bus, t, a1, partner_base, 35u,
@@ -1399,6 +1412,25 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
 
     if (tm.team_hyper_flash_timer > 0u) --tm.team_hyper_flash_timer;
 
+    // Safety cap for Point: guarantees no combo-cancelled Hyper (e.g. Wolverine Berserker Barrage X)
+    // can ever loop infinitely if a character's internal phase counter stalls.
+    if (bus.read8(point_base + kOffActionState) == 0x2Au) {
+        if (tm.team_hyper_point_frames < 0xFFu) ++tm.team_hyper_point_frames;
+        if (tm.team_hyper_point_frames > kTeamHyperPointMaxFrames) {
+            bus.write8(point_base + kOffActionState, 0u);
+            bus.write8(point_base + kOffSpecialFlag, 0u);
+            bus.write8(point_base + kOffSpecialId, 0u);
+            bus.write32(point_base + kOffHurtSub, 0u);
+            bus.write16(point_base + kOffHitbox60, 0u);
+            bus.write16(point_base + kOffHitbox3C, 0u);
+            bus.write16(point_base + kOffHitbox66, 0u);
+            bus.write16(point_base + kOffHitbox64, 0u);
+            tm.team_hyper_point_frames = 0u;
+        }
+    } else {
+        tm.team_hyper_point_frames = 0u;
+    }
+
     // Safety net for the attacking hardware partner: if Capcom's action state ever stops advancing
     // while $A0 is still 0x2A (the old Berserker Barrage re-fire freeze), cap it and strip the move
     // so the hitbox can never fire forever. Clearing $D6/$259 also stops any lingering attack.
@@ -1730,6 +1762,7 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.team_hyper_exit_timer   = 0u;
         tm.team_hyper_partner_frames = 0u;
         tm.team_hyper_p2_attack_frames = 0u;
+        tm.team_hyper_point_frames = 0u;
         tm.orphan_partner_frames   = 0u;
         tm.team_hyper_chord_buf    = {0u, 0u};
         const u32 ext_base = kAddrExtPartnerBase[static_cast<std::size_t>(t)];

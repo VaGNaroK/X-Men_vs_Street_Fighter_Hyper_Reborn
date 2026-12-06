@@ -1354,6 +1354,9 @@ int test_mvc2_team_hyper_combo() {
     //     validates 4-frame Xbox 360 digital LB / analog LT chord tolerance!
     setup_battle();
     bus.write8(0xFF4046u, 0x0Cu); // Native fighter OBJ priority ($46 = 0x0C -> spr_prio 6)
+    // Simulate mid-combo stale move sub-phase ($8 != 0, $4C != 0) from canceling LP->LK->MP into Triple Hyper!
+    bus.write32(0xFF4008u, 0x00000004u);
+    bus.write8(0xFF404Cu, 0x02u);
     bus.write8(0xFF4214u, 3u);
     bus.input().p1.assist1 = true;
     mvc.pre_frame(bus);
@@ -1365,6 +1368,8 @@ int test_mvc2_team_hyper_combo() {
     bus.input().p1.assist2 = true; // LT arrives 2 frames after LB release -> still triggers Triple Hyper!
     mvc.pre_frame(bus);
     CHECK(mvc.team(0).team_hyper_participants == 3u);
+    CHECK(bus.read32(0xFF4008u) == 0u); // $8(Point) cleared to phase 0 (prevents Wolverine infinite Berserker Barrage!)
+    CHECK(bus.read8(0xFF404Cu) == 0u);  // $4C(Point) cleared to 0
     CHECK(mvc.team(0).macro_3p_frames == 0u);
     CHECK(mvc.team(0).macro_3k_frames == 0u);
     CHECK(bus.read8(0xFF4214u) == 0u);
@@ -1485,6 +1490,9 @@ int test_mvc2_team_hyper_combo() {
     CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
     altered = s;
     altered.mvc2_team.teams[0].team_hyper_p2_attack_frames = 10u;
+    CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
+    altered = s;
+    altered.mvc2_team.teams[0].team_hyper_point_frames = 10u;
     CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
 
     std::vector<u8> opcodes(8u, 0u);
