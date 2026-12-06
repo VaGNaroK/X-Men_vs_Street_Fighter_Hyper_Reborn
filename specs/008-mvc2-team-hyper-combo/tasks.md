@@ -56,6 +56,13 @@ Observed in live 3-bar play: the 3rd fighter (Dhalsim) kept drifting backwards a
   - `./build/xmvsf_rollback_bench --assets extracted`: 100% bit-exact (`0x1851F2EA`), 8-frame rollback **12.15 ms** (< 16.77 ms).
   - Headless real-ROM verification: `FE0046 = 0x0C`, `prio0 = 0`, `prio6 = 13`, `th_dur = 95` frames, `ended = 1`, `jumped = 1`.
 
+## Upgrade: Full 3-Fighter Triple Hyper Execution (LB+LT Xbox 360 Layout)
+
+- **Phase 1 (`5e7dbe6`)**: Added deterministic 4-frame `LB + LT` chord tolerance (`team_hyper_chord_buf`) for reliable triggering between digital `LB` (`b4`) and analog `LT` (`a2`) on Xbox 360 / USB arcade sticks, suppressing 3P/3K quick-taps on trigger.
+- **Phase 2 (`274adfb`)**: Virtual Partner 2 (`0xFE0000` / `0xFE0400`) now executes its own ROM-verified non-throw Hyper Combo (`0x011EDE`, `$A0=0x2A`, `$259=0x0C`, `$B0=opponent`, `$4=0`) inside a bounded 15,000-cycle/frame native `sub_00C0B6` tick with neutral latches (`$82/$83=0x80`), an 80-frame re-fire cap (`team_hyper_p2_attack_frames`), and automatic re-freeze to `$4=2` on completion or budget hit.
+- **Phase 3 (`3fac328`)**: Pinned Hardware Partner 1 `$48` to `6`/`9` (`0x914240`/`0x9142A0`) during Triple Hyper so it stays distinct from Virtual Partner 2's CRAM block (`$48=12`/`15`, `0x914300`/`0x914360`).
+- **Phase 4**: All new `TeamState` fields (`team_hyper_chord_buf`, `team_hyper_p2_attack_frames`, `orphan_partner_frames`) hashed in `compute_full_state_crc32()`, unit tests added in `tests/test_core_hal.cpp`, and headless real-ROM run verified all 3 fighters executing real Hyper Combos (`th_dur=95f`, `opp_hp=144->118`, `p2_moved=95`, `ended=1`, `jumped=1`), 0 warnings, `ctest` 100%, rollback bit-exact **12.28 ms**.
+
 ### Known-good reference
 - `b9c1aec` — hardware partner executes its own hyper + re-fire guard + Wolverine `$52=0x00` fix.
 - `07b51c8` — virtual Partner 2 also submitted at the native sprite-emitter call sites.

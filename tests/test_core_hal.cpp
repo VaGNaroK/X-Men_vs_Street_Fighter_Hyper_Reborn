@@ -1480,6 +1480,12 @@ int test_mvc2_team_hyper_combo() {
     altered = s;
     altered.mvc2_team.teams[0].orphan_partner_frames = 5u;
     CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
+    altered = s;
+    altered.mvc2_team.teams[0].team_hyper_chord_buf[0] = 3u;
+    CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
+    altered = s;
+    altered.mvc2_team.teams[0].team_hyper_p2_attack_frames = 10u;
+    CHECK(net::compute_full_state_crc32(altered) != s.checksum_crc32);
 
     std::vector<u8> opcodes(8u, 0u);
     std::unordered_map<u32, m68k::RecompFn> dispatch{};
