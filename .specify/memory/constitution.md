@@ -28,10 +28,10 @@
    `Specify (specs/NNN-nome/spec.md)` → `Plan (plan.md)` → `Tasks (tasks.md)` → `Implement` → `Verify` → `Commit`.
 2. Templates padronizados residem em `.specify/templates/`.
 
-## Artigo VI — Regra Obrigatória de Commit em Toda Mudança
-1. **Nenhuma mudança no projeto pode ser encerrada sem commit Git.**
+## Artigo VI — Regra Obrigatória de Commit Atômico em Toda Modificação (Retorno de Regressão)
+1. **Toda modificação funcional, correção ou ajuste no projeto DEVE gerar um commit Git atômico e isolado** assim que validada — nunca acumular múltiplas mudanças não relacionadas sem commit, garantindo retorno rápido e seguro em caso de regressão (`git revert` / `git bisect`).
 2. Antes de cada commit:
    - Compilar com **0 warnings** (`cmake --build build`).
    - Executar `ctest --test-dir build --output-on-failure` (e `xmvsf_rollback_bench` quando aplicável).
    - Validar `git status --short` para confirmar ausência de assets proprietários/temporários.
-3. Usar mensagens no padrão **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`) descrevendo o *porquê* e o *escopo* da alteração.
+3. Usar mensagens no padrão **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`) descrevendo o *porquê* e o *escopo* da alteração, permitindo identificar e reverter qualquer regressão cirurgicamente.

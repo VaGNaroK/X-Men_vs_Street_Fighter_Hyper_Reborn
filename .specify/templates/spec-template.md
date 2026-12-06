@@ -26,6 +26,7 @@ Liste apenas endereços e registradores verificados em `recomp_out/` ou `xmvsf_d
 - **Determinismo / Rollback:** Impacto em `net::FullMachineState` e `compute_full_state_crc32()` (ou justificativa se puramente cosmético no host).
 - **Modo Arcade Puro:** Como desligar/isolar a feature via `OverlayMenu` / `xmvsf_config.ini`.
 - **Segurança Legal:** Nenhum asset proprietário da Capcom embutido no código ou no Git.
+- **Controle de Regressão (Commit Atômico):** Toda modificação (etapa, correção ou ajuste) deve ser commitada isoladamente no Git assim que validada, facilitando `git revert` / `git bisect` em caso de regressão.
 
 ## 5. Fora de Escopo (Non-Goals)
 - Liste explicitamente o que **não** faz parte desta spec.
@@ -34,4 +35,4 @@ Liste apenas endereços e registradores verificados em `recomp_out/` ou `xmvsf_d
 - Testes unitários em `tests/test_core_hal.cpp` (`ctest`)
 - Verificação diferencial / visual em `xmvsf_diff` (se aplicável)
 - Benchmark de rollback em `xmvsf_rollback_bench` (se aplicável)
-- **Commit Git obrigatório** ao final da implementação.
+- **Commit Git atômico obrigatório** a cada modificação validada (para facilitar retorno de regressão).

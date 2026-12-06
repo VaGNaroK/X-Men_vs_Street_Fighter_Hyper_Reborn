@@ -19,7 +19,7 @@ Leia `.specify/memory/constitution.md` antes de projetar ou implementar qualquer
    ```
    *(Se a alteração tocar CPU M68k, HAL, PPU, Áudio, Rollback, `SecretRoster` ou `ParrySystem`, execute também `./build/xmvsf_rollback_bench --assets extracted` para comprovar determinismo 100% bit-exact.)*
 3. **Auditar `git status --short`** antes do `git add`, garantindo que **nenhum** arquivo proprietário ou temporário (`xvs.*`, `xvse.*`, `xmvsf.key`, `extracted/`, `recomp_out/`, `build/`, `*.bin`, `*.ppm`, `*.png`, `*.wav`) esteja rastreado.
-4. **Fazer o commit Git imediatamente ao concluir a mudança**, usando mensagem clara no padrão **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`), sem deixar alterações pendentes no working tree ao encerrar a tarefa.
+4. **Fazer um commit Git atômico imediatamente ao concluir cada modificação**, sem acumular múltiplas alterações distintas no working tree (facilitando retorno rápido de regressão via `git revert` / `git bisect`), usando mensagem clara no padrão **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`).
 5. **Nunca** fazer `git push` ou operações destrutivas (`reset --hard`, `push --force`) sem pedido explícito do usuário.
 
 ---

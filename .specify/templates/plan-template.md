@@ -30,4 +30,4 @@ Descreva novas chaves INI, valores padrão, opções do menu de pausa e flags de
 1. `cmake --build build` → **0 warnings**
 2. `ctest --test-dir build --output-on-failure` → **100% PASS**
 3. `./build/xmvsf_rollback_bench --assets extracted` → **100% bit-exact, < 16.77 ms**
-4. `git status --short` → apenas código/specs limpos, **seguido de commit Git obrigatório**.
+4. `git status --short` → apenas código/specs limpos, **seguido de commit Git atômico obrigatório em toda modificação** (para facilitar retorno de regressão via `git revert` / `git bisect`).

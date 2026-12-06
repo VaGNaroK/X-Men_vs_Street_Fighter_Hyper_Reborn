@@ -22,7 +22,8 @@
 - [ ] Rodar `./build/xmvsf_rollback_bench --assets extracted` (**bit-exact, < 16.77 ms**)
 - [ ] Remover arquivos temporários (`/tmp/...`)
 
-## Fase 4 — Commit Obrigatório (Artigo VI da Constituição)
+## Fase 4 — Commit Atômico Obrigatório por Modificação (Artigo VI da Constituição)
+- [ ] **Regra de Regressão:** fazer commit isolado a cada modificação validada (nunca acumular alterações diferentes sem commit), garantindo retorno rápido com `git revert` / `git bisect`
 - [ ] Revisar `git status --short` (confirmar ausência de ROMs, `.key`, `extracted/`, `recomp_out/`, `build/`, `*.png`)
 - [ ] Executar `git add` e `git commit` com mensagem Conventional Commits clara
 - [ ] Confirmar `git status --short` limpo
