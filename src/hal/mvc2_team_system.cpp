@@ -2066,31 +2066,24 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
                 }
             }
         }
-        // Keep Virtual Partner 2's CRAM OBJ palette block (0x914300 / 0x914360, Palettes 24..29)
+        // Keep Virtual Partner 2's Pal 0 (body, +0x00) and Pal 2 (helper e.g. Birdy, +0x40)
         // freshly stamped AFTER Capcom's step_frame so Super Flash / Hyper VFX writes to 0x914300/
-        // 0x914320/0x914360 (recomp_part_15.cpp 05E32C..0612A2) never corrupt Partner 2 or its
-        // spawned helpers (e.g. Sabretooth + Birdy). Once the Super Flash ends (flash_timer == 0),
-        // leave Pal 1 (+0x20) untouched so fighters that dynamically animate $228(A6)+0x20 for
-        // their Hyper beams (e.g. Magneto Magnetic Shockwave, Cyclops Mega Optic Blast) keep their
-        // authentic Capcom beam colors!
+        // 0x914340/0x914360 never corrupt Partner 2 or Birdy. Always leave Pal 1 (+0x20) untouched
+        // after initial spawn so dynamic Hyper beams (Magneto Magnetic Shockwave, Cyclops Mega
+        // Optic Blast) animate with 100% authentic Capcom colors from Pillar #1 onward!
         if (tm.team_hyper_p2_cram_frames > 0u && tm.team_hyper_p2_member < 3u) {
             const u32 ext_cram = kAddrExtPartnerCram[static_cast<std::size_t>(t)];
             const auto& p2m = tm.members[tm.team_hyper_p2_member];
-            if (tm.team_hyper_flash_timer > 0u) {
-                load_char_cram_palettes(bus, ext_cram, p2m.char_id, p2m.alt_color);
-            } else {
-                const u32 pal_base = (p2m.char_id <= 0x0024u && (p2m.char_id & 1u) == 0u)
-                    ? bus.read32(kRomTblPalettes + static_cast<u32>(p2m.char_id) * 2u) : 0u;
-                if (pal_base != 0u && pal_base < 0x3F0000u) {
-                    const u32 src_addr = pal_base + (p2m.alt_color != 0u ? 0x60u : 0u);
-                    // Refresh Pal 0 (body, +0x00) and Pal 2 (helper e.g. Birdy, +0x40), preserve Pal 1 (+0x20)
-                    for (u32 i = 0u; i < 16u; ++i) {
-                        const u16 s0 = bus.read16(src_addr + i * 2u);
-                        bus.write16(ext_cram + i * 2u, static_cast<u16>(0xF000u | (s0 & 0x0FFFu)));
-                        if (p2m.char_id != kCharRogue) {
-                            const u16 s2 = bus.read16(src_addr + 0x40u + i * 2u);
-                            bus.write16(ext_cram + 0x40u + i * 2u, static_cast<u16>(0xF000u | (s2 & 0x0FFFu)));
-                        }
+            const u32 pal_base = (p2m.char_id <= 0x0024u && (p2m.char_id & 1u) == 0u)
+                ? bus.read32(kRomTblPalettes + static_cast<u32>(p2m.char_id) * 2u) : 0u;
+            if (pal_base != 0u && pal_base < 0x3F0000u) {
+                const u32 src_addr = pal_base + (p2m.alt_color != 0u ? 0x60u : 0u);
+                for (u32 i = 0u; i < 16u; ++i) {
+                    const u16 s0 = bus.read16(src_addr + i * 2u);
+                    bus.write16(ext_cram + i * 2u, static_cast<u16>(0xF000u | (s0 & 0x0FFFu)));
+                    if (p2m.char_id != kCharRogue) {
+                        const u16 s2 = bus.read16(src_addr + 0x40u + i * 2u);
+                        bus.write16(ext_cram + 0x40u + i * 2u, static_cast<u16>(0xF000u | (s2 & 0x0FFFu)));
                     }
                 }
             }
