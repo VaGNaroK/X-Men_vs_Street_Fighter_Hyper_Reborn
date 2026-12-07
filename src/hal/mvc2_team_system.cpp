@@ -874,13 +874,19 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     }
     bus.write8(slot_base + kOffInvuln, kTeamHyperInvulnFrames);
 
-    // Virtual Partner 2 uses dedicated OBJ palette block $48/$4A (verified sub_0100E2).
+    // Set dedicated CRAM OBJ palette offset $48/$4A (verified sub_0100E2 / L_01DFBE)
+    // for BOTH Hardware Partner 1 (6/9 -> Pal 18..23) and Virtual Partner 2 (12/15 -> Pal 24..29)
+    // so spawned helpers like Sabretooth's Birdy inherit clean per-sprite palettes instead of
+    // a stale forced-palette flag ($4A=0, $48|=0x80).
     if (slot_base >= kAddrExtPartnerBase[0]) {
         bus.write8(slot_base + kOffPaletteSlot,
                    (t == 0) ? kPaletteSlotP1Partner2 : kPaletteSlotP2Partner2);
         bus.write8(slot_base + kOffPaletteFlag, 0xFFu);
         tm.team_hyper_p2_member = member_idx;
         tm.team_hyper_p2_cram_frames = 160u;
+    } else {
+        bus.write8(slot_base + kOffPaletteSlot, (t == 0) ? 6u : 9u);
+        bus.write8(slot_base + kOffPaletteFlag, 0xFFu);
     }
     load_char_cram_palettes(bus, cram_dest, cid, mem.alt_color);
 
@@ -1810,12 +1816,27 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
         state_.in_battle = 1u;
         handle_battle_inputs_pre(bus);
 
-        // 008: sample opponent HP at frame start so post_frame scales only this frame's damage.
+        // 008: sample opponent HP at frame start so post_frame scales only this frame's damage,
+        // and keep Team Hyper partners' $48/$4A clean BEFORE step_frame so spawned helpers (e.g.
+        // Sabretooth's Birdy at 059ECA) always inherit the proper 3-palette offset ($4A=0xFF).
         for (int t = 0; t < 2; ++t) {
             auto& tm = state_.teams[static_cast<std::size_t>(t)];
             if (tm.team_hyper_active != 0u) {
                 tm.team_hyper_prev_opp_hp = static_cast<u16>(
                     bus.read16(kAddrPointBase[static_cast<std::size_t>(1 - t)] + kOffFighterHp));
+                const u32 p1_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
+                if (bus.read8(p1_base + kOffActive) != 0u) {
+                    bus.write8(p1_base + kOffPaletteSlot, (t == 0) ? 6u : 9u);
+                    bus.write8(p1_base + kOffPaletteFlag, 0xFFu);
+                }
+                if (tm.team_hyper_p2_active != 0u) {
+                    const u32 p2_base = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
+                    if (bus.read8(p2_base + kOffActive) != 0u) {
+                        bus.write8(p2_base + kOffPaletteSlot,
+                                   (t == 0) ? kPaletteSlotP1Partner2 : kPaletteSlotP2Partner2);
+                        bus.write8(p2_base + kOffPaletteFlag, 0xFFu);
+                    }
+                }
             }
         }
         if (debug::machine_trace().enabled()) {
