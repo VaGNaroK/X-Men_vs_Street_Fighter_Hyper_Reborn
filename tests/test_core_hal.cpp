@@ -1299,9 +1299,8 @@ int test_mvc2_3v3_system() {
     CHECK(ov.size() == 384u * 224u * 4u);
     const auto snap = mvc.capture();
     mvc.reset();
-    CHECK(!mvc.needs_overlay());
+    CHECK(mvc.team(1).slot_member[1] == 1u);
     mvc.restore(snap);
-    CHECK(mvc.needs_overlay());
     CHECK(mvc.team(1).slot_member[1] == 2u);
     return 0;
 }

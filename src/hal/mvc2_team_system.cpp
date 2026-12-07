@@ -2156,7 +2156,10 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
 
 bool Mvc2TeamSystem::needs_overlay() const noexcept {
     if (mode_ != TeamMode::Mvc2_3v3) return false;
-    return state_.in_char_select != 0u || state_.in_battle != 0u;
+    if (state_.in_char_select != 0u) return true;
+    return state_.in_battle != 0u &&
+           (state_.teams[0].team_hyper_flash_timer > 0u ||
+            state_.teams[1].team_hyper_flash_timer > 0u);
 }
 
 void Mvc2TeamSystem::render_overlay_rgba(
@@ -2212,104 +2215,11 @@ void Mvc2TeamSystem::render_overlay_rgba(
         return;
     }
 
-    // 2. Live 3v3 Stacked Reserve HUD (A1 = LB, A2 = LT, with Assist Cooldown & Hold-Tag feedback!)
+    // 2. Live battle: keep Capcom's authentic native 2-bar HUD 100% unobstructed (no software
+    //    stacked reserve box covering the native partner bar); render only the MvC2 Team Hyper
+    //    Combo Super Flash banner when active.
     if (state_.in_battle != 0u) {
-        for (int t = 0; t < 2; ++t) {
-            const auto& tm = state_.teams[static_cast<std::size_t>(t)];
-
-            std::array<u8, 2> res_idx = {
-                static_cast<u8>((tm.point_index + 1u) % 3u),
-                static_cast<u8>((tm.point_index + 2u) % 3u)
-            };
-
-            const int panel_w = 148;
-            const int panel_x = (t == 0) ? (ox + 16) : (ox + kCps2NativeWidth - 16 - panel_w);
-            const int panel_y = 26;
-
-            fill_rect(out_rgba, canvas_w, canvas_h, panel_x, panel_y, panel_w, 22, Col4{8, 14, 30, 210});
-            stroke_rect(out_rgba, canvas_w, canvas_h, panel_x, panel_y, panel_w, 22, Col4{52, 132, 210, 215});
-
-            for (int r = 0; r < 2; ++r) {
-                const std::size_t ri = static_cast<std::size_t>(r);
-                const u8 mi = res_idx[ri];
-                const auto& mem = tm.members[mi];
-                const auto role = static_cast<FighterRoleState>(mem.role);
-                const bool is_ko   = (role == FighterRoleState::Ko || mem.green_hp == 0u);
-                const bool is_ast  = (tm.active_assist_index == mi);
-                const bool is_hit  = (is_ast && role == FighterRoleState::AssistHit);
-                const bool is_hold = (!is_ko && tm.assist_hold_frames[ri] >= 3u);
-                const bool on_cd   = (!is_ko && !is_ast && mem.assist_cooldown > 0u);
-
-                const int ry = panel_y + 2 + r * 10;
-                const char* tag_name = char_short_name(mem.char_id, mem.is_shadow != 0u);
-                char tag_buf[16]{};
-                if (is_hit) {
-                    std::snprintf(tag_buf, sizeof(tag_buf), "HIT!");
-                } else if (is_ast) {
-                    std::snprintf(tag_buf, sizeof(tag_buf), "AST!");
-                } else {
-                    std::snprintf(tag_buf, sizeof(tag_buf), "A%d:%s", r + 1, tag_name);
-                }
-
-                const int bar_w  = 90;
-                const int bar_h  = 6;
-                const int text_x = (t == 0) ? (panel_x + 3) : (panel_x + panel_w - 46);
-                const int bar_x  = (t == 0) ? (panel_x + 54) : (panel_x + 4);
-
-                const Col4 txt_col = is_ko   ? Col4{140, 88, 92, 220}
-                                   : is_hit  ? Col4{255, 76, 76, 255}
-                                   : is_ast  ? Col4{92, 255, 212, 255}
-                                   : is_hold ? Col4{255, 255, 160, 255}
-                                   : on_cd   ? Col4{144, 176, 206, 225}
-                                             : Col4{255, 236, 128, 255};
-                draw_str5(out_rgba, canvas_w, canvas_h, text_x, ry, tag_buf, txt_col);
-
-                const Col4 bar_brd = is_ko   ? Col4{110, 44, 48, 220}
-                                   : is_hit  ? Col4{255, 64, 64, 255}
-                                   : is_ast  ? Col4{84, 255, 224, 255}
-                                   : is_hold ? Col4{255, 228, 84, 255}
-                                             : Col4{180, 212, 244, 220};
-
-                fill_rect(out_rgba, canvas_w, canvas_h, bar_x, ry, bar_w, bar_h, Col4{28, 14, 20, 240});
-                stroke_rect(out_rgba, canvas_w, canvas_h, bar_x, ry, bar_w, bar_h, bar_brd);
-
-                if (!is_ko) {
-                    const int inner_w = bar_w - 2;
-                    const int red_w = std::clamp((static_cast<int>(mem.red_hp) * inner_w) / static_cast<int>(kMaxHp), 0, inner_w);
-                    const int grn_w = std::clamp((static_cast<int>(mem.green_hp) * inner_w) / static_cast<int>(kMaxHp), 0, inner_w);
-                    const Col4 grn_col = on_cd ? Col4{72, 168, 118, 235} : Col4{76, 236, 112, 255};
-
-                    if (t == 0) {
-                        if (red_w > 0) fill_rect(out_rgba, canvas_w, canvas_h, bar_x + 1 + (inner_w - red_w), ry + 1, red_w, bar_h - 2, Col4{212, 48, 52, 255});
-                        if (grn_w > 0) fill_rect(out_rgba, canvas_w, canvas_h, bar_x + 1 + (inner_w - grn_w), ry + 1, grn_w, bar_h - 2, grn_col);
-                    } else {
-                        if (red_w > 0) fill_rect(out_rgba, canvas_w, canvas_h, bar_x + 1, ry + 1, red_w, bar_h - 2, Col4{212, 48, 52, 255});
-                        if (grn_w > 0) fill_rect(out_rgba, canvas_w, canvas_h, bar_x + 1, ry + 1, grn_w, bar_h - 2, grn_col);
-                    }
-
-                    // 2px Assist Cooldown / Hold-Tag Charge meter right underneath the reserve HP bar!
-                    if (is_hold) {
-                        const int cw = std::clamp((static_cast<int>(tm.assist_hold_frames[ri]) * bar_w) / static_cast<int>(kHoldTagFrames), 0, bar_w);
-                        const int cx = (t == 0) ? (bar_x + bar_w - cw) : bar_x;
-                        fill_rect(out_rgba, canvas_w, canvas_h, cx, ry + bar_h + 1, cw, 2, Col4{255, 224, 72, 255});
-                    } else if (on_cd) {
-                        const int max_cd = (mem.assist_cooldown > kAssistCooldownNorm) ? static_cast<int>(kAssistCooldownHit) : static_cast<int>(kAssistCooldownNorm);
-                        const int ready_w = std::clamp(((max_cd - static_cast<int>(mem.assist_cooldown)) * bar_w) / max_cd, 0, bar_w);
-                        const int cx = (t == 0) ? (bar_x + bar_w - ready_w) : bar_x;
-                        fill_rect(out_rgba, canvas_w, canvas_h, bar_x, ry + bar_h + 1, bar_w, 1, Col4{36, 48, 72, 220});
-                        fill_rect(out_rgba, canvas_w, canvas_h, cx, ry + bar_h + 1, ready_w, 1, Col4{84, 212, 255, 240});
-                    } else if (!is_ast) {
-                        // Subtle ready indicator pip
-                        const int rx = (t == 0) ? (bar_x + bar_w - 6) : bar_x;
-                        fill_rect(out_rgba, canvas_w, canvas_h, rx, ry + bar_h + 1, 6, 1, Col4{118, 255, 176, 220});
-                    }
-                } else {
-                    draw_str5(out_rgba, canvas_w, canvas_h, bar_x + 33, ry, "KO", Col4{235, 76, 76, 255});
-                }
-            }
-        }
-
-        // 3. 008: MvC2 Team Hyper Combo Super Flash — 2/3 stacked portrait banners.
+        // 008: MvC2 Team Hyper Combo Super Flash — 2/3 stacked portrait banners.
         for (int t = 0; t < 2; ++t) {
             const auto& tm = state_.teams[static_cast<std::size_t>(t)];
             if (tm.team_hyper_flash_timer == 0u) continue;
