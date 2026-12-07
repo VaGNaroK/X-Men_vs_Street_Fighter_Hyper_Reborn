@@ -25,6 +25,10 @@ Rgba8 decode_cps2_color(u16 entry, bool is_transparent_index) noexcept {
 void PpuRegisters::reset() noexcept {
     cps_a_.fill(0);
     cps_b_.fill(0);
+    // CPS-2 power-on disabled raster IRQ lines (0x80414E=0x0200, 0x804150/52=0x0106)
+    cps_b_[0x0E / 2] = 0x0200u;
+    cps_b_[0x10 / 2] = 0x0106u;
+    cps_b_[0x12 / 2] = 0x0106u;
     obj_out_.fill(0);
     raster_slice_count_ = 0;
 }

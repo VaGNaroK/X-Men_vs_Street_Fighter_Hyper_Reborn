@@ -143,6 +143,13 @@ void HybridRunner::step_frame() {
     u16 raster_line2 = 0u;
 
     auto schedule_after_active_start = [&](M68kContext& c) {
+        // CPS-2 Raster IRQ 0 (0x80414E): stages like Catacombs/Sewer (071274) and 0722A2 write
+        // 0x0000 here to fire Level 4 at scanline 0 (loading top-band Scroll 3 X/Y + shifting
+        // bottom-band values for the mid-screen IRQ at 0x804150). Disabled when >= 240 (0x0200).
+        if (bus_.ppu().raster_irq_line0() < 240u) {
+            c.assert_irq(4u);
+            c.service_pending_irq(c.pc);
+        }
         bus_.ppu().begin_raster_frame();
         raster_line1 = bus_.ppu().raster_irq_line1();
         raster_line2 = bus_.ppu().raster_irq_line2();

@@ -91,7 +91,8 @@ public:
     [[nodiscard]] u16 obj_x_offset() const noexcept { return obj_out_[0x08 / 2]; }
     [[nodiscard]] u16 obj_y_offset() const noexcept { return obj_out_[0x0A / 2]; }
 
-    // CPS-B Raster IRQ scanlines (Level 4 IRQ triggers)
+    // CPS-B Raster IRQ scanlines (Level 4 IRQ triggers: 0x80414E = Line 0, 0x804150 = Line 1, 0x804152 = Line 2)
+    [[nodiscard]] u16 raster_irq_line0() const noexcept { return cps_b_[0x0E / 2]; }
     [[nodiscard]] u16 raster_irq_line1() const noexcept { return cps_b_[0x10 / 2]; }
     [[nodiscard]] u16 raster_irq_line2() const noexcept { return cps_b_[0x12 / 2]; }
 
