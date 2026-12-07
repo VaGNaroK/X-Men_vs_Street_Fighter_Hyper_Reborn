@@ -1280,14 +1280,26 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                 target_alive &&
                 tmem.assist_cooldown == 0u) {
                 begin_assist_call(bus, t, target_m);
-                // Swallow the chord buttons on the call frame so Point doesn't whiff a normal
-                if (c == 0) {
-                    pinp.lk = false;
-                    pinp.mk = false;
-                } else {
-                    pinp.mk = false;
-                    pinp.hk = false;
-                }
+                // Swallow the chord buttons for the ENTIRE hold + staggered release so Point
+                // never whiffs MK/HK on frame 2 or when lifting one finger slightly before the other!
+                tm.assist_chord_swallow[ci] = 1u;
+            }
+        }
+        // Keep swallowing chord buttons until BOTH buttons of that chord are fully released
+        if (tm.assist_chord_swallow[0] != 0u) {
+            if (pinp.lk || pinp.mk) {
+                pinp.lk = false;
+                pinp.mk = false;
+            } else {
+                tm.assist_chord_swallow[0] = 0u;
+            }
+        }
+        if (tm.assist_chord_swallow[1] != 0u) {
+            if (pinp.mk || pinp.hk) {
+                pinp.mk = false;
+                pinp.hk = false;
+            } else {
+                tm.assist_chord_swallow[1] = 0u;
             }
         }
 
@@ -1803,6 +1815,7 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.assist_hold_frames  = {0u, 0u};
         tm.assist_consumed     = {0u, 0u};
         tm.prev_assist_chord   = {0u, 0u};
+        tm.assist_chord_swallow = {0u, 0u};
         tm.tag_pulse_frames    = 0u;
         tm.macro_3p_frames     = 0u;
         tm.macro_3k_frames     = 0u;

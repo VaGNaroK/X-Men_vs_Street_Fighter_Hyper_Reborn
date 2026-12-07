@@ -66,6 +66,7 @@ public:
         std::array<u8, 2> assist_hold_frames{0u, 0u}; // Consecutive hold frames on LB (0) & LT (1)
         std::array<u8, 2> assist_consumed{0u, 0u};    // 1 after hold triggered Tag-In (prevents 3P/3K tap on release)
         std::array<u8, 2> prev_assist_chord{0u, 0u};  // Edge detector for LK+MK (A1) & MK+HK (A2) Assist chords
+        std::array<u8, 2> assist_chord_swallow{0u, 0u}; // 1 while swallowing LK+MK / MK+HK until full release
         u8 tag_pulse_frames = 0u;              // Remaining frames to pulse clean HP+HK into native sub_013AA8
         u8 macro_3p_frames = 0u;               // Remaining frames to pulse 3P (LP+MP+HP = Dash) on LB quick tap
         u8 macro_3k_frames = 0u;               // Remaining frames to pulse 3K (LK+MK+HK = Super Jump) on LT quick tap
