@@ -14,8 +14,31 @@
 
 namespace xmvsf::hal {
 
+/// UI languages supported by the Pause Menu & OSD toasts.
+enum class UiLanguage : u8 {
+    English    = 0,
+    Portuguese = 1,
+    Spanish    = 2,
+    French     = 3,
+    German     = 4,
+    Italian    = 5,
+};
+inline constexpr int kUiLanguageCount = 6;
+
+/// Localized toast identifiers used by the runtime host.
+enum class UiToast : u8 {
+    SettingsSaved = 0,
+    SavedFrame,
+    LoadedFrame,
+    NoSaveState,
+    ShotSaved,
+};
+
+[[nodiscard]] const char* ui_toast_label(UiLanguage lang, UiToast id) noexcept;
+
 /// Persistent user preferences for the interactive runtime (saved as plain text INI).
 struct RuntimeConfig {
+    UiLanguage language = UiLanguage::English;
     FilterMode filter_mode = FilterMode::Nearest;
     CrtMode crt_mode = CrtMode::Off;
     AspectMode aspect_mode = AspectMode::Native;
@@ -118,7 +141,8 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 21;
+    static constexpr int kItemCount = 22;
+    static constexpr int kVisibleRows = 17;
     static constexpr int kBtnConfigItemCount = 13; // Player + 10 actions + Reset + Back
     static constexpr int kCaptureTimeoutFrames = 300; // 5.0 seconds @ ~60 Hz
 
@@ -132,6 +156,7 @@ private:
     int btn_selected_ = 0;
     int capture_timeout_ = 0;
     int selected_ = 0;
+    mutable int scroll_offset_ = 0;
     int hold_frames_ = 0;
     bool wait_start_release_ = false;
 

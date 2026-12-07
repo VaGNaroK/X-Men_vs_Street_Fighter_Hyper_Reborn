@@ -158,7 +158,305 @@ std::string trim(const std::string& s) {
     return s.substr(a, b - a);
 }
 
+// ============================================================================
+// Multi-Language UI String Table (EN / PT / ES / FR / DE / IT)
+// ============================================================================
+struct UiStrings {
+    const char* code;
+    const char* lang_value;
+    const char* hold_start;
+    const char* header_main;
+    const char* footer_main;
+    const char* header_btn_p1;
+    const char* header_btn_p2;
+    const char* footer_btn;
+    const char* footer_capture;
+    const char* press_btn_prompt;
+    const char* toast_settings_saved;
+    const char* toast_saved_frame;
+    const char* toast_loaded_frame;
+    const char* toast_no_savestate;
+    const char* toast_shot_saved;
+    const char* toast_p1_reset;
+    const char* toast_p2_reset;
+    const char* toast_cap_cancel;
+    const char* toast_bound_prefix;
+    const char* toast_cap_timeout;
+    // Main menu labels (22 items)
+    const char* m_resume;
+    const char* m_language;
+    const char* m_filter;
+    const char* m_crt;
+    const char* m_aspect;
+    const char* m_display;
+    const char* m_resolution;
+    const char* m_audio;
+    const char* m_gamepads;
+    const char* m_btn_config;
+    const char* m_secret_roster;
+    const char* m_secret_boost;
+    const char* m_parry;
+    const char* m_training;
+    const char* m_train_disp;
+    const char* m_team_mode;
+    const char* m_save_state;
+    const char* m_load_state;
+    const char* m_screenshot;
+    const char* m_test_menu;
+    const char* m_reset;
+    const char* m_quit;
+    // Main menu value strings
+    const char* v_off;
+    const char* v_fullscreen;
+    const char* v_windowed;
+    const char* v_muted;
+    const char* v_audio_on;
+    const char* v_pad_swap;
+    const char* v_pad_norm;
+    const char* v_edit_pads;
+    const char* v_sec_on;
+    const char* v_off_arcade;
+    const char* v_disabled;
+    const char* v_bst_on;
+    const char* v_off_normal;
+    const char* v_parry_easy;
+    const char* v_parry_classic;
+    const char* v_trn_p2;
+    const char* v_trn_full;
+    const char* v_trn_off;
+    const char* v_tdsp_all;
+    const char* v_tdsp_box;
+    const char* v_tdsp_inp;
+    const char* v_tdsp_min;
+    const char* v_capture;
+    const char* v_empty;
+    const char* v_frame_prefix;
+    const char* v_save_ppm;
+    const char* v_hw_f2;
+    const char* v_reboot;
+    const char* v_exit;
+    // Button Config sub-menu labels (13 items)
+    const char* b_edit_player;
+    const char* b_player1;
+    const char* b_player2;
+    const char* b_lp;
+    const char* b_mp;
+    const char* b_hp;
+    const char* b_lk;
+    const char* b_mk;
+    const char* b_hk;
+    const char* b_a1;
+    const char* b_a2;
+    const char* b_start;
+    const char* b_coin;
+    const char* b_reset;
+    const char* b_back;
+};
+
+constexpr std::array<UiStrings, kUiLanguageCount> kUiStrings = {{
+    // 0: ENGLISH
+    {
+        "en", "< ENGLISH >",
+        "HOLD START: MENU",
+        "X-MEN VS. SF - QUICK MENU",
+        "UP/DN:NAV LT/RT:SET A/ENT:OK B/ESC:EXIT",
+        "BUTTON CONFIG - PLAYER 1",
+        "BUTTON CONFIG - PLAYER 2",
+        "ENT/A:BIND LT/RT:CYCLE B/ESC:BACK",
+        "PRESS ANY PAD BUTTON (ESC: CANCEL)",
+        "[PRESS BTN...]",
+        "SETTINGS SAVED", "SAVED FRAME ", "LOADED FRAME ", "NO SAVE STATE YET", "SHOT SAVED!",
+        "P1 BUTTONS RESET", "P2 BUTTONS RESET", "CAPTURE CANCELLED", "BOUND -> ", "CAPTURE TIMEOUT",
+        "RESUME GAME", "LANGUAGE", "VIDEO FILTER", "CRT SHADER", "ASPECT RATIO",
+        "DISPLAY MODE", "RESOLUTION", "QSOUND AUDIO", "USB GAMEPADS", "BUTTON CONFIG",
+        "SECRET ROSTER", "SECRET BOOST", "SF3 PARRY", "TRAINING MODE", "TRAIN DISPLAY",
+        "TEAM MODE", "SAVE STATE (F5)", "LOAD STATE (F7)", "SCREENSHOT", "CPS-2 TEST MENU",
+        "RESET GAME", "QUIT TO DESKTOP",
+        "< OFF >", "< FULLSCREEN >", "< WINDOWED >", "< MUTED >", "< ON (48KHZ) >",
+        "< SWAPPED P2/P1 >", "< NORMAL P1/P2 >", "EDIT P1/P2 >",
+        "< ON (AKUMA L/R) >", "< OFF (ARCADE) >", "DISABLED", "< ON (+DMG/SPD) >", "< OFF (NORMAL) >",
+        "< EASY (15F) >", "< CLASSIC (10F) >", "< P2 INF + TIME >", "< FULL HP+SUPER >",
+        "TRAINING OFF", "< ALL + HITBOX >", "< HITBOX ONLY >", "< INP + FRAMEDATA >", "< MINIMAL >",
+        "CAPTURE", "EMPTY", "FRAME ", "SAVE PPM", "HARDWARE F2", "REBOOT CPS-2", "EXIT",
+        "EDIT PLAYER", "< PLAYER 1 >", "< PLAYER 2 >",
+        "LIGHT PUNCH", "MEDIUM PUNCH", "HEAVY PUNCH",
+        "LIGHT KICK", "MEDIUM KICK", "HEAVY KICK",
+        "ASSIST 1 / 3P", "ASSIST 2 / 3K", "START", "COIN / SELECT",
+        "RESET DEFAULTS", "BACK TO MENU",
+    },
+    // 1: PORTUGUES
+    {
+        "pt", "< PORTUGUES >",
+        "SEGURE START: MENU",
+        "X-MEN VS. SF - MENU RAPIDO",
+        "C/B:NAV E/D:AJUSTE A/ENT:OK B/ESC:SAIR",
+        "CONFIG BOTOES - JOGADOR 1",
+        "CONFIG BOTOES - JOGADOR 2",
+        "ENT/A:MAPEAR E/D:MUDAR B/ESC:VOLTAR",
+        "APERTE UM BOTAO DO CONTROLE (ESC:S)",
+        "[APERTE BTN..]",
+        "CONFIG SALVA!", "FRAME SALVO ", "FRAME CARREG ", "SEM SAVE STATE", "FOTO SALVA!",
+        "P1 BOTOES PADRAO", "P2 BOTOES PADRAO", "CAPTURA CANCELADA", "MAPEADO -> ", "TEMPO ESGOTADO",
+        "CONTINUAR JOGO", "IDIOMA", "FILTRO VIDEO", "FILTRO CRT", "PROPORCAO",
+        "MODO TELA", "RESOLUCAO", "AUDIO QSOUND", "CONTROLES USB", "CONFIG BOTOES",
+        "PERS. SECRETOS", "BONUS SECRETOS", "PARRY SF3", "MODO TREINO", "HUD TREINO",
+        "MODO EQUIPE", "SALVAR (F5)", "CARREGAR (F7)", "CAPTURAR TELA", "MENU TESTE CPS2",
+        "REINICIAR JOGO", "SAIR DO JOGO",
+        "< DESLIGADO >", "< TELA CHEIA >", "< JANELA >", "< MUDO >", "< LIG (48KHZ) >",
+        "< INVERT. P2/P1 >", "< NORMAL P1/P2 >", "EDITAR P1/P2 >",
+        "< LIG (AKUMA E/D) >", "< DESL (ARCADE) >", "DESATIVADO", "< LIG (+DANO/VEL) >", "< DESL (NORMAL) >",
+        "< FACIL (15F) >", "< CLASSICO (10F) >", "< P2 INF + TEMPO >", "< VIDA+SUPER INF >",
+        "TREINO DESL.", "< TUDO + HITBOX >", "< SO HITBOX >", "< INP + FRAMEDATA >", "< MINIMO >",
+        "SALVAR", "VAZIO", "FRAME ", "SALVAR PPM", "HARDWARE F2", "REINIC. CPS-2", "SAIR",
+        "EDITAR JOGADOR", "< JOGADOR 1 >", "< JOGADOR 2 >",
+        "SOCO FRACO", "SOCO MEDIO", "SOCO FORTE",
+        "CHUTE FRACO", "CHUTE MEDIO", "CHUTE FORTE",
+        "ASSIST 1 / 3P", "ASSIST 2 / 3K", "START", "FICHA / SELECT",
+        "RESTAURAR PADRAO", "VOLTAR AO MENU",
+    },
+    // 2: ESPANOL
+    {
+        "es", "< ESPANOL >",
+        "MANTEN START: MENU",
+        "X-MEN VS. SF - MENU RAPIDO",
+        "AR/AB:NAV I/D:CAMB A/ENT:OK B/ESC:SALIR",
+        "CONFIG BOTONES - JUGADOR 1",
+        "CONFIG BOTONES - JUGADOR 2",
+        "ENT/A:ASIG I/D:CAMB B/ESC:VOLVER",
+        "PULSA UN BOTON DEL MANDO (ESC:CANC)",
+        "[PULSA BTN...]",
+        "AJUSTES GUARDADOS", "FRAME GUARD. ", "FRAME CARG. ", "SIN ESTADO GUARD.", "CAPTURA GUARDADA!",
+        "P1 BOTONES DEF.", "P2 BOTONES DEF.", "CAPTURA CANCELADA", "ASIGNADO -> ", "TIEMPO AGOTADO",
+        "REANUDAR JUEGO", "IDIOMA", "FILTRO VIDEO", "SHADER CRT", "REL. ASPECTO",
+        "MODO PANTALLA", "RESOLUCION", "AUDIO QSOUND", "MANDOS USB", "CONFIG BOTONES",
+        "PERS. SECRETOS", "MEJORA SECRETA", "PARRY SF3", "MODO ENTRENO", "HUD ENTRENO",
+        "MODO EQUIPO", "GUARDAR (F5)", "CARGAR (F7)", "CAPTURA PANT.", "MENU TEST CPS-2",
+        "REINICIAR JUEGO", "SALIR AL ESCR.",
+        "< APAGADO >", "< PANT. COMP >", "< VENTANA >", "< SILENCIO >", "< SI (48KHZ) >",
+        "< INVERT. P2/P1 >", "< NORMAL P1/P2 >", "EDITAR P1/P2 >",
+        "< SI (AKUMA I/D) >", "< NO (ARCADE) >", "DESACTIV.", "< SI (+DANO/VEL) >", "< NO (NORMAL) >",
+        "< FACIL (15F) >", "< CLASICO (10F) >", "< P2 INF + TIEMPO >", "< VIDA+SUPER INF >",
+        "ENTRENO NO", "< TODO + HITBOX >", "< SOLO HITBOX >", "< INP + FRAMEDATA >", "< MINIMO >",
+        "GUARDAR", "VACIO", "FRAME ", "GUARD. PPM", "HARDWARE F2", "REINIC. CPS-2", "SALIR",
+        "EDITAR JUGADOR", "< JUGADOR 1 >", "< JUGADOR 2 >",
+        "PUNO DEBIL", "PUNO MEDIO", "PUNO FUERTE",
+        "PATADA DEBIL", "PATADA MEDIA", "PATADA FUERTE",
+        "ASSIST 1 / 3P", "ASSIST 2 / 3K", "START", "FICHA / SELECT",
+        "VALORES DEFECTO", "VOLVER AL MENU",
+    },
+    // 3: FRANCAIS
+    {
+        "fr", "< FRANCAIS >",
+        "MAINTENIR START",
+        "X-MEN VS. SF - MENU RAPIDE",
+        "H/B:NAV G/D:REGL A/ENT:OK B/ESC:QUITT.",
+        "CONFIG BOUTONS - JOUEUR 1",
+        "CONFIG BOUTONS - JOUEUR 2",
+        "ENT/A:LIER G/D:CHANG B/ESC:RETOUR",
+        "APPUYEZ SUR UN BOUTON (ESC: ANNUL)",
+        "[APPUYEZ...]",
+        "REGLAGES SAUVES", "FRAME SAUVE ", "FRAME CHARGE ", "AUCUNE SAUVEGARDE", "CAPTURE SAUVEE!",
+        "P1 BOUTONS INIT", "P2 BOUTONS INIT", "CAPTURE ANNULEE", "LIE -> ", "DELAI EXPIRE",
+        "REPRENDRE", "LANGUE", "FILTRE VIDEO", "SHADER CRT", "FORMAT IMAGE",
+        "AFFICHAGE", "RESOLUTION", "AUDIO QSOUND", "MANETTES USB", "CONFIG BOUTONS",
+        "PERSO SECRETS", "BOOST SECRETS", "PARRY SF3", "ENTRAINEMENT", "HUD ENTRAIN.",
+        "MODE EQUIPE", "SAUVER (F5)", "CHARGER (F7)", "CAPTURE ECRAN", "MENU TEST CPS-2",
+        "REDEMARRER", "QUITTER",
+        "< DESACTIVE >", "< PLEIN ECRAN >", "< FENETRE >", "< MUET >", "< OUI (48KHZ) >",
+        "< INVERSE P2/P1 >", "< NORMAL P1/P2 >", "EDITER P1/P2 >",
+        "< OUI (AKUMA G/D) >", "< NON (ARCADE) >", "DESACTIVE", "< OUI (+DEG/VIT) >", "< NON (NORMAL) >",
+        "< FACILE (15F) >", "< CLASSIQUE (10F) >", "< P2 INF + TEMPS >", "< VIE+SUPER INF >",
+        "ENTRAIN. OFF", "< TOUT + HITBOX >", "< HITBOX SEUL >", "< INP + FRAMEDATA >", "< MINIMAL >",
+        "SAUVER", "VIDE", "FRAME ", "SAUV. PPM", "HARDWARE F2", "REBOOT CPS-2", "QUITTER",
+        "EDITER JOUEUR", "< JOUEUR 1 >", "< JOUEUR 2 >",
+        "POING LEGER", "POING MOYEN", "POING FORT",
+        "PIED LEGER", "PIED MOYEN", "PIED FORT",
+        "ASSIST 1 / 3P", "ASSIST 2 / 3K", "START", "CREDIT / SELECT",
+        "REINITIALISER", "RETOUR AU MENU",
+    },
+    // 4: DEUTSCH
+    {
+        "de", "< DEUTSCH >",
+        "START HALTEN: MENU",
+        "X-MEN VS. SF - SCHNELLMENU",
+        "H/R:NAV L/R:WERT A/ENT:OK B/ESC:ENDE",
+        "TASTEN CONFIG - SPIELER 1",
+        "TASTEN CONFIG - SPIELER 2",
+        "ENT/A:BELEG L/R:WECHS B/ESC:ZUR.",
+        "GAMEPAD-TASTE DRUECKEN (ESC:ABBR)",
+        "[TASTE DRUCK.]",
+        "GESPEICHERT!", "FRAME GESIC. ", "FRAME GELAD. ", "KEIN SPIELSTAND", "BILD GESPEICHERT!",
+        "P1 STANDARD", "P2 STANDARD", "ABGEBROCHEN", "BELEGT -> ", "ZEIT ABGELAUFEN",
+        "WEITERSPIELEN", "SPRACHE", "VIDEOFILTER", "CRT-SHADER", "BILDFORMAT",
+        "ANZEIGEMODUS", "AUFLOESUNG", "QSOUND-AUDIO", "USB-GAMEPADS", "TASTEN CONFIG",
+        "GEHEIME CHARS", "GEHEIM-BOOST", "SF3 PARRY", "TRAINING", "TRAINING HUD",
+        "TEAM-MODUS", "SPEICHERN (F5)", "LADEN (F7)", "SCREENSHOT", "CPS-2 TESTMENU",
+        "NEUSTARTEN", "BEENDEN",
+        "< AUS >", "< VOLLBILD >", "< FENSTER >", "< STUMM >", "< EIN (48KHZ) >",
+        "< GETAUSCHT P2/1 >", "< NORMAL P1/P2 >", "P1/P2 EDIT >",
+        "< EIN (AKUMA L/R) >", "< AUS (ARCADE) >", "DEAKTIV.", "< EIN (+SCH/TEM) >", "< AUS (NORMAL) >",
+        "< LEICHT (15F) >", "< KLASSIK (10F) >", "< P2 INF + ZEIT >", "< KP+SUPER INF >",
+        "TRAINING AUS", "< ALLE + HITBOX >", "< NUR HITBOX >", "< INP + FRAMEDATA >", "< MINIMAL >",
+        "SICHERN", "LEER", "FRAME ", "PPM SPEICH.", "HARDWARE F2", "CPS-2 NEUST.", "ENDE",
+        "SPIELER WAEHLEN", "< SPIELER 1 >", "< SPIELER 2 >",
+        "LEICHT. SCHLAG", "MITTL. SCHLAG", "STARK. SCHLAG",
+        "LEICHTER TRITT", "MITTL. TRITT", "STARKER TRITT",
+        "ASSIST 1 / 3P", "ASSIST 2 / 3K", "START", "MUENZE / SELECT",
+        "STANDARDWERTE", "ZURUECK",
+    },
+    // 5: ITALIANO
+    {
+        "it", "< ITALIANO >",
+        "TIENI START: MENU",
+        "X-MEN VS. SF - MENU RAPIDO",
+        "S/G:NAV S/D:IMP A/ENT:OK B/ESC:ESCI",
+        "CONFIG TASTI - GIOCATORE 1",
+        "CONFIG TASTI - GIOCATORE 2",
+        "ENT/A:IMP S/D:CAMB B/ESC:INDIETRO",
+        "PREMI UN TASTO DEL PAD (ESC:ANNUL)",
+        "[PREMI TASTO.]",
+        "IMPOSTAZ. SALVATE", "FRAME SALV. ", "FRAME CARIC. ", "NESSUN SALVATAGGIO", "FOTO SALVATA!",
+        "P1 TASTI RESET", "P2 TASTI RESET", "CATTURA ANNULLATA", "IMP. -> ", "TEMPO SCADUTO",
+        "RIPRENDI GIOCO", "LINGUA", "FILTRO VIDEO", "SHADER CRT", "PROPORZIONI",
+        "SCHERMO", "RISOLUZIONE", "AUDIO QSOUND", "GAMEPAD USB", "CONFIG TASTI",
+        "PERS. SEGRETI", "BOOST SEGRETI", "PARRY SF3", "ALLENAMENTO", "HUD ALLENAM.",
+        "MODALITA TEAM", "SALVA (F5)", "CARICA (F7)", "SCREENSHOT", "MENU TEST CPS-2",
+        "RIAVVIA GIOCO", "ESCI AL DESKTOP",
+        "< SPENTO >", "< SCHERMO INT >", "< FINESTRA >", "< MUTO >", "< SI (48KHZ) >",
+        "< INVERT. P2/P1 >", "< NORMAL P1/P2 >", "MODIF. P1/P2 >",
+        "< SI (AKUMA S/D) >", "< NO (ARCADE) >", "DISATTIV.", "< SI (+DAN/VEL) >", "< NO (NORMALE) >",
+        "< FACILE (15F) >", "< CLASSICO (10F) >", "< P2 INF + TEMPO >", "< VITA+SUPER INF >",
+        "ALLENAM. OFF", "< TUTTO + HITBOX >", "< SOLO HITBOX >", "< INP + FRAMEDATA >", "< MINIMO >",
+        "SALVA", "VUOTO", "FRAME ", "SALVA PPM", "HARDWARE F2", "RIAVV. CPS-2", "ESCI",
+        "MOD. GIOCATORE", "< GIOCATORE 1 >", "< GIOCATORE 2 >",
+        "PUGNO LEGGERO", "PUGNO MEDIO", "PUGNO FORTE",
+        "CALCIO LEGGERO", "CALCIO MEDIO", "CALCIO FORTE",
+        "ASSIST 1 / 3P", "ASSIST 2 / 3K", "START", "GETTONE / SEL",
+        "RIPRISTINA DEF.", "TORNA AL MENU",
+    },
+}};
+
+[[nodiscard]] const UiStrings& ui_str(UiLanguage lang) noexcept {
+    const int idx = static_cast<int>(lang);
+    if (idx >= 0 && idx < kUiLanguageCount) {
+        return kUiStrings[static_cast<std::size_t>(idx)];
+    }
+    return kUiStrings[0];
+}
+
 } // namespace
+
+const char* ui_toast_label(UiLanguage lang, UiToast id) noexcept {
+    const auto& s = ui_str(lang);
+    switch (id) {
+        case UiToast::SettingsSaved: return s.toast_settings_saved;
+        case UiToast::SavedFrame:    return s.toast_saved_frame;
+        case UiToast::LoadedFrame:   return s.toast_loaded_frame;
+        case UiToast::NoSaveState:   return s.toast_no_savestate;
+        case UiToast::ShotSaved:     return s.toast_shot_saved;
+    }
+    return s.toast_settings_saved;
+}
 
 bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) noexcept {
     try {
@@ -173,7 +471,14 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
             const std::string k = trim(t.substr(0, eq));
             const std::string v = trim(t.substr(eq + 1));
 
-            if (k == "filter") {
+            if (k == "language") {
+                if (v == "pt") out.language = UiLanguage::Portuguese;
+                else if (v == "es") out.language = UiLanguage::Spanish;
+                else if (v == "fr") out.language = UiLanguage::French;
+                else if (v == "de") out.language = UiLanguage::German;
+                else if (v == "it") out.language = UiLanguage::Italian;
+                else out.language = UiLanguage::English;
+            } else if (k == "filter") {
                 if (v == "bilinear") out.filter_mode = FilterMode::Bilinear;
                 else if (v == "sharp") out.filter_mode = FilterMode::SharpBilinear;
                 else out.filter_mode = FilterMode::Nearest;
@@ -272,6 +577,7 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                            : "off";
             const char* tm = (cfg.team_mode == TeamMode::Mvc2_3v3) ? "3v3" : "2v2";
             ofs << "# XMVSF Native Runtime User Settings\n"
+                << "language=" << ui_str(cfg.language).code << "\n"
                 << "filter=" << fl << "\n"
                 << "crt=" << cr << "\n"
                 << "aspect=" << as << "\n"
@@ -373,38 +679,43 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             }
             return MenuAction::None;
 
-        case 1: // Video Filter
+        case 1: // UI Language (EN / PT / ES / FR / DE / IT)
+            cfg.language = static_cast<UiLanguage>(
+                step_mod(static_cast<int>(cfg.language), (dir == 0 ? 1 : dir), kUiLanguageCount));
+            return MenuAction::SettingsChanged;
+
+        case 2: // Video Filter
             cfg.filter_mode = static_cast<FilterMode>(
                 step_mod(static_cast<int>(cfg.filter_mode), (dir == 0 ? 1 : dir), 3));
             return MenuAction::SettingsChanged;
 
-        case 2: // CRT Shader
+        case 3: // CRT Shader
             cfg.crt_mode = static_cast<CrtMode>(
                 step_mod(static_cast<int>(cfg.crt_mode), (dir == 0 ? 1 : dir), 3));
             return MenuAction::SettingsChanged;
 
-        case 3: // Aspect Ratio
+        case 4: // Aspect Ratio
             cfg.aspect_mode = static_cast<AspectMode>(
                 step_mod(static_cast<int>(cfg.aspect_mode), (dir == 0 ? 1 : dir), 3));
             return MenuAction::SettingsChanged;
 
-        case 4: // Fullscreen
+        case 5: // Fullscreen
             cfg.fullscreen = !cfg.fullscreen;
             return MenuAction::SettingsChanged;
 
-        case 5: // Logical Resolution (384x224 vs 480x224 Widescreen)
+        case 6: // Logical Resolution (384x224 vs 480x224 Widescreen)
             cfg.widescreen = !cfg.widescreen;
             return MenuAction::SettingsChanged;
 
-        case 6: // Audio QSound
+        case 7: // Audio QSound
             cfg.audio_muted = !cfg.audio_muted;
             return MenuAction::SettingsChanged;
 
-        case 7: // Gamepad Assignment
+        case 8: // Gamepad Assignment
             cfg.swap_pads = !cfg.swap_pads;
             return MenuAction::SettingsChanged;
 
-        case 8: // Button Config Sub-Menu (P1 / P2)
+        case 9: // Button Config Sub-Menu (P1 / P2)
             if (dir == 0) {
                 in_btn_config_ = true;
                 capturing_ = false;
@@ -412,25 +723,25 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             }
             return MenuAction::None;
 
-        case 9: // Secret Roster (Akuma Left=Zero Chun-Li, Right=Shadow)
+        case 10: // Secret Roster (Akuma Left=Zero Chun-Li, Right=Shadow)
             cfg.secret_roster = !cfg.secret_roster;
             return MenuAction::SettingsChanged;
 
-        case 10: // Secret Character Boost (+DMG / +Super Meter)
+        case 11: // Secret Character Boost (+DMG / +Super Meter)
             cfg.secret_boost = !cfg.secret_boost;
             return MenuAction::SettingsChanged;
 
-        case 11: // SF3: 3rd Strike Parry Mode (Off / Classic 10f / Easy 15f)
+        case 12: // SF3: 3rd Strike Parry Mode (Off / Classic 10f / Easy 15f)
             cfg.parry_mode = static_cast<ParryMode>(
                 step_mod(static_cast<int>(cfg.parry_mode), (dir == 0 ? 1 : dir), 3));
             return MenuAction::SettingsChanged;
 
-        case 12: // Training Mode (Off / P2 Infinite HP + Timer / Full HP + Super)
+        case 13: // Training Mode (Off / P2 Infinite HP + Timer / Full HP + Super)
             cfg.training_mode = static_cast<TrainingMode>(
                 step_mod(static_cast<int>(cfg.training_mode), (dir == 0 ? 1 : dir), 3));
             return MenuAction::SettingsChanged;
 
-        case 13: { // Training Pro Display (INP+FD / ALL+BOXES / BOXES ONLY / OFF)
+        case 14: { // Training Pro Display (INP+FD / ALL+BOXES / BOXES ONLY / OFF)
             int preset = 0;
             if (cfg.training_hitboxes && (cfg.training_inputs || cfg.training_framedata)) preset = 1;
             else if (cfg.training_hitboxes) preset = 2;
@@ -442,38 +753,38 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             return MenuAction::SettingsChanged;
         }
 
-        case 14: // Team Mode (2v2 Arcade / 3v3 MvC2)
+        case 15: // Team Mode (2v2 Arcade / 3v3 MvC2)
             cfg.team_mode = (cfg.team_mode == TeamMode::Mvc2_3v3)
                 ? TeamMode::Arcade2v2 : TeamMode::Mvc2_3v3;
             return MenuAction::SettingsChanged;
 
-        case 15: // Save State
+        case 16: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 16: // Load State
+        case 17: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 17: // Screenshot
+        case 18: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 18: // CPS-2 Test Menu
+        case 19: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 19: // Reset Game
+        case 20: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 20: // Quit
+        case 21: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -507,8 +818,9 @@ MenuAction OverlayMenu::activate_or_adjust_btn_config(int item, int dir, Runtime
     }
     if (item == 11) { // Reset Defaults
         if (dir == 0) {
+            const auto& ls = ui_str(cfg.language);
             cfg.pad_maps[static_cast<std::size_t>(btn_player_)] = GamepadButtonMap::default_capcom();
-            set_toast(btn_player_ == 0 ? "P1 BUTTONS RESET" : "P2 BUTTONS RESET");
+            set_toast(btn_player_ == 0 ? ls.toast_p1_reset : ls.toast_p2_reset);
             return MenuAction::SettingsChanged;
         }
         return MenuAction::None;
@@ -550,21 +862,22 @@ MenuAction OverlayMenu::update_menu_input(
 
     // Interactive Button Capture mode ("PRESS BUTTON...")
     if (in_btn_config_ && capturing_) {
+        const auto& ls = ui_str(cfg.language);
         MenuAction action = MenuAction::None;
         if (key_cancel) {
             capturing_ = false;
             capture_timeout_ = 0;
-            set_toast("CAPTURE CANCELLED");
+            set_toast(ls.toast_cap_cancel);
         } else if (captured_ctrl != PadControl::None) {
             const auto act = static_cast<GameButtonAction>(std::clamp(btn_selected_ - 1, 0, 9));
             cfg.pad_maps[static_cast<std::size_t>(btn_player_)].bind_with_swap(act, captured_ctrl);
             capturing_ = false;
             capture_timeout_ = 0;
-            set_toast(std::string("BOUND -> ") + pad_control_name(captured_ctrl));
+            set_toast(std::string(ls.toast_bound_prefix) + pad_control_name(captured_ctrl));
             action = MenuAction::SettingsChanged;
         } else if (--capture_timeout_ <= 0) {
             capturing_ = false;
-            set_toast("CAPTURE TIMEOUT");
+            set_toast(ls.toast_cap_timeout);
         }
         prev_up_ = up;
         prev_down_ = down;
@@ -636,15 +949,18 @@ void OverlayMenu::render_rgba(
     std::vector<u8>& out_rgba) const {
     const int W = kCanvasWidth;
     const int H = kCanvasHeight;
+    const auto& ls = ui_str(cfg.language);
     out_rgba.assign(static_cast<std::size_t>(W) * static_cast<std::size_t>(H) * 4u, 0u);
 
     // Case 1: Compact "HOLD START FOR MENU" progress pill during active gameplay (0.5s .. 3.0s)
     if (!open_) {
         if (hold_frames_ < kHoldShowBarFrames) return;
-        const int bx = 104, by = 188, bw = 176, bh = 24;
+        const int bx = 100, by = 188, bw = 184, bh = 24;
         fill_rect(out_rgba, W, H, bx, by, bw, bh, Color{10, 16, 36, 210});
         stroke_rect(out_rgba, W, H, bx, by, bw, bh, Color{245, 200, 48, 255});
-        draw_text(out_rgba, W, H, bx + 12, by + 4, "HOLD START: MENU", Color{255, 240, 140, 255});
+        const std::string htxt(ls.hold_start);
+        const int tx = bx + std::max(6, (bw - static_cast<int>(htxt.size()) * 8) / 2);
+        draw_text(out_rgba, W, H, tx, by + 4, htxt, Color{255, 240, 140, 255});
         const float pct = std::clamp(
             static_cast<float>(hold_frames_) / static_cast<float>(kHoldTriggerFrames), 0.0f, 1.0f);
         const int bar_w = bw - 16;
@@ -667,7 +983,7 @@ void OverlayMenu::render_rgba(
     fill_rect(out_rgba, W, H, px + 3, py + 3, pw - 6, 11, Color{24, 46, 96, 240});
     if (in_btn_config_) {
         draw_text(out_rgba, W, H, px + 14, py + 5,
-                  btn_player_ == 0 ? "BUTTON CONFIG - PLAYER 1" : "BUTTON CONFIG - PLAYER 2",
+                  btn_player_ == 0 ? ls.header_btn_p1 : ls.header_btn_p2,
                   Color{255, 224, 72, 255});
 
         const auto& bmap = cfg.pad_maps[static_cast<std::size_t>(btn_player_)];
@@ -677,24 +993,24 @@ void OverlayMenu::render_rgba(
         };
         auto fmt_bind = [&](int row_idx, GameButtonAction act) -> std::string {
             if (capturing_ && btn_selected_ == row_idx) {
-                return "[PRESS BTN...]";
+                return ls.press_btn_prompt;
             }
             return std::string("< ") + pad_control_name(bmap.get(act)) + " >";
         };
         const std::array<BtnRow, kBtnConfigItemCount> brows = {{
-            {"EDIT PLAYER",     btn_player_ == 0 ? "< PLAYER 1 >" : "< PLAYER 2 >"},
-            {"LIGHT PUNCH",     fmt_bind(1,  GameButtonAction::Lp)},
-            {"MEDIUM PUNCH",    fmt_bind(2,  GameButtonAction::Mp)},
-            {"HEAVY PUNCH",     fmt_bind(3,  GameButtonAction::Hp)},
-            {"LIGHT KICK",      fmt_bind(4,  GameButtonAction::Lk)},
-            {"MEDIUM KICK",     fmt_bind(5,  GameButtonAction::Mk)},
-            {"HEAVY KICK",      fmt_bind(6,  GameButtonAction::Hk)},
-            {"ASSIST 1 / 3P",   fmt_bind(7,  GameButtonAction::Assist1)},
-            {"ASSIST 2 / 3K",   fmt_bind(8,  GameButtonAction::Assist2)},
-            {"START",           fmt_bind(9,  GameButtonAction::Start)},
-            {"COIN / SELECT",   fmt_bind(10, GameButtonAction::Coin)},
-            {"RESET DEFAULTS",  "CAPCOM 6-BTN"},
-            {"BACK TO MENU",    ""},
+            {ls.b_edit_player, btn_player_ == 0 ? ls.b_player1 : ls.b_player2},
+            {ls.b_lp,          fmt_bind(1,  GameButtonAction::Lp)},
+            {ls.b_mp,          fmt_bind(2,  GameButtonAction::Mp)},
+            {ls.b_hp,          fmt_bind(3,  GameButtonAction::Hp)},
+            {ls.b_lk,          fmt_bind(4,  GameButtonAction::Lk)},
+            {ls.b_mk,          fmt_bind(5,  GameButtonAction::Mk)},
+            {ls.b_hk,          fmt_bind(6,  GameButtonAction::Hk)},
+            {ls.b_a1,          fmt_bind(7,  GameButtonAction::Assist1)},
+            {ls.b_a2,          fmt_bind(8,  GameButtonAction::Assist2)},
+            {ls.b_start,       fmt_bind(9,  GameButtonAction::Start)},
+            {ls.b_coin,        fmt_bind(10, GameButtonAction::Coin)},
+            {ls.b_reset,       "CAPCOM 6-BTN"},
+            {ls.b_back,        ""},
         }};
 
         const int list_y = py + 20;
@@ -725,19 +1041,19 @@ void OverlayMenu::render_rgba(
 
         fill_rect(out_rgba, W, H, px + 3, py + ph - 17, pw - 6, 14, Color{10, 16, 32, 235});
         if (capturing_) {
-            draw_text(out_rgba, W, H, px + 14, py + ph - 14,
-                      "PRESS ANY PAD BUTTON (ESC: CANCEL)", Color{255, 224, 96, 255});
+            draw_text(out_rgba, W, H, px + 10, py + ph - 14,
+                      ls.footer_capture, Color{255, 224, 96, 255});
         } else if (toast_timer_ > 0 && !toast_msg_.empty()) {
             --toast_timer_;
             draw_text(out_rgba, W, H, px + 10, py + ph - 14, toast_msg_, Color{110, 255, 148, 255});
         } else {
-            draw_text(out_rgba, W, H, px + 14, py + ph - 14,
-                      "ENT/A:BIND LT/RT:CYCLE B/ESC:BACK", Color{170, 202, 238, 255});
+            draw_text(out_rgba, W, H, px + 10, py + ph - 14,
+                      ls.footer_btn, Color{170, 202, 238, 255});
         }
         return;
     }
 
-    draw_text(out_rgba, W, H, px + 14, py + 5, "X-MEN VS. SF - QUICK MENU", Color{255, 224, 72, 255});
+    draw_text(out_rgba, W, H, px + 14, py + 5, ls.header_main, Color{255, 224, 72, 255});
 
     // Build rows
     const char* filter_str = (cfg.filter_mode == FilterMode::Bilinear) ? "< BILINEAR >"
@@ -745,36 +1061,37 @@ void OverlayMenu::render_rgba(
                            : "< NEAREST >";
     const char* crt_str = (cfg.crt_mode == CrtMode::Scanlines) ? "< SCANLINES >"
                         : (cfg.crt_mode == CrtMode::CrtCabinet) ? "< CRT CABINET >"
-                        : "< OFF >";
+                        : ls.v_off;
     const char* aspect_str = (cfg.aspect_mode == AspectMode::Arcade4x3) ? "< ARCADE 4:3 >"
                            : (cfg.aspect_mode == AspectMode::Stretch) ? "< STRETCH >"
                            : "< NATIVE >";
-    const char* fs_str = cfg.fullscreen ? "< FULLSCREEN >" : "< WINDOWED >";
+    const char* fs_str = cfg.fullscreen ? ls.v_fullscreen : ls.v_windowed;
     const char* res_str = cfg.widescreen ? "< 480X224 WIDE >" : "< 384X224 ORIG >";
     const char* aud_str = !status.audio_available ? "N/A"
-                        : (cfg.audio_muted ? "< MUTED >" : "< ON (48KHZ) >");
-    const char* pad_str = cfg.swap_pads ? "< SWAPPED P2/P1 >" : "< NORMAL P1/P2 >";
-    const char* sec_str = cfg.secret_roster ? "< ON (AKUMA L/R) >" : "< OFF (ARCADE) >";
-    const char* bst_str = !cfg.secret_roster ? "DISABLED"
-                        : (cfg.secret_boost ? "< ON (+DMG/SPD) >" : "< OFF (NORMAL) >");
-    const char* pry_str = (cfg.parry_mode == ParryMode::Off) ? "< OFF (ARCADE) >"
-                        : (cfg.parry_mode == ParryMode::Easy) ? "< EASY (15F) >"
-                        : "< CLASSIC (10F) >";
-    const char* trn_str = (cfg.training_mode == TrainingMode::P2Infinite) ? "< P2 INF + TIME >"
-                        : (cfg.training_mode == TrainingMode::Full) ? "< FULL HP+SUPER >"
-                        : "< OFF (ARCADE) >";
-    const char* tdsp_str = (cfg.training_mode == TrainingMode::Off) ? "TRAINING OFF"
-                         : (cfg.training_hitboxes && (cfg.training_inputs || cfg.training_framedata)) ? "< ALL + HITBOX >"
-                         : cfg.training_hitboxes ? "< HITBOX ONLY >"
-                         : (cfg.training_inputs || cfg.training_framedata) ? "< INP + FRAMEDATA >"
-                         : "< MINIMAL >";
+                        : (cfg.audio_muted ? ls.v_muted : ls.v_audio_on);
+    const char* pad_str = cfg.swap_pads ? ls.v_pad_swap : ls.v_pad_norm;
+    const char* sec_str = cfg.secret_roster ? ls.v_sec_on : ls.v_off_arcade;
+    const char* bst_str = !cfg.secret_roster ? ls.v_disabled
+                        : (cfg.secret_boost ? ls.v_bst_on : ls.v_off_normal);
+    const char* pry_str = (cfg.parry_mode == ParryMode::Off) ? ls.v_off_arcade
+                        : (cfg.parry_mode == ParryMode::Easy) ? ls.v_parry_easy
+                        : ls.v_parry_classic;
+    const char* trn_str = (cfg.training_mode == TrainingMode::P2Infinite) ? ls.v_trn_p2
+                        : (cfg.training_mode == TrainingMode::Full) ? ls.v_trn_full
+                        : ls.v_off_arcade;
+    const char* tdsp_str = (cfg.training_mode == TrainingMode::Off) ? ls.v_trn_off
+                         : (cfg.training_hitboxes && (cfg.training_inputs || cfg.training_framedata)) ? ls.v_tdsp_all
+                         : cfg.training_hitboxes ? ls.v_tdsp_box
+                         : (cfg.training_inputs || cfg.training_framedata) ? ls.v_tdsp_inp
+                         : ls.v_tdsp_min;
     const char* team_str = (cfg.team_mode == TeamMode::Mvc2_3v3) ? "< 3V3 MVC2 >" : "< 2V2 ARCADE >";
 
     char load_val[32]{};
     if (status.has_savestate) {
-        std::snprintf(load_val, sizeof(load_val), "FRAME %llu", static_cast<unsigned long long>(status.saved_frame));
+        std::snprintf(load_val, sizeof(load_val), "%s%llu",
+                      ls.v_frame_prefix, static_cast<unsigned long long>(status.saved_frame));
     } else {
-        std::snprintf(load_val, sizeof(load_val), "EMPTY");
+        std::snprintf(load_val, sizeof(load_val), "%s", ls.v_empty);
     }
 
     struct Row {
@@ -782,49 +1099,72 @@ void OverlayMenu::render_rgba(
         std::string value;
     };
     const std::array<Row, kItemCount> rows = {{
-        {"RESUME GAME",     ""},
-        {"VIDEO FILTER",    filter_str},
-        {"CRT SHADER",      crt_str},
-        {"ASPECT RATIO",    aspect_str},
-        {"DISPLAY MODE",    fs_str},
-        {"RESOLUTION",      res_str},
-        {"QSOUND AUDIO",    aud_str},
-        {"USB GAMEPADS",    pad_str},
-        {"BUTTON CONFIG",   "EDIT P1/P2 >"},
-        {"SECRET ROSTER",   sec_str},
-        {"SECRET BOOST",    bst_str},
-        {"SF3 PARRY",       pry_str},
-        {"TRAINING MODE",   trn_str},
-        {"TRAIN DISPLAY",   tdsp_str},
-        {"TEAM MODE",       team_str},
-        {"SAVE STATE (F5)", "CAPTURE"},
-        {"LOAD STATE (F7)", load_val},
-        {"SCREENSHOT",      "SAVE PPM"},
-        {"CPS-2 TEST MENU", "HARDWARE F2"},
-        {"RESET GAME",      "REBOOT CPS-2"},
-        {"QUIT TO DESKTOP", "EXIT"},
+        {ls.m_resume,        ""},
+        {ls.m_language,      ls.lang_value},
+        {ls.m_filter,        filter_str},
+        {ls.m_crt,           crt_str},
+        {ls.m_aspect,        aspect_str},
+        {ls.m_display,       fs_str},
+        {ls.m_resolution,    res_str},
+        {ls.m_audio,         aud_str},
+        {ls.m_gamepads,      pad_str},
+        {ls.m_btn_config,    ls.v_edit_pads},
+        {ls.m_secret_roster, sec_str},
+        {ls.m_secret_boost,  bst_str},
+        {ls.m_parry,         pry_str},
+        {ls.m_training,      trn_str},
+        {ls.m_train_disp,    tdsp_str},
+        {ls.m_team_mode,     team_str},
+        {ls.m_save_state,    ls.v_capture},
+        {ls.m_load_state,    load_val},
+        {ls.m_screenshot,    ls.v_save_ppm},
+        {ls.m_test_menu,     ls.v_hw_f2},
+        {ls.m_reset,         ls.v_reboot},
+        {ls.m_quit,          ls.v_exit},
     }};
 
-    const int list_y = py + 15;
-    const int row_h = 9;
-    for (int i = 0; i < kItemCount; ++i) {
-        const int ry = list_y + i * row_h;
+    // Smooth scrolling viewport so all 22 items breathe cleanly with 10px rows and never touch the footer
+    if (selected_ < scroll_offset_) {
+        scroll_offset_ = selected_;
+    } else if (selected_ >= scroll_offset_ + kVisibleRows) {
+        scroll_offset_ = selected_ - kVisibleRows + 1;
+    }
+    scroll_offset_ = std::clamp(scroll_offset_, 0, std::max(0, kItemCount - kVisibleRows));
+
+    const int list_y = py + 18;
+    const int row_h = 10;
+    const int list_w = pw - 18; // Leave 6px room for vertical scrollbar on the right
+    for (int vis = 0; vis < kVisibleRows && (scroll_offset_ + vis) < kItemCount; ++vis) {
+        const int i = scroll_offset_ + vis;
+        const int ry = list_y + vis * row_h;
         const bool sel = (i == selected_);
         if (sel) {
-            fill_rect(out_rgba, W, H, px + 6, ry - 1, pw - 12, row_h, Color{38, 92, 168, 225});
-            stroke_rect(out_rgba, W, H, px + 6, ry - 1, pw - 12, row_h, Color{255, 224, 72, 230});
+            fill_rect(out_rgba, W, H, px + 6, ry - 1, list_w, row_h, Color{38, 92, 168, 225});
+            stroke_rect(out_rgba, W, H, px + 6, ry - 1, list_w, row_h, Color{255, 224, 72, 230});
         }
         const Color lbl_col = sel ? Color{255, 240, 110, 255} : Color{216, 228, 248, 255};
         const Color val_col = sel ? Color{120, 248, 255, 255} : Color{148, 192, 236, 255};
         if (sel) {
-            draw_text(out_rgba, W, H, px + 10, ry + 1, ">", Color{255, 224, 72, 255});
+            draw_text(out_rgba, W, H, px + 9, ry + 1, ">", Color{255, 224, 72, 255});
         }
-        draw_text(out_rgba, W, H, px + 20, ry + 1, rows[static_cast<std::size_t>(i)].label, lbl_col);
+        draw_text(out_rgba, W, H, px + 18, ry + 1, rows[static_cast<std::size_t>(i)].label, lbl_col);
         if (!rows[static_cast<std::size_t>(i)].value.empty()) {
             const auto& val = rows[static_cast<std::size_t>(i)].value;
-            const int vx = px + pw - 14 - static_cast<int>(val.size()) * 8;
+            const int vx = px + 6 + list_w - 6 - static_cast<int>(val.size()) * 8;
             draw_text(out_rgba, W, H, vx, ry + 1, val, val_col);
         }
+    }
+
+    // Crisp vertical scrollbar indicator on the right edge
+    if (kItemCount > kVisibleRows) {
+        const int sb_x = px + pw - 9;
+        const int sb_y = list_y;
+        const int sb_h = kVisibleRows * row_h - 2;
+        fill_rect(out_rgba, W, H, sb_x, sb_y, 3, sb_h, Color{24, 38, 72, 200});
+        const int thumb_h = std::max(16, (sb_h * kVisibleRows) / kItemCount);
+        const int max_off = kItemCount - kVisibleRows;
+        const int thumb_y = sb_y + ((sb_h - thumb_h) * scroll_offset_) / max_off;
+        fill_rect(out_rgba, W, H, sb_x, thumb_y, 3, thumb_h, Color{96, 212, 255, 240});
     }
 
     // Footer / Toast status bar
@@ -833,9 +1173,8 @@ void OverlayMenu::render_rgba(
         --toast_timer_;
         draw_text(out_rgba, W, H, px + 10, py + ph - 14, toast_msg_, Color{110, 255, 148, 255});
     } else {
-        draw_text(out_rgba, W, H, px + 14, py + ph - 14,
-                  "UP/DN:NAV LT/RT:SET A/ENT:OK B/ESC:EXIT",
-                  Color{164, 186, 218, 255});
+        draw_text(out_rgba, W, H, px + 10, py + ph - 14,
+                  ls.footer_main, Color{164, 186, 218, 255});
     }
 }
 

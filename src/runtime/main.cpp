@@ -728,12 +728,12 @@ int main(int argc, char** argv) {
                             secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
                             video.upload_palette(live_pal);
                             video.upload_indexed_frame(fb, logical_w, logical_h);
-                            menu.set_toast("SETTINGS SAVED");
+                            menu.set_toast(hal::ui_toast_label(rt_cfg.language, hal::UiToast::SettingsSaved));
                             break;
                         }
                         case hal::MenuAction::SaveState:
                             saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team);
-                            menu.set_toast("SAVED FRAME " + std::to_string(frame));
+                            menu.set_toast(std::string(hal::ui_toast_label(rt_cfg.language, hal::UiToast::SavedFrame)) + std::to_string(frame));
                             break;
                         case hal::MenuAction::LoadState:
                             if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team)) {
@@ -748,15 +748,15 @@ int main(int argc, char** argv) {
                                 secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
                                 video.upload_palette(live_pal);
                                 video.upload_indexed_frame(fb, logical_w, logical_h);
-                                menu.set_toast("LOADED FRAME " + std::to_string(frame));
+                                menu.set_toast(std::string(hal::ui_toast_label(rt_cfg.language, hal::UiToast::LoadedFrame)) + std::to_string(frame));
                             } else {
-                                menu.set_toast("NO SAVE STATE YET");
+                                menu.set_toast(hal::ui_toast_label(rt_cfg.language, hal::UiToast::NoSaveState));
                             }
                             break;
                         case hal::MenuAction::Screenshot: {
                             const fs::path shot = assets_dir / ("frame_native_" + std::to_string(frame) + ".ppm");
                             if (hal::PpuRenderer::write_frame_ppm(shot, fb, logical_w, logical_h, live_pal, err)) {
-                                menu.set_toast("SHOT SAVED!");
+                                menu.set_toast(hal::ui_toast_label(rt_cfg.language, hal::UiToast::ShotSaved));
                             }
                             break;
                         }

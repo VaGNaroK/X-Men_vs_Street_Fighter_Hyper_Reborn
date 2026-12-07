@@ -577,7 +577,8 @@ int test_gamepad_and_2p_input() {
     CHECK(menu.update_gameplay_hold(true)); // Exact 180th frame (3.0s) opens the Pause Menu!
     CHECK(menu.is_open());
 
-    // Release Start, then press Down -> Right to change Video Filter (Nearest -> Bilinear)
+    // Release Start, press Down -> Right on item 1 (Language: English -> Portuguese),
+    // then Down -> Right on item 2 (Video Filter: Nearest -> Bilinear)
     hal::RuntimeConfig cfg{};
     hal::InputState mi{};
     CHECK(menu.update_menu_input(mi, false, false, cfg) == hal::MenuAction::None);
@@ -587,17 +588,29 @@ int test_gamepad_and_2p_input() {
     mi.p1.down = false;
     mi.p1.right = true;
     CHECK(menu.update_menu_input(mi, false, false, cfg) == hal::MenuAction::SettingsChanged);
+    CHECK(cfg.language == hal::UiLanguage::Portuguese);
+    mi.p1.right = false;
+    mi.p1.down = true;
+    CHECK(menu.update_menu_input(mi, false, false, cfg) == hal::MenuAction::None);
+    CHECK(menu.selected_index() == 2);
+    mi.p1.down = false;
+    mi.p1.right = true;
+    CHECK(menu.update_menu_input(mi, false, false, cfg) == hal::MenuAction::SettingsChanged);
     CHECK(cfg.filter_mode == hal::FilterMode::Bilinear);
 
-    // Render RGBA8 overlay canvas
+    // Render RGBA8 overlay canvas in all 6 supported languages
     std::vector<u8> rgba;
     hal::MenuStatusInfo st{};
     st.audio_available = true;
-    menu.render_rgba(cfg, st, rgba);
-    CHECK(rgba.size() == static_cast<std::size_t>(hal::OverlayMenu::kCanvasWidth * hal::OverlayMenu::kCanvasHeight * 4));
-    CHECK(rgba[3] > 0u); // Non-transparent backdrop
+    for (int l = 0; l < hal::kUiLanguageCount; ++l) {
+        hal::RuntimeConfig lcfg = cfg;
+        lcfg.language = static_cast<hal::UiLanguage>(l);
+        menu.render_rgba(lcfg, st, rgba);
+        CHECK(rgba.size() == static_cast<std::size_t>(hal::OverlayMenu::kCanvasWidth * hal::OverlayMenu::kCanvasHeight * 4));
+        CHECK(rgba[3] > 0u); // Non-transparent backdrop
+    }
 
-    // Config INI save -> load roundtrip
+    // Config INI save -> load roundtrip (including language=pt)
     cfg.crt_mode = hal::CrtMode::CrtCabinet;
     cfg.aspect_mode = hal::AspectMode::Arcade4x3;
     cfg.widescreen = true;
@@ -609,6 +622,7 @@ int test_gamepad_and_2p_input() {
     CHECK(hal::save_runtime_config(tmp_ini, cfg));
     hal::RuntimeConfig loaded{};
     CHECK(hal::load_runtime_config(tmp_ini, loaded));
+    CHECK(loaded.language == hal::UiLanguage::Portuguese);
     CHECK(loaded.filter_mode == hal::FilterMode::Bilinear);
     CHECK(loaded.crt_mode == hal::CrtMode::CrtCabinet);
     CHECK(loaded.aspect_mode == hal::AspectMode::Arcade4x3);
@@ -1991,14 +2005,14 @@ int test_button_config_menu() {
     hal::InputState idle{};
     // Release initial edge latch
     (void)menu.update_menu_input(idle, false, false, cfg_load);
-    // Navigate down 8 times to item 8 (BUTTON CONFIG)
-    for (int i = 0; i < 8; ++i) {
+    // Navigate down 9 times to item 9 (BUTTON CONFIG)
+    for (int i = 0; i < 9; ++i) {
         hal::InputState dn{};
         dn.p1.down = true;
         (void)menu.update_menu_input(dn, false, false, cfg_load);
         (void)menu.update_menu_input(idle, false, false, cfg_load);
     }
-    CHECK(menu.selected_index() == 8);
+    CHECK(menu.selected_index() == 9);
     // Confirm -> enters BUTTON CONFIG sub-menu
     (void)menu.update_menu_input(idle, true, false, cfg_load);
     (void)menu.update_menu_input(idle, false, false, cfg_load);
