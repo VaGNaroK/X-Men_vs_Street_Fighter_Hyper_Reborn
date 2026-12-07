@@ -31,11 +31,13 @@ constexpr std::array<u32, 2> kAddrPartnerBase  = {0xFF4800u, 0xFF4C00u};
 constexpr std::array<u32, 2> kAddrPartnerCram  = {0x914240u, 0x9142A0u};
 
 // 008: Virtual 3rd Fighter hardware slots & dedicated CRAM OBJ palette blocks (sub_0100E2).
+// P1 Partner 2 uses Palettes 28..30 (0x914380..0x9143DF, $48 = 16) which are 100% free of
+// Capcom's battle VFX / floor impact craters / Super Flash / TV Studio cameraman (Pal 24..27)!
 constexpr std::array<u32, 2> kAddrExtPartnerBase = {0x00FE0000u, 0x00FE0400u};
-constexpr std::array<u32, 2> kAddrExtPartnerCram = {0x00914300u, 0x00914360u};
+constexpr std::array<u32, 2> kAddrExtPartnerCram = {0x00914380u, 0x00914360u};
 constexpr u32 kOffPaletteSlot = 0x0048u; // byte: OBJ palette index ($48)
 constexpr u32 kOffPaletteFlag = 0x004Au; // byte: $4A (0xFF = dedicated palette)
-constexpr u8 kPaletteSlotP1Partner2 = 12u;
+constexpr u8 kPaletteSlotP1Partner2 = 16u;
 constexpr u8 kPaletteSlotP2Partner2 = 15u;
 // Mirror table verified in sub_00FF98: P1=[0xFF50B0, 0xFF50B2], P2=[0xFF50B4, 0xFF50B6]
 constexpr u32 kAddrTeamCharMirrorBase = 0xFF50B0u;

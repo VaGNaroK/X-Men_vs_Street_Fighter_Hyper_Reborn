@@ -1428,9 +1428,9 @@ int test_mvc2_team_hyper_combo() {
     CHECK(mvc.active_team_hyper_p2_mask() == 1u);
     CHECK(bus.read16(0xFE000Cu) == static_cast<u16>(320u - 70u));
     CHECK(bus.read8(0xFE0046u) == 0x0Cu); // OBJ priority copied from Point (never 0 behind stage!)
-    CHECK(bus.read8(0xFE0048u) == 12u);  // P1 Partner 2 OBJ palette slot 24..26
+    CHECK(bus.read8(0xFE0048u) == 16u);  // P1 Partner 2 OBJ palette slot 28..30 (0x914380, free of craters/VFX)
     CHECK(bus.read8(0xFE004Au) == 0xFFu);
-    CHECK(bus.read32(0xFE0228u) == 0x914300u);
+    CHECK(bus.read32(0xFE0228u) == 0x914380u);
     // Virtual Partner 2 executes its own ROM non-throw Hyper Combo ($A0=0x2A, $259=0x0C, $4=2 live combat)!
     CHECK(bus.read8(0xFE00A0u) == 0x2Au);
     CHECK(bus.read8(0xFE0259u) == 0x0Cu);
@@ -1452,7 +1452,7 @@ int test_mvc2_team_hyper_combo() {
     //     and Partner 1 ($48=6) stays distinct from Virtual Partner 2 ($48=12) during Triple Hyper.
     CHECK(bus.read32(0xFE008Cu) != 0u);
     CHECK(bus.read8(0xFF4848u) == 6u);
-    CHECK(bus.read8(0xFE0048u) == 12u);
+    CHECK(bus.read8(0xFE0048u) == 16u);
     CHECK(mvc.team(0).team_hyper_p2_attack_frames == 1u);
     mvc.pre_frame(bus);
     mvc.post_frame(bus);
