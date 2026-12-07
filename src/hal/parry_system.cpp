@@ -24,6 +24,7 @@ constexpr u32 kOffPosX         = 0x000Cu; // long: 16.16 X position
 constexpr u32 kOffPosY         = 0x0010u; // long: 16.16 Y position
 constexpr u32 kOffVelX         = 0x0014u; // long: 16.16 X velocity
 constexpr u32 kOffAccX         = 0x0018u; // long: 16.16 X accel
+constexpr u32 kOffCamLayer     = 0x0030u; // byte: camera layer index into 0x01E7EC
 constexpr u32 kOffAnimTimer    = 0x003Eu; // word: animation frame countdown (sub_001AC2)
 constexpr u32 kOffHitstop      = 0x0085u; // byte: hitstop freeze timer (sub_014BA4)
 constexpr u32 kOffStateAction  = 0x00A0u; // byte: 0x24 = Ground Guard, 0x26 = Air Guard
@@ -451,12 +452,38 @@ u8 ParrySystem::post_frame(MemoryBus& bus) noexcept {
         state_.last_parry_kind[pi] = kind;
         ++state_.total_parries;
 
-        // Estimate fighter chest screen position for the electric-cyan Parry spark
-        const i32 world_x = static_cast<i32>(bus.read32(fbase + kOffPosX)) >> 16;
-        const i32 world_y = static_cast<i32>(bus.read32(fbase + kOffPosY)) >> 16;
-        const int cam_x   = static_cast<int>(bus.ppu().obj_x_offset() & 0x3FFu);
-        const int sx      = std::clamp(world_x - cam_x, 36, kCps2NativeWidth - 36);
-        const int sy      = std::clamp(204 - world_y - (kind == 2u ? 22 : 52), 40, 196);
+        // Exact CPS-2 screen projection (verified via sub_01E800 / sub_01DE48 & ppu_renderer.cpp)
+        // so the electric-cyan Parry ring pops right on the DEFENDER's guard hand/chest.
+        const i32 world_x   = static_cast<i32>(static_cast<i16>(bus.read16(fbase + kOffPosX)));
+        const i32 world_y   = static_cast<i32>(static_cast<i16>(bus.read16(fbase + kOffPosY)));
+        const i32 obj_xoffs = static_cast<i32>(bus.ppu().obj_x_offset() & 0x3FFu);
+        const i32 obj_yoffs = static_cast<i32>(bus.ppu().obj_y_offset() & 0x3FFu);
+        i32 cam_x = 0;
+        i32 cam_y = 0;
+        bool has_cam = false;
+        const u8 layer = bus.read8(fbase + kOffCamLayer);
+        if (layer != 0u) {
+            const u32 cam_ptr = bus.read32(0x01E7ECu + static_cast<u32>(layer));
+            if (cam_ptr >= 0xFF0000u && cam_ptr < 0x01000000u) {
+                cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr)));
+                cam_y = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr + 4u)));
+                has_cam = true;
+            }
+        }
+        auto wrap10 = [](i32 v) noexcept -> i32 {
+            v &= 0x3FF;
+            if (v >= 0x300) v -= 0x400;
+            return v;
+        };
+        const bool facing_right = (bus.read8(fbase + kOffFacing) != 0u);
+        const i32 hand_dx = facing_right ? 12 : -12;
+        const i32 chest_dy = (kind == 2u) ? -22 : -52;
+        const i32 raw_x = wrap10((world_x - cam_x) + (64 - obj_xoffs));
+        const i32 raw_y = wrap10((world_y - cam_y) + (16 - obj_yoffs));
+        const int sx = std::clamp((raw_x - 64) + hand_dx, 24, kCps2NativeWidth - 24);
+        const int sy = has_cam
+            ? std::clamp((raw_y - 16) + chest_dy, 32, kCps2NativeHeight - 24)
+            : std::clamp(204 - world_y + chest_dy, 32, kCps2NativeHeight - 24);
         state_.spark_x[pi] = static_cast<i16>(sx);
         state_.spark_y[pi] = static_cast<i16>(sy);
 

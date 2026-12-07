@@ -747,9 +747,26 @@ int test_parry_system() {
     hal::ParrySystem parry;
     parry.set_mode(hal::ParryMode::Classic);
 
+    // Setup stage camera table at ROM 0x01E7EC + layer 4 -> WRAM 0xFF9000 (cam_x=256, cam_y=0)
+    // and P1 on the left side of the screen (pos_x=416, pos_y=200) with CPS-2 obj_xoffs=64.
+    std::vector<u8> rom(0x020000u, 0u);
+    const u32 cam_wram = 0xFF9000u;
+    rom[0x01E7ECu + 4u + 0u] = static_cast<u8>((cam_wram >> 24) & 0xFFu);
+    rom[0x01E7ECu + 4u + 1u] = static_cast<u8>((cam_wram >> 16) & 0xFFu);
+    rom[0x01E7ECu + 4u + 2u] = static_cast<u8>((cam_wram >> 8) & 0xFFu);
+    rom[0x01E7ECu + 4u + 3u] = static_cast<u8>(cam_wram & 0xFFu);
+    bus.load_program_rom(rom, rom);
+    bus.write16(cam_wram + 0u, 256u);  // cam_x = 256
+    bus.write16(cam_wram + 4u, 0u);    // cam_y = 0
+    bus.ppu().write_obj_out16(0x08u, 64u); // obj_xoffs = 64
+    bus.ppu().write_obj_out16(0x0Au, 0u);  // obj_yoffs = 0
+
     // Setup live battle round with P1 (facing right: $A3 == 1 per sub_012604) vs P2 (facing left: $A3 == 0)
     bus.write16(0xFF5104u, 0x0008u); // Battle mode
     bus.write8(0xFF5000u, 0x08u);    // Live round
+    bus.write16(0xFF400Cu, 416u);    // P1 world_x = 416 -> screen_x = (416 - 256) - 64 = 96 (+12 hand = 108)
+    bus.write16(0xFF4010u, 200u);    // P1 world_y = 200 -> screen_y = 200 - 52 = 148
+    bus.write8(0xFF4030u, 0x04u);    // P1 camera layer = 4
     bus.write8(0xFF4220u, 0x00u);    // P1 Point active
     bus.write8(0xFF4620u, 0x00u);    // P2 Point active
     bus.write8(0xFF40A3u, 0x01u);    // P1 facing right ($A3=1 -> Forward = Right, Back = Left)
@@ -802,6 +819,9 @@ int test_parry_system() {
     CHECK(bus.read16(0xFF403Eu) == 1u);      // Instant guard recovery!
     CHECK(bus.read16(0xFF4212u) == 14u);     // +14 Super Meter bonus!
     CHECK(parry.needs_overlay());
+    // Spark must land on P1's guard hand/chest (left side of screen), NOT offset onto P2's side!
+    CHECK(parry.capture().spark_x[0] == 108);
+    CHECK(parry.capture().spark_y[0] == 148);
 
     // 2. Verify electric-cyan palette flash & RGBA spark/callout overlay
     std::array<hal::Rgba8, hal::kCps2PaletteColors> pal{};
