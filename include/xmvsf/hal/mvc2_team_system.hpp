@@ -86,6 +86,8 @@ public:
         u8  team_hyper_partner_frames = 0u;    // Frames the hardware partner spent in $A0=0x2A (re-fire cap)
         u8  team_hyper_p2_attack_frames = 0u;  // Frames virtual Partner 2 spent in $A0=0x2A (re-fire cap)
         u8  team_hyper_point_frames = 0u;      // Frames Point spent in $A0=0x2A (infinite-Hyper safety cap)
+        u8  team_hyper_p2_member = 0xFFu;      // Member index (0..2) owning Virtual Partner 2 CRAM block
+        u8  team_hyper_p2_cram_frames = 0u;    // Post-frame CRAM refresh timer (keeps Birdy/projectiles uncorrupted)
         u8  orphan_partner_frames = 0u;        // Watchdog for partner left active on-screen outside Assist/Hyper/Tag
         std::array<u8, 2> team_hyper_chord_buf{0u, 0u}; // 4-frame LB/LT chord tolerance buffer
     };

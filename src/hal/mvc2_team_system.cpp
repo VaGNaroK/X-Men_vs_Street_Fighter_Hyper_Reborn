@@ -624,10 +624,12 @@ void Mvc2TeamSystem::load_char_cram_palettes(
     const u32 src_addr = pal_base + (alt_color != 0u ? 0x60u : 0u);
     // Rogue (0x06) loads 1 body palette (16 words = 32 bytes) per 009F86; all others load 3 palettes (48 words)
     const u32 num_words = (char_id2 == kCharRogue) ? 16u : 48u;
+    const bool ext_slot = (cram_dest == kAddrExtPartnerCram[0] || cram_dest == kAddrExtPartnerCram[1]);
     for (u32 i = 0u; i < num_words; ++i) {
         const u16 dst_old = bus.read16(cram_dest + i * 2u);
         const u16 src_rgb = bus.read16(src_addr + i * 2u);
-        const u16 bright  = (dst_old & 0xF000u) != 0u ? (dst_old & 0xF000u) : 0xF000u;
+        const u16 bright  = ext_slot ? 0xF000u
+                          : ((dst_old & 0xF000u) != 0u ? (dst_old & 0xF000u) : 0xF000u);
         bus.write16(cram_dest + i * 2u, static_cast<u16>(bright | (src_rgb & 0x0FFFu)));
     }
 }
@@ -877,6 +879,8 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
         bus.write8(slot_base + kOffPaletteSlot,
                    (t == 0) ? kPaletteSlotP1Partner2 : kPaletteSlotP2Partner2);
         bus.write8(slot_base + kOffPaletteFlag, 0xFFu);
+        tm.team_hyper_p2_member = member_idx;
+        tm.team_hyper_p2_cram_frames = 160u;
     }
     load_char_cram_palettes(bus, cram_dest, cid, mem.alt_color);
 
@@ -1764,6 +1768,8 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.team_hyper_partner_frames = 0u;
         tm.team_hyper_p2_attack_frames = 0u;
         tm.team_hyper_point_frames = 0u;
+        tm.team_hyper_p2_member    = 0xFFu;
+        tm.team_hyper_p2_cram_frames = 0u;
         tm.orphan_partner_frames   = 0u;
         tm.team_hyper_chord_buf    = {0u, 0u};
         const u32 ext_base = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
@@ -1991,6 +1997,18 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
                     load_member_into_partner_slot(bus, t, m);
                     break;
                 }
+            }
+        }
+        // Keep Virtual Partner 2's CRAM OBJ palette block (0x914300 / 0x914360, Palettes 24..29)
+        // freshly stamped AFTER Capcom's step_frame so Super Flash / Hyper VFX writes to 0x914300/
+        // 0x914320/0x914360 (recomp_part_15.cpp 05E32C..0612A2) never corrupt Partner 2 or its
+        // spawned helpers (e.g. Sabretooth + Birdy Heavy Artillery).
+        if (tm.team_hyper_p2_cram_frames > 0u && tm.team_hyper_p2_member < 3u) {
+            const auto& p2m = tm.members[tm.team_hyper_p2_member];
+            load_char_cram_palettes(bus, kAddrExtPartnerCram[static_cast<std::size_t>(t)],
+                                    p2m.char_id, p2m.alt_color);
+            if (tm.team_hyper_p2_active == 0u) {
+                --tm.team_hyper_p2_cram_frames;
             }
         }
     }
