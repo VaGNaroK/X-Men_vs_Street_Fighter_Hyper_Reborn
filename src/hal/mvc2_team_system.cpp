@@ -891,7 +891,10 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
             tm.team_hyper_p2_cram_saved = 1u;
         }
         tm.team_hyper_p2_member = member_idx;
-        tm.team_hyper_p2_cram_frames = 160u;
+        // Only Sabretooth (0x0A) leaves a long-lived helper (Birdy) on screen after exiting;
+        // all other fighters restore the stage's original OBJ palettes immediately on exit so
+        // stage props / floor craters / X-Jet tiles never show stale Partner 2 colors!
+        tm.team_hyper_p2_cram_frames = (cid == 0x000Au) ? 80u : 1u;
     } else {
         bus.write8(slot_base + kOffPaletteSlot, (t == 0) ? 6u : 9u);
         bus.write8(slot_base + kOffPaletteFlag, 0xFFu);
