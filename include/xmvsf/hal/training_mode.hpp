@@ -69,6 +69,14 @@ public:
     };
     static constexpr std::size_t kMaxCollisionBoxes = 32u;
 
+    enum class DummyState : u8 {
+        Idle      = 0,
+        Recording = 1,
+        Playing   = 2,
+        Looping   = 3,
+    };
+    static constexpr std::size_t kDummyMaxFrames = 600u; // ~10.0s @ 59.64 Hz
+
     TrainingSystem() = default;
 
     void reset() noexcept;
@@ -121,6 +129,13 @@ public:
     [[nodiscard]] bool show_hitboxes() const noexcept { return show_hitboxes_; }
     [[nodiscard]] std::size_t collision_box_count() const noexcept { return box_count_; }
 
+    /// P2 Dummy Record / Playback / Loop controls (F9 = Record/Stop, F10 = Loop/Stop).
+    void toggle_dummy_record() noexcept;
+    void toggle_dummy_playback(bool loop = true) noexcept;
+    void stop_dummy() noexcept { dummy_state_ = DummyState::Idle; dummy_pos_ = 0u; }
+    [[nodiscard]] DummyState dummy_state() const noexcept { return dummy_state_; }
+    [[nodiscard]] std::size_t dummy_recorded_frames() const noexcept { return dummy_len_; }
+
     [[nodiscard]] u16 p2_combo_damage() const noexcept { return state_.p2_combo_dmg; }
     [[nodiscard]] u16 p2_last_hit_damage() const noexcept { return state_.p2_last_hit_dmg; }
 
@@ -129,6 +144,7 @@ public:
 
 private:
     void record_input_history(const PlayerInput& p1) noexcept;
+    void apply_dummy_pre(MemoryBus& bus) noexcept;
     void update_frame_data(const MemoryBus& bus) noexcept;
     void collect_collision_boxes(const MemoryBus& bus) noexcept;
 
@@ -154,6 +170,12 @@ private:
     i32  fd_tick_ = 0;
     i32  fd_p1_done_ = -1;
     i32  fd_p2_done_ = -1;
+
+    // P2 Dummy Record / Playback buffer (up to 600 frames = ~10s)
+    DummyState dummy_state_ = DummyState::Idle;
+    std::array<u16, kDummyMaxFrames> dummy_buf_{};
+    std::size_t dummy_len_ = 0u;
+    std::size_t dummy_pos_ = 0u;
 };
 
 } // namespace xmvsf::hal

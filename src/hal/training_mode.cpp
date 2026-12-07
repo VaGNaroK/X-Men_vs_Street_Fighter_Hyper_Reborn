@@ -220,6 +220,40 @@ void draw_dir_icon(std::vector<u8>& buf, int w, int h, int x, int y, u8 dir_mask
     }
 }
 
+[[nodiscard]] u16 pack_dummy_input(const PlayerInput& p) noexcept {
+    u16 b = 0u;
+    if (p.right)   b |= 1u << 0;
+    if (p.left)    b |= 1u << 1;
+    if (p.down)    b |= 1u << 2;
+    if (p.up)      b |= 1u << 3;
+    if (p.lp)      b |= 1u << 4;
+    if (p.mp)      b |= 1u << 5;
+    if (p.hp)      b |= 1u << 6;
+    if (p.lk)      b |= 1u << 7;
+    if (p.mk)      b |= 1u << 8;
+    if (p.hk)      b |= 1u << 9;
+    if (p.assist1) b |= 1u << 12;
+    if (p.assist2) b |= 1u << 13;
+    return b;
+}
+
+[[nodiscard]] PlayerInput unpack_dummy_input(u16 b) noexcept {
+    PlayerInput p{};
+    p.right   = (b & (1u << 0)) != 0u;
+    p.left    = (b & (1u << 1)) != 0u;
+    p.down    = (b & (1u << 2)) != 0u;
+    p.up      = (b & (1u << 3)) != 0u;
+    p.lp      = (b & (1u << 4)) != 0u;
+    p.mp      = (b & (1u << 5)) != 0u;
+    p.hp      = (b & (1u << 6)) != 0u;
+    p.lk      = (b & (1u << 7)) != 0u;
+    p.mk      = (b & (1u << 8)) != 0u;
+    p.hk      = (b & (1u << 9)) != 0u;
+    p.assist1 = (b & (1u << 12)) != 0u;
+    p.assist2 = (b & (1u << 13)) != 0u;
+    return p;
+}
+
 } // namespace
 
 void TrainingSystem::reset() noexcept {
@@ -237,6 +271,62 @@ void TrainingSystem::reset() noexcept {
     fd_tick_ = 0;
     fd_p1_done_ = -1;
     fd_p2_done_ = -1;
+    dummy_state_ = DummyState::Idle;
+    dummy_len_ = 0u;
+    dummy_pos_ = 0u;
+}
+
+void TrainingSystem::toggle_dummy_record() noexcept {
+    if (mode_ == TrainingMode::Off) return;
+    if (dummy_state_ == DummyState::Recording) {
+        dummy_state_ = DummyState::Idle;
+        dummy_pos_ = 0u;
+    } else {
+        dummy_state_ = DummyState::Recording;
+        dummy_len_ = 0u;
+        dummy_pos_ = 0u;
+    }
+}
+
+void TrainingSystem::toggle_dummy_playback(bool loop) noexcept {
+    if (mode_ == TrainingMode::Off || dummy_len_ == 0u) return;
+    if (dummy_state_ == DummyState::Idle) {
+        dummy_state_ = loop ? DummyState::Looping : DummyState::Playing;
+        dummy_pos_ = 0u;
+    } else {
+        dummy_state_ = DummyState::Idle;
+        dummy_pos_ = 0u;
+    }
+}
+
+void TrainingSystem::apply_dummy_pre(MemoryBus& bus) noexcept {
+    if (dummy_state_ == DummyState::Recording) {
+        if (dummy_len_ < kDummyMaxFrames) {
+            const PlayerInput rec = bus.input().p1;
+            dummy_buf_[dummy_len_++] = pack_dummy_input(rec);
+            // Redirect P1 controls to P2 while recording so the player drives the dummy directly.
+            bus.input().p2 = rec;
+            bus.input().p1 = PlayerInput{};
+        } else {
+            dummy_state_ = DummyState::Idle;
+            dummy_pos_ = 0u;
+        }
+    } else if (dummy_state_ == DummyState::Playing || dummy_state_ == DummyState::Looping) {
+        if (dummy_len_ == 0u) {
+            dummy_state_ = DummyState::Idle;
+            return;
+        }
+        if (dummy_pos_ >= dummy_len_) {
+            if (dummy_state_ == DummyState::Looping) {
+                dummy_pos_ = 0u;
+            } else {
+                dummy_state_ = DummyState::Idle;
+                dummy_pos_ = 0u;
+                return;
+            }
+        }
+        bus.input().p2 = unpack_dummy_input(dummy_buf_[dummy_pos_++]);
+    }
 }
 
 void TrainingSystem::update_frame_data(const MemoryBus& bus) noexcept {
@@ -409,7 +499,8 @@ void TrainingSystem::pre_frame(MemoryBus& bus) noexcept {
     }
 
     state_.in_battle = 1u;
-    if (show_input_history_) {
+    apply_dummy_pre(bus);
+    if (show_input_history_ && dummy_state_ != DummyState::Recording) {
         record_input_history(bus.input().p1);
     }
 
@@ -677,6 +768,33 @@ void TrainingSystem::render_overlay_rgba(
                 bx += 14;
             }
         }
+    }
+
+    // 1b. P2 Dummy Record / Playback / Loop top-center indicator badge
+    if (dummy_state_ != DummyState::Idle) {
+        char dbuf[32]{};
+        const unsigned cur_tenths = static_cast<unsigned>(
+            ((dummy_state_ == DummyState::Recording ? dummy_len_ : dummy_pos_) * 10u) / 60u);
+        const unsigned tot_tenths = static_cast<unsigned>((dummy_len_ * 10u) / 60u);
+        if (dummy_state_ == DummyState::Recording) {
+            std::snprintf(dbuf, sizeof(dbuf), "REC P2 %u.%uS", cur_tenths / 10u, cur_tenths % 10u);
+        } else if (dummy_state_ == DummyState::Looping) {
+            std::snprintf(dbuf, sizeof(dbuf), "LOOP %u.%u/%u.%uS",
+                          cur_tenths / 10u, cur_tenths % 10u, tot_tenths / 10u, tot_tenths % 10u);
+        } else {
+            std::snprintf(dbuf, sizeof(dbuf), "PLAY %u.%u/%u.%uS",
+                          cur_tenths / 10u, cur_tenths % 10u, tot_tenths / 10u, tot_tenths % 10u);
+        }
+        const std::string dtxt(dbuf);
+        const int dw = static_cast<int>(dtxt.size()) * 6 + 10;
+        const int dx = (canvas_w - dw) / 2;
+        const int dy = 48;
+        const Col4 dcol = (dummy_state_ == DummyState::Recording)
+            ? Col4{255, 84, 84, 255}
+            : Col4{96, 232, 255, 255};
+        fill_rect(out_rgba, canvas_w, canvas_h, dx, dy, dw, 11, Col4{18, 12, 24, 215});
+        stroke_rect(out_rgba, canvas_w, canvas_h, dx, dy, dw, 11, dcol);
+        draw_str5(out_rgba, canvas_w, canvas_h, dx + 5, dy + 2, dtxt, dcol);
     }
 
     // 2. Live Frame Data bar right above the bottom-center Training badge

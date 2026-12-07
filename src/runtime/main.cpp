@@ -167,7 +167,7 @@ void print_controls_help(const hal::InputManager& input_mgr) {
         << "  Menu    : Hold START 3s (Gamepad/Keys) or press TAB -> Pause & Quick Settings Menu (auto-saved!)\n"
         << "  Secrets : On AKUMA press LEFT=Zero Chun-Li, RIGHT=Shadow (toggle Secret Roster/Boost in Pause Menu)\n"
         << "  Parry   : SF3 3rd Strike Parry (tap Forward=High/Mid/Air, Down=Low; toggle Classic/Easy/Off in Menu)\n"
-        << "  Training: Infinite Timer & P2 Infinite HP (toggle P2 Inf / Full HP+Super / Off in Pause Menu)\n"
+        << "  Training: Infinite Timer & P2 Infinite HP (F9=Rec P2 Dummy, F10=Loop Dummy; Hitboxes/Inputs/FrameData in Menu)\n"
         << "  TeamMode: 2v2 Arcade / 3v3 MvC2 (LP+LK=Assist1, MP+MK=Assist2, LB/LT: Tap=3P Dash/3K SuperJump, Hold=Tag A1/A2)\n"
         << "  TeamHyper: LB+LT with 2+ Super Stocks -> 2/3-member MvC2 Team Hyper Combo (3 stocks = all 3 fighters!)\n"
         << "             HP+HK stays native Tag-In swap; keyboard P1=Q+E / P2=Num0+Num.\n"
@@ -664,6 +664,10 @@ int main(int argc, char** argv) {
                             } else if (sym == SDLK_F8) {
                                 rt_cfg.filter_mode = video.cycle_filter_mode();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
+                            } else if (sym == SDLK_F9 && training_sys.is_enabled()) {
+                                training_sys.toggle_dummy_record();
+                            } else if (sym == SDLK_F10 && training_sys.is_enabled()) {
+                                training_sys.toggle_dummy_playback(true);
                             } else if (sym == SDLK_F5) {
                                 saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team);
                                 std::printf("[FullSave] Captured frame %llu (CRC=0x%08X, %zu KB)\n",
