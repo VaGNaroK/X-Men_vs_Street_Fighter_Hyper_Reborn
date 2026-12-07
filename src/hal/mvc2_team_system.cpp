@@ -961,6 +961,11 @@ void Mvc2TeamSystem::begin_assist_call(MemoryBus& bus, int team_idx, u8 target_m
 
     bus.write8(partner_base + kOffActive, 1u);
     bus.write8(partner_base + kOffVisible, 1u);
+    // Always restore Hardware Partner 1's clean 3-palette offset ($48=6/9, $4A=0xFF) & CRAM
+    // so Assist calls (e.g. Magneto EM Disruptor) never inherit a stale Hyper blue afterimage!
+    bus.write8(partner_base + kOffPaletteSlot, (t == 0) ? 6u : 9u);
+    bus.write8(partner_base + kOffPaletteFlag, 0xFFu);
+    load_char_cram_palettes(bus, kAddrPartnerCram[static_cast<std::size_t>(t)], mem.char_id, mem.alt_color);
     bus.write16(partner_base + kOffSubState, 2u);
     bus.write16(partner_base + kOffHurtState, 0u);
     bus.write32(partner_base + kOffHurtSub, 0u);
@@ -1139,10 +1144,15 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
             }
             --tm.tag_pulse_frames;
         } else if (tm.macro_3p_frames > 0u) {
-            pinp.lp = true;
-            pinp.mp = true;
-            pinp.hp = true;
-            --tm.macro_3p_frames;
+            if (pinp.lk || pinp.mk || pinp.hk) {
+                // Cancel remaining 3P macro pulse the instant a kick is pressed (Magneto Tri-Dash -> j.LK -> j.MK)
+                tm.macro_3p_frames = 0u;
+            } else {
+                pinp.lp = true;
+                pinp.mp = true;
+                pinp.hp = true;
+                --tm.macro_3p_frames;
+            }
         } else if (tm.macro_3k_frames > 0u) {
             pinp.lk = true;
             pinp.mk = true;
@@ -1286,6 +1296,21 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
             if (btn_held[bi]) {
                 if (tm.assist_hold_frames[bi] < kHoldTagFrames) {
                     ++tm.assist_hold_frames[bi];
+                }
+                // Airborne LB press (e.g. Magneto / Storm 8-way Tri-Dash) cannot Tag-In anyway:
+                // fire 3P (LP+MP+HP) INSTANTLY on Frame 1 of press (0-frame latency!) so
+                // Jump -> Down-Forward+LB -> j.LK -> j.MK combos with authentic arcade timing.
+                if (b == 0 &&
+                    point_air == 4u &&
+                    tm.assist_hold_frames[0] == 1u &&
+                    tm.assist_consumed[0] == 0u &&
+                    tm.tag_pulse_frames == 0u &&
+                    !btn_held[1]) {
+                    pinp.lp = true;
+                    pinp.mp = true;
+                    pinp.hp = true;
+                    tm.macro_3p_frames = 1u;
+                    tm.assist_consumed[0] = 1u;
                 }
                 // Held >= kHoldTagFrames (~200ms) -> Direct Manual Tag-In to target_m!
                 if (tm.assist_hold_frames[bi] >= kHoldTagFrames &&
