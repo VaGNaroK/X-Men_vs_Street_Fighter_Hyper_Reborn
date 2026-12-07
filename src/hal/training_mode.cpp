@@ -23,7 +23,17 @@ constexpr std::array<u32, 2> kAddrTeamActiveHp = {0xFF5040u, 0xFF5044u};
 
 // Fighter struct offsets verified from recomp_out/
 constexpr u32 kOffHurtState    = 0x0006u; // word: 0x08 / 0x0C = hurt / dizzy
-constexpr u32 kOffAttackBoxIdx = 0x0060u; // word: active attack hitbox index (!=0 when active)
+constexpr u32 kOffPosX         = 0x000Cu; // word: signed world X
+constexpr u32 kOffPosY         = 0x0010u; // word: signed world Y
+constexpr u32 kOffCamLayer     = 0x0030u; // byte: camera layer index into 0x01E7EC
+constexpr u32 kOffSpriteFlip   = 0x004Bu; // byte: 1 = facing right, 0 = facing left
+constexpr u32 kOffAttackBoxIdx = 0x0060u; // word: active attack hitbox flag
+constexpr u32 kOffBoxGeomTbl   = 0x006Cu; // long: ROM 8-byte box geometry table (0x356000..)
+constexpr u32 kOffBoxHitIdx    = 0x0070u; // word: active Attack Hitbox index (verified ROM)
+constexpr u32 kOffBoxHurtHead  = 0x0074u; // word: Head Hurtbox index
+constexpr u32 kOffBoxHurtBody  = 0x0076u; // word: Body Hurtbox index
+constexpr u32 kOffBoxHurtLegs  = 0x0078u; // word: Legs Hurtbox index
+constexpr u32 kOffBoxPushIdx   = 0x007Cu; // word: Pushbox index (verified box[0xF0])
 constexpr u32 kOffActionState  = 0x00A0u; // byte: !=0 during attack/special/hyper
 constexpr u32 kOffPosture      = 0x00A4u; // byte: 0x06 = downed
 constexpr u32 kOffHitstun      = 0x00D5u; // byte: !=0 when in hitstun
@@ -216,6 +226,7 @@ void TrainingSystem::reset() noexcept {
     state_ = Snapshot{};
     history_ = {};
     history_count_ = 0u;
+    box_count_ = 0u;
     fd_ = FrameDataInfo{};
     fd_prev_p1_atk_ = false;
     fd_saw_active_ = false;
@@ -235,7 +246,8 @@ void TrainingSystem::update_frame_data(const MemoryBus& bus) noexcept {
     const u32 p2_base = kAddrFighterBase[static_cast<std::size_t>(find_active_fighter_slot(bus, 1))];
 
     const bool p1_atk = (bus.read8(p1_base + kOffActionState) != 0u);
-    const bool p1_box = (bus.read16(p1_base + kOffAttackBoxIdx) != 0u);
+    const bool p1_box = ((bus.read16(p1_base + kOffBoxHitIdx) & 0x03FFu) != 0u) ||
+                        (bus.read16(p1_base + kOffAttackBoxIdx) != 0u);
     const bool p2_stun = is_fighter_busy(bus, p2_base);
 
     if (p1_atk && !fd_prev_p1_atk_) {
@@ -280,6 +292,72 @@ void TrainingSystem::update_frame_data(const MemoryBus& bus) noexcept {
         }
     }
     fd_prev_p1_atk_ = p1_atk;
+}
+
+void TrainingSystem::collect_collision_boxes(const MemoryBus& bus) noexcept {
+    box_count_ = 0u;
+    const i32 obj_xoffs = static_cast<i32>(bus.ppu().obj_x_offset() & 0x3FFu);
+    const i32 obj_yoffs = static_cast<i32>(bus.ppu().obj_y_offset() & 0x3FFu);
+    const i32 xoffs = 64 - obj_xoffs;
+    const i32 yoffs = 16 - obj_yoffs;
+
+    static constexpr std::array<u32, 6> kAllFighters = {
+        0xFF4000u, 0xFF4400u, 0xFF4800u, 0xFF4C00u, 0xFE0000u, 0xFE0400u
+    };
+
+    for (u32 fbase : kAllFighters) {
+        if (bus.read8(fbase) == 0u) continue;
+        const u32 box_tbl = bus.read32(fbase + kOffBoxGeomTbl);
+        if (box_tbl < 0x000080u || box_tbl >= 0x3F0000u) continue;
+
+        const i32 pos_x = static_cast<i32>(static_cast<i16>(bus.read16(fbase + kOffPosX)));
+        const i32 pos_y = static_cast<i32>(static_cast<i16>(bus.read16(fbase + kOffPosY)));
+        const bool facing_right = (bus.read8(fbase + kOffSpriteFlip) != 0u);
+
+        // Live camera X/Y from sub_01E800's layer table at 0x01E7EC
+        i32 cam_x = 0;
+        i32 cam_y = 0;
+        const u8 layer = bus.read8(fbase + kOffCamLayer);
+        if (layer != 0u) {
+            const u32 cam_ptr = bus.read32(0x01E7ECu + static_cast<u32>(layer));
+            if (cam_ptr >= 0xFF0000u && cam_ptr < 0x01000000u) {
+                cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr)));
+                cam_y = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr + 4u)));
+            }
+        }
+
+        auto emit_box = [&](u32 idx_off, BoxKind kind) noexcept {
+            if (box_count_ >= kMaxCollisionBoxes) return;
+            const u32 idx = static_cast<u32>(bus.read16(fbase + idx_off) & 0x03FFu);
+            if (idx == 0u) return;
+            const u32 entry = box_tbl + (idx << 3u);
+            if (entry + 8u > 0x3F0000u) return;
+
+            const i32 cx = static_cast<i32>(static_cast<i16>(bus.read16(entry + 0u)));
+            const i32 hw = static_cast<i32>(static_cast<i16>(bus.read16(entry + 2u)));
+            const i32 cy = static_cast<i32>(static_cast<i16>(bus.read16(entry + 4u)));
+            const i32 hh = static_cast<i32>(static_cast<i16>(bus.read16(entry + 6u)));
+            if (hw <= 0 || hh <= 0 || hw > 240 || hh > 200) return;
+
+            const i32 world_cx = facing_right ? (pos_x - cx) : (pos_x + cx);
+            const i32 world_cy = pos_y + cy;
+            const i32 rx = (world_cx - cam_x) + xoffs;
+            const i32 ry = (world_cy - cam_y) + yoffs;
+            boxes_[box_count_++] = ScreenBox{
+                static_cast<i16>(rx - hw),
+                static_cast<i16>(ry - hh),
+                static_cast<i16>(rx + hw),
+                static_cast<i16>(ry + hh),
+                kind
+            };
+        };
+
+        emit_box(kOffBoxPushIdx,  BoxKind::Push);
+        emit_box(kOffBoxHurtHead, BoxKind::Hurt);
+        emit_box(kOffBoxHurtBody, BoxKind::Hurt);
+        emit_box(kOffBoxHurtLegs, BoxKind::Hurt);
+        emit_box(kOffBoxHitIdx,   BoxKind::Hit);
+    }
 }
 
 void TrainingSystem::record_input_history(const PlayerInput& p1) noexcept {
@@ -513,6 +591,11 @@ void TrainingSystem::post_frame(MemoryBus& bus) noexcept {
     if (show_frame_data_) {
         update_frame_data(bus);
     }
+    if (show_hitboxes_) {
+        collect_collision_boxes(bus);
+    } else {
+        box_count_ = 0u;
+    }
 }
 
 bool TrainingSystem::needs_overlay() const noexcept {
@@ -530,6 +613,28 @@ void TrainingSystem::render_overlay_rgba(
         out_rgba.assign(needed, 0u);
     }
     if (!needs_overlay()) return;
+
+    // 0. ROM-verified Hitbox / Hurtbox / Pushbox Viewer (drawn underneath HUD text)
+    if (show_hitboxes_ && box_count_ > 0u) {
+        const int origin_x = 256 - (canvas_w / 2);
+        const int origin_y = 16;
+        auto draw_kind = [&](BoxKind target, Col4 fill_c, Col4 brd_c) noexcept {
+            for (std::size_t i = 0; i < box_count_; ++i) {
+                const auto& b = boxes_[i];
+                if (b.kind != target) continue;
+                const int sx0 = static_cast<int>(b.x0) - origin_x;
+                const int sy0 = static_cast<int>(b.y0) - origin_y;
+                const int bw  = static_cast<int>(b.x1 - b.x0);
+                const int bh  = static_cast<int>(b.y1 - b.y0);
+                if (bw <= 0 || bh <= 0) continue;
+                fill_rect(out_rgba, canvas_w, canvas_h, sx0, sy0, bw, bh, fill_c);
+                stroke_rect(out_rgba, canvas_w, canvas_h, sx0, sy0, bw, bh, brd_c);
+            }
+        };
+        draw_kind(BoxKind::Push, Col4{64, 156, 255, 48},  Col4{96, 196, 255, 220});
+        draw_kind(BoxKind::Hurt, Col4{48, 224, 96, 46},   Col4{96, 255, 136, 215});
+        draw_kind(BoxKind::Hit,  Col4{255, 48, 48, 76},   Col4{255, 96, 96, 240});
+    }
 
     // 1. P1 Input History vertical strip on the left (below 3v3 reserve HUD)
     if (show_input_history_ && history_count_ > 0u) {

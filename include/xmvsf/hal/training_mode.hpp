@@ -58,6 +58,17 @@ public:
         u8 display_timer   = 0u;
     };
 
+    enum class BoxKind : u8 {
+        Push = 0,
+        Hurt = 1,
+        Hit  = 2,
+    };
+    struct ScreenBox {
+        i16 x0 = 0, y0 = 0, x1 = 0, y1 = 0; // In 512x256 CPS-2 raster space (relative to origin_x/y)
+        BoxKind kind = BoxKind::Hurt;
+    };
+    static constexpr std::size_t kMaxCollisionBoxes = 32u;
+
     TrainingSystem() = default;
 
     void reset() noexcept;
@@ -106,6 +117,10 @@ public:
     [[nodiscard]] bool show_frame_data() const noexcept { return show_frame_data_; }
     [[nodiscard]] const FrameDataInfo& frame_data() const noexcept { return fd_; }
 
+    void set_show_hitboxes(bool on) noexcept { show_hitboxes_ = on; }
+    [[nodiscard]] bool show_hitboxes() const noexcept { return show_hitboxes_; }
+    [[nodiscard]] std::size_t collision_box_count() const noexcept { return box_count_; }
+
     [[nodiscard]] u16 p2_combo_damage() const noexcept { return state_.p2_combo_dmg; }
     [[nodiscard]] u16 p2_last_hit_damage() const noexcept { return state_.p2_last_hit_dmg; }
 
@@ -115,14 +130,18 @@ public:
 private:
     void record_input_history(const PlayerInput& p1) noexcept;
     void update_frame_data(const MemoryBus& bus) noexcept;
+    void collect_collision_boxes(const MemoryBus& bus) noexcept;
 
     TrainingMode mode_ = TrainingMode::Off;
     Snapshot state_{};
     Mvc2TeamSystem* teams_ = nullptr; ///< Optional 3v3 binding (host config, not rollback state)
     bool show_input_history_ = true;
     bool show_frame_data_ = true;
+    bool show_hitboxes_ = false;
     std::array<InputHistoryEntry, kInputHistoryMax> history_{};
     std::size_t history_count_ = 0u;
+    std::array<ScreenBox, kMaxCollisionBoxes> boxes_{};
+    std::size_t box_count_ = 0u;
 
     // Live Frame Data tracker (host-only display telemetry, zero rollback impact)
     FrameDataInfo fd_{};
