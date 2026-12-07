@@ -727,15 +727,13 @@ void TrainingSystem::render_overlay_rgba(
         draw_kind(BoxKind::Hit,  Col4{255, 48, 48, 76},   Col4{255, 96, 96, 240});
     }
 
-    // 1. P1 Input History vertical strip on the left (below 3v3 reserve HUD)
+    // 1. P1 Input History floating vertical strip on the left (below native "XX HITS!" counter,
+    //    no dark backdrop box so gameplay and combo hit counter stay 100% unobstructed)
     if (show_input_history_ && history_count_ > 0u) {
         const int ox = (canvas_w - kCps2NativeWidth) / 2;
         const int hx = std::max(2, ox + 4);
-        const int hy = 52;
-        const int row_h = 10;
-        const int panel_h = static_cast<int>(history_count_) * row_h + 4;
-        fill_rect(out_rgba, canvas_w, canvas_h, hx, hy, 78, panel_h, Col4{8, 14, 28, 168});
-        stroke_rect(out_rgba, canvas_w, canvas_h, hx, hy, 78, panel_h, Col4{56, 118, 196, 180});
+        const int hy = 88;
+        const int row_h = 9;
 
         static constexpr std::array<Col4, 8> kBtnCols = {{
             Col4{96, 184, 255, 255},  // LP
@@ -753,18 +751,18 @@ void TrainingSystem::render_overlay_rgba(
 
         for (std::size_t i = 0; i < history_count_; ++i) {
             const auto& e = history_[i];
-            const int ry = hy + 2 + static_cast<int>(i) * row_h;
+            const int ry = hy + static_cast<int>(i) * row_h;
             char fbuf[8]{};
             std::snprintf(fbuf, sizeof(fbuf), "%02u", static_cast<unsigned>(std::min<u16>(e.frames, 99u)));
-            draw_str5(out_rgba, canvas_w, canvas_h, hx + 2, ry + 1, fbuf, Col4{164, 192, 224, 230});
-            draw_dir_icon(out_rgba, canvas_w, canvas_h, hx + 16, ry + 1, e.dir_mask);
-            int bx = hx + 25;
+            draw_str5(out_rgba, canvas_w, canvas_h, hx, ry, fbuf, Col4{204, 224, 248, 245});
+            draw_dir_icon(out_rgba, canvas_w, canvas_h, hx + 14, ry, e.dir_mask);
+            int bx = hx + 23;
             for (int b = 0; b < 8; ++b) {
                 if ((e.btn_mask & static_cast<u8>(1u << b)) == 0u) continue;
-                if (bx + 13 > hx + 76) break;
+                if (bx + 13 > hx + 84) break;
                 const std::size_t bi = static_cast<std::size_t>(b);
-                fill_rect(out_rgba, canvas_w, canvas_h, bx, ry + 1, 13, 7, Col4{20, 28, 48, 235});
-                draw_str5(out_rgba, canvas_w, canvas_h, bx + 1, ry + 1, kBtnLbl[bi], kBtnCols[bi]);
+                fill_rect(out_rgba, canvas_w, canvas_h, bx, ry, 13, 7, Col4{14, 20, 36, 210});
+                draw_str5(out_rgba, canvas_w, canvas_h, bx + 1, ry, kBtnLbl[bi], kBtnCols[bi]);
                 bx += 14;
             }
         }
