@@ -27,6 +27,9 @@ struct RuntimeConfig {
     bool secret_boost = true;
     ParryMode parry_mode = ParryMode::Classic;
     TrainingMode training_mode = TrainingMode::Off;
+    bool training_hitboxes = false;
+    bool training_inputs = true;
+    bool training_framedata = true;
     TeamMode team_mode = TeamMode::Arcade2v2;
     std::array<GamepadButtonMap, 2> pad_maps{
         GamepadButtonMap::default_capcom(),
@@ -115,7 +118,7 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 20;
+    static constexpr int kItemCount = 21;
     static constexpr int kBtnConfigItemCount = 13; // Player + 10 actions + Reset + Back
     static constexpr int kCaptureTimeoutFrames = 300; // 5.0 seconds @ ~60 Hz
 

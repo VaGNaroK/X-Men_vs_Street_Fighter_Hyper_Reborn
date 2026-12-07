@@ -1,6 +1,6 @@
 # Spec `011`: Training Mode Pro (Hitbox Viewer + Input History + Frame Data + Dummy Record/Playback)
 
-- **Status:** `In Implementation`
+- **Status:** `Implemented`
 - **Criado em:** `2026-12-06`
 - **Constituição Aplicável:** `.specify/memory/constitution.md`
 

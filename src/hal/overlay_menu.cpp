@@ -205,6 +205,12 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
                 if (v == "p2" || v == "1" || v == "on") out.training_mode = TrainingMode::P2Infinite;
                 else if (v == "full" || v == "2") out.training_mode = TrainingMode::Full;
                 else out.training_mode = TrainingMode::Off;
+            } else if (k == "training_hitboxes") {
+                out.training_hitboxes = (v == "1" || v == "true");
+            } else if (k == "training_inputs") {
+                out.training_inputs = (v == "1" || v == "true");
+            } else if (k == "training_framedata") {
+                out.training_framedata = (v == "1" || v == "true");
             } else if (k == "team_mode") {
                 if (v == "3v3" || v == "mvc2" || v == "1") out.team_mode = TeamMode::Mvc2_3v3;
                 else out.team_mode = TeamMode::Arcade2v2;
@@ -277,6 +283,9 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "secret_boost=" << (cfg.secret_boost ? 1 : 0) << "\n"
                 << "parry=" << pr << "\n"
                 << "training=" << tr << "\n"
+                << "training_hitboxes=" << (cfg.training_hitboxes ? 1 : 0) << "\n"
+                << "training_inputs=" << (cfg.training_inputs ? 1 : 0) << "\n"
+                << "training_framedata=" << (cfg.training_framedata ? 1 : 0) << "\n"
                 << "team_mode=" << tm << "\n";
             static constexpr std::array<std::pair<const char*, GameButtonAction>, GamepadButtonMap::kActionCount> kActionKeys = {{
                 {"lp",    GameButtonAction::Lp},
@@ -421,38 +430,50 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
                 step_mod(static_cast<int>(cfg.training_mode), (dir == 0 ? 1 : dir), 3));
             return MenuAction::SettingsChanged;
 
-        case 13: // Team Mode (2v2 Arcade / 3v3 MvC2)
+        case 13: { // Training Pro Display (INP+FD / ALL+BOXES / BOXES ONLY / OFF)
+            int preset = 0;
+            if (cfg.training_hitboxes && (cfg.training_inputs || cfg.training_framedata)) preset = 1;
+            else if (cfg.training_hitboxes) preset = 2;
+            else if (!cfg.training_inputs && !cfg.training_framedata) preset = 3;
+            preset = step_mod(preset, (dir == 0 ? 1 : dir), 4);
+            cfg.training_inputs    = (preset == 0 || preset == 1);
+            cfg.training_framedata = (preset == 0 || preset == 1);
+            cfg.training_hitboxes  = (preset == 1 || preset == 2);
+            return MenuAction::SettingsChanged;
+        }
+
+        case 14: // Team Mode (2v2 Arcade / 3v3 MvC2)
             cfg.team_mode = (cfg.team_mode == TeamMode::Mvc2_3v3)
                 ? TeamMode::Arcade2v2 : TeamMode::Mvc2_3v3;
             return MenuAction::SettingsChanged;
 
-        case 14: // Save State
+        case 15: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 15: // Load State
+        case 16: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 16: // Screenshot
+        case 17: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 17: // CPS-2 Test Menu
+        case 18: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 18: // Reset Game
+        case 19: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 19: // Quit
+        case 20: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -637,13 +658,13 @@ void OverlayMenu::render_rgba(
     // Subtle dark backdrop so user still sees live video filter/CRT/aspect changes behind the menu!
     fill_rect(out_rgba, W, H, 0, 0, W, H, Color{4, 8, 20, 132});
 
-    const int px = 22, py = 2, pw = 340, ph = 220;
+    const int px = 22, py = 1, pw = 340, ph = 222;
     fill_rect(out_rgba, W, H, px, py, pw, ph, Color{12, 20, 44, 226});
     stroke_rect(out_rgba, W, H, px, py, pw, ph, Color{245, 198, 42, 255});
     stroke_rect(out_rgba, W, H, px + 2, py + 2, pw - 4, ph - 4, Color{52, 168, 240, 220});
 
     // Header bar
-    fill_rect(out_rgba, W, H, px + 3, py + 3, pw - 6, 12, Color{24, 46, 96, 240});
+    fill_rect(out_rgba, W, H, px + 3, py + 3, pw - 6, 11, Color{24, 46, 96, 240});
     if (in_btn_config_) {
         draw_text(out_rgba, W, H, px + 14, py + 5,
                   btn_player_ == 0 ? "BUTTON CONFIG - PLAYER 1" : "BUTTON CONFIG - PLAYER 2",
@@ -742,6 +763,11 @@ void OverlayMenu::render_rgba(
     const char* trn_str = (cfg.training_mode == TrainingMode::P2Infinite) ? "< P2 INF + TIME >"
                         : (cfg.training_mode == TrainingMode::Full) ? "< FULL HP+SUPER >"
                         : "< OFF (ARCADE) >";
+    const char* tdsp_str = (cfg.training_mode == TrainingMode::Off) ? "TRAINING OFF"
+                         : (cfg.training_hitboxes && (cfg.training_inputs || cfg.training_framedata)) ? "< ALL + HITBOX >"
+                         : cfg.training_hitboxes ? "< HITBOX ONLY >"
+                         : (cfg.training_inputs || cfg.training_framedata) ? "< INP + FRAMEDATA >"
+                         : "< MINIMAL >";
     const char* team_str = (cfg.team_mode == TeamMode::Mvc2_3v3) ? "< 3V3 MVC2 >" : "< 2V2 ARCADE >";
 
     char load_val[32]{};
@@ -769,6 +795,7 @@ void OverlayMenu::render_rgba(
         {"SECRET BOOST",    bst_str},
         {"SF3 PARRY",       pry_str},
         {"TRAINING MODE",   trn_str},
+        {"TRAIN DISPLAY",   tdsp_str},
         {"TEAM MODE",       team_str},
         {"SAVE STATE (F5)", "CAPTURE"},
         {"LOAD STATE (F7)", load_val},
@@ -778,7 +805,7 @@ void OverlayMenu::render_rgba(
         {"QUIT TO DESKTOP", "EXIT"},
     }};
 
-    const int list_y = py + 17;
+    const int list_y = py + 15;
     const int row_h = 9;
     for (int i = 0; i < kItemCount; ++i) {
         const int ry = list_y + i * row_h;

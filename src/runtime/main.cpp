@@ -584,6 +584,9 @@ int main(int argc, char** argv) {
         parry_sys.set_mode(rt_cfg.parry_mode);
         hal::TrainingSystem training_sys;
         training_sys.set_mode(rt_cfg.training_mode);
+        training_sys.set_show_hitboxes(rt_cfg.training_hitboxes);
+        training_sys.set_show_input_history(rt_cfg.training_inputs);
+        training_sys.set_show_frame_data(rt_cfg.training_framedata);
         hal::Mvc2TeamSystem mvc2_team;
         mvc2_team.set_mode(rt_cfg.team_mode);
         // 3v3 synergy: Training Mode must protect all 3 team members and report Assist damage.
@@ -614,6 +617,9 @@ int main(int argc, char** argv) {
             secret_roster.set_boost_enabled(rt_cfg.secret_boost);
             parry_sys.set_mode(rt_cfg.parry_mode);
             training_sys.set_mode(rt_cfg.training_mode);
+            training_sys.set_show_hitboxes(rt_cfg.training_hitboxes);
+            training_sys.set_show_input_history(rt_cfg.training_inputs);
+            training_sys.set_show_frame_data(rt_cfg.training_framedata);
             mvc2_team.set_mode(rt_cfg.team_mode);
             (void)hal::save_runtime_config(config_path, rt_cfg);
         };

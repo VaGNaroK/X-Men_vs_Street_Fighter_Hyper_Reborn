@@ -1992,6 +1992,134 @@ int test_button_config_menu() {
     return 0;
 }
 
+int test_training_mode_pro() {
+    hal::MemoryBus bus;
+    std::vector<u8> rom(0x360000u, 0u);
+    // Seed a valid ROM box geometry table at 0x35A800:
+    //   box[1] = Hurtbox (cx=-4, hw=20, cy=-84, hh=10)
+    //   box[2] = Hitbox  (cx=-39, hw=32, cy=-75, hh=9)
+    //   box[3] = Pushbox (cx=0, hw=26, cy=-44, hh=44)
+    auto write_be16_rom = [&](u32 off, i16 val) {
+        const u16 u = static_cast<u16>(val);
+        rom[off + 0u] = static_cast<u8>((u >> 8) & 0xFFu);
+        rom[off + 1u] = static_cast<u8>(u & 0xFFu);
+    };
+    write_be16_rom(0x35A800u + 1u * 8u + 0u, -4);
+    write_be16_rom(0x35A800u + 1u * 8u + 2u, 20);
+    write_be16_rom(0x35A800u + 1u * 8u + 4u, -84);
+    write_be16_rom(0x35A800u + 1u * 8u + 6u, 10);
+    write_be16_rom(0x35A800u + 2u * 8u + 0u, -39);
+    write_be16_rom(0x35A800u + 2u * 8u + 2u, 32);
+    write_be16_rom(0x35A800u + 2u * 8u + 4u, -75);
+    write_be16_rom(0x35A800u + 2u * 8u + 6u, 9);
+    write_be16_rom(0x35A800u + 3u * 8u + 0u, 0);
+    write_be16_rom(0x35A800u + 3u * 8u + 2u, 26);
+    write_be16_rom(0x35A800u + 3u * 8u + 4u, -44);
+    write_be16_rom(0x35A800u + 3u * 8u + 6u, 44);
+    bus.load_program_rom(rom, rom);
+
+    bus.write16(0xFF5104u, 0x0008u); // Battle
+    bus.write8(0xFF5000u, 0x08u);    // Active round
+    bus.write8(0xFF4000u, 1u);       // P1 active
+    bus.write8(0xFF4400u, 1u);       // P2 active
+    bus.write16(0xFF4210u, 0x0090u);
+    bus.write16(0xFF4610u, 0x0090u);
+    bus.write16(0xFF400Cu, 200u);
+    bus.write16(0xFF4010u, 200u);
+    bus.write8(0xFF404Bu, 1u);       // Facing right
+    bus.write32(0xFF406Cu, 0x35A800u);
+    bus.write16(0xFF4074u, 1u);      // Head hurtbox
+    bus.write16(0xFF4070u, 2u);      // Active attack hitbox
+    bus.write16(0xFF407Cu, 3u);      // Pushbox
+
+    hal::TrainingSystem tr;
+    tr.set_mode(hal::TrainingMode::Full);
+    tr.set_show_hitboxes(true);
+    tr.set_show_input_history(true);
+    tr.set_show_frame_data(true);
+
+    // 1. Input History + Hitbox collection
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p1.right = true;
+    bus.input().p1.lp = true;
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    CHECK(tr.input_history_count() == 1u);
+    CHECK(tr.input_history_at(0).dir_mask == 1u);
+    CHECK(tr.input_history_at(0).btn_mask == 1u);
+    CHECK(tr.collision_box_count() == 3u); // Push + Hurt + Hit
+
+    // 2. Frame Data: 2f startup -> 2f active -> P1 recovers 3f before P2 -> ADV +3F!
+    bus.write16(0xFF4070u, 0u);
+    bus.write8(0xFF40A0u, 0u);
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+
+    bus.write8(0xFF40A0u, 0x10u); // Attack starts (startup f1)
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    bus.write16(0xFF4070u, 2u);   // Hitbox active (startup = 2f, active f1)
+    bus.write8(0xFF44D5u, 10u);   // P2 enters hitstun
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    tr.pre_frame(bus);            // active f2
+    tr.post_frame(bus);
+    bus.write16(0xFF4070u, 0u);
+    bus.write8(0xFF40A0u, 0u);    // P1 recovers!
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    for (int i = 0; i < 2; ++i) { // P2 still in hitstun for 2 more frames
+        tr.pre_frame(bus);
+        tr.post_frame(bus);
+    }
+    bus.write8(0xFF44D5u, 0u);    // P2 recovers 3 frames after P1 -> +3F advantage!
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    CHECK(tr.frame_data().has_startup);
+    CHECK(tr.frame_data().last_startup == 2u);
+    CHECK(tr.frame_data().last_active == 2u);
+    CHECK(tr.frame_data().has_advantage);
+    CHECK(tr.frame_data().last_advantage == 3);
+
+    // 3. P2 Dummy Record -> Loop Playback!
+    tr.toggle_dummy_record();
+    CHECK(tr.dummy_state() == hal::TrainingSystem::DummyState::Recording);
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p1.hp = true;
+    tr.pre_frame(bus);
+    CHECK(bus.input().p2.hp && !bus.input().p1.hp); // P1 redirected to P2 while recording!
+    tr.post_frame(bus);
+    tr.toggle_dummy_record();
+    CHECK(tr.dummy_state() == hal::TrainingSystem::DummyState::Idle);
+    CHECK(tr.dummy_recorded_frames() == 1u);
+
+    tr.toggle_dummy_playback(true);
+    CHECK(tr.dummy_state() == hal::TrainingSystem::DummyState::Looping);
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p2 = hal::PlayerInput{};
+    tr.pre_frame(bus);
+    CHECK(bus.input().p2.hp); // Replayed recorded HP into P2!
+    tr.post_frame(bus);
+
+    // 4. Overlay render & INI round-trip for Training Pro toggles
+    std::vector<u8> rgba;
+    tr.render_overlay_rgba(384, 224, rgba, true);
+    CHECK(rgba.size() == 384u * 224u * 4u);
+
+    hal::RuntimeConfig cfg{};
+    cfg.training_hitboxes = true;
+    cfg.training_inputs = false;
+    cfg.training_framedata = true;
+    const std::filesystem::path ini = std::filesystem::temp_directory_path() / "xmvsf_test_trn_pro.ini";
+    CHECK(hal::save_runtime_config(ini, cfg));
+    hal::RuntimeConfig loaded{};
+    CHECK(hal::load_runtime_config(ini, loaded));
+    std::error_code ec;
+    std::filesystem::remove(ini, ec);
+    CHECK(loaded.training_hitboxes && !loaded.training_inputs && loaded.training_framedata);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -2011,6 +2139,7 @@ int main() {
     if (test_mvc2_cross_feature_synergy() != 0) return 1;
     if (test_machine_trace() != 0) return 1;
     if (test_button_config_menu() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, SecretRoster, SF3 Parry, Training, 3v3 MvC2, Team Hyper, Machine Trace & Rollback tests passed!\n");
+    if (test_training_mode_pro() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }
