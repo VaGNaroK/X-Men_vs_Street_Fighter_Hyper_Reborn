@@ -2011,6 +2011,26 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
                 --tm.team_hyper_p2_cram_frames;
             }
         }
+
+        // Clear stuck $257 ("in Super Flash") flag on Point if Point is no longer in $A0==0x2A
+        // (e.g. Cyclops Mega Optic Blast cancelled into Triple Hyper before sub_01156E ran).
+        if (bus.read8(point_base + kOffActionState) != 0x2Au &&
+            bus.read8(point_base + 0x0257u) != 0u) {
+            bus.write8(point_base + 0x0257u, 0u);
+        }
+    }
+
+    // Restore Capcom's battle HUD OBJ sprite counts ($7A9C/$7A9E/$7AA0(A5) = 0xFFFA9C..A0,
+    // verified at 003D22 / 011574 / 0115DA) if a cancelled Super or Virtual Partner 2 Hyper
+    // left them cleared to 0 after all Super Flashes & Team Hypers have finished.
+    const bool any_team_hyper = (state_.teams[0].team_hyper_active != 0u ||
+                                 state_.teams[1].team_hyper_active != 0u);
+    const bool any_point_super = (bus.read8(kAddrPointBase[0] + 0x0257u) != 0u ||
+                                  bus.read8(kAddrPointBase[1] + 0x0257u) != 0u);
+    if (!any_team_hyper && !any_point_super && bus.read16(0xFFFA9Cu) == 0u) {
+        bus.write16(0xFFFA9Cu, 0x0087u);
+        bus.write16(0xFFFA9Eu, 0x002Du);
+        bus.write16(0xFFFAA0u, 0x0038u);
     }
 
     if (debug::machine_trace().enabled()) {
