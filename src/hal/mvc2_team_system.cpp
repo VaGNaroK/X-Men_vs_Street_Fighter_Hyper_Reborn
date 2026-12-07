@@ -882,6 +882,14 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
         bus.write8(slot_base + kOffPaletteSlot,
                    (t == 0) ? kPaletteSlotP1Partner2 : kPaletteSlotP2Partner2);
         bus.write8(slot_base + kOffPaletteFlag, 0xFFu);
+        // Save the stage's original CRAM words (e.g. TV Studio cameraman in Pal 26) once before
+        // Virtual Partner 2 borrows this 3-palette block, so we restore them cleanly on exit.
+        if (tm.team_hyper_p2_cram_saved == 0u) {
+            for (u32 i = 0u; i < 48u; ++i) {
+                tm.ext_cram_backup[i] = bus.read16(cram_dest + i * 2u);
+            }
+            tm.team_hyper_p2_cram_saved = 1u;
+        }
         tm.team_hyper_p2_member = member_idx;
         tm.team_hyper_p2_cram_frames = 160u;
     } else {
@@ -1595,6 +1603,17 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
     if (!partner_on_screen) {
         tm.team_hyper_active   = 0u;
         tm.team_hyper_p2_active = 0u;
+        // Restore full CRAM brightness (0xF000 across all 4 palette pages, matching sub_009B10)
+        // in case a partner's Super Flash (sub_009C70) left the stage background dimmed.
+        if (bus.read8(kAddrPointBase[0] + 0x0257u) == 0u &&
+            bus.read8(kAddrPointBase[1] + 0x0257u) == 0u) {
+            for (u32 addr = 0x914000u; addr < 0x915000u; addr += 2u) {
+                const u16 cur = bus.read16(addr);
+                if ((cur & 0xF000u) != 0xF000u) {
+                    bus.write16(addr, static_cast<u16>(0xF000u | (cur & 0x0FFFu)));
+                }
+            }
+        }
     }
 }
 
@@ -1776,6 +1795,8 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.team_hyper_point_frames = 0u;
         tm.team_hyper_p2_member    = 0xFFu;
         tm.team_hyper_p2_cram_frames = 0u;
+        tm.team_hyper_p2_cram_saved  = 0u;
+        tm.ext_cram_backup.fill(0u);
         tm.orphan_partner_frames   = 0u;
         tm.team_hyper_chord_buf    = {0u, 0u};
         const u32 ext_base = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
@@ -2025,11 +2046,18 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
         // 0x914320/0x914360 (recomp_part_15.cpp 05E32C..0612A2) never corrupt Partner 2 or its
         // spawned helpers (e.g. Sabretooth + Birdy Heavy Artillery).
         if (tm.team_hyper_p2_cram_frames > 0u && tm.team_hyper_p2_member < 3u) {
+            const u32 ext_cram = kAddrExtPartnerCram[static_cast<std::size_t>(t)];
             const auto& p2m = tm.members[tm.team_hyper_p2_member];
-            load_char_cram_palettes(bus, kAddrExtPartnerCram[static_cast<std::size_t>(t)],
-                                    p2m.char_id, p2m.alt_color);
+            load_char_cram_palettes(bus, ext_cram, p2m.char_id, p2m.alt_color);
             if (tm.team_hyper_p2_active == 0u) {
-                --tm.team_hyper_p2_cram_frames;
+                if (--tm.team_hyper_p2_cram_frames == 0u && tm.team_hyper_p2_cram_saved != 0u) {
+                    // Restore the stage's original OBJ palettes (e.g. TV Studio cameraman)
+                    for (u32 i = 0u; i < 48u; ++i) {
+                        bus.write16(ext_cram + i * 2u,
+                                    static_cast<u16>(0xF000u | (tm.ext_cram_backup[i] & 0x0FFFu)));
+                    }
+                    tm.team_hyper_p2_cram_saved = 0u;
+                }
             }
         }
 
@@ -2042,8 +2070,9 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
     }
 
     // Restore Capcom's battle HUD OBJ sprite counts ($7A9C/$7A9E/$7AA0(A5) = 0xFFFA9C..A0,
-    // verified at 003D22 / 011574 / 0115DA) if a cancelled Super or Virtual Partner 2 Hyper
-    // left them cleared to 0 after all Super Flashes & Team Hypers have finished.
+    // verified at 003D22 / 011574 / 0115DA) AND full CRAM brightness (0xF000 across all 4
+    // palette pages, matching sub_009B10) if a cancelled Super or Virtual Partner 2 Hyper
+    // left them dimmed/cleared after all Super Flashes & Team Hypers have finished.
     const bool any_team_hyper = (state_.teams[0].team_hyper_active != 0u ||
                                  state_.teams[1].team_hyper_active != 0u);
     const bool any_point_super = (bus.read8(kAddrPointBase[0] + 0x0257u) != 0u ||
@@ -2052,6 +2081,12 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
         bus.write16(0xFFFA9Cu, 0x0087u);
         bus.write16(0xFFFA9Eu, 0x002Du);
         bus.write16(0xFFFAA0u, 0x0038u);
+        for (u32 addr = 0x914000u; addr < 0x915000u; addr += 2u) {
+            const u16 cur = bus.read16(addr);
+            if ((cur & 0xF000u) != 0xF000u) {
+                bus.write16(addr, static_cast<u16>(0xF000u | (cur & 0x0FFFu)));
+            }
+        }
     }
 
     if (debug::machine_trace().enabled()) {
