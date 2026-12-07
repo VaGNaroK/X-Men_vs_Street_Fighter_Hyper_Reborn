@@ -1149,12 +1149,29 @@ int test_mvc2_3v3_system() {
         mvc.post_frame(bus);
     }
 
-    // 5b. MvC2 Assist 1 Call via LP + LK chord (calls A1 = Ryu; swallows LP/LK on trigger frame!)
+    // 5a. LP + LK (e.g. Cyclops dash attack) and 3K (LK+MK+HK) must NOT summon an Assist!
     bus.input().p1 = hal::PlayerInput{};
     bus.input().p1.lp = true;
     bus.input().p1.lk = true;
     mvc.pre_frame(bus);
-    CHECK(!bus.input().p1.lp && !bus.input().p1.lk); // Swallowed cleanly so Point doesn't whiff a jab/kick!
+    CHECK(mvc.team(0).active_assist_index == 0xFFu);
+    CHECK(bus.input().p1.lp && bus.input().p1.lk);
+    mvc.post_frame(bus);
+
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p1.lk = true;
+    bus.input().p1.mk = true;
+    bus.input().p1.hk = true;
+    mvc.pre_frame(bus);
+    CHECK(mvc.team(0).active_assist_index == 0xFFu);
+    mvc.post_frame(bus);
+
+    // 5b. MvC2 Assist 1 Call via LK + MK chord (calls A1 = Ryu; swallows LK/MK on trigger frame!)
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p1.lk = true;
+    bus.input().p1.mk = true;
+    mvc.pre_frame(bus);
+    CHECK(!bus.input().p1.lk && !bus.input().p1.mk); // Swallowed cleanly so Point doesn't whiff a kick!
     CHECK(mvc.team(0).active_assist_index == 0u);    // A1 = (point 2 + 1) % 3 = 0 (Ryu)!
     CHECK(mvc.active_assist_mask() == 1u);
     CHECK(bus.read8(0xFF4800u) == 1u);               // Partner HW slot activated simultaneously!
@@ -1200,12 +1217,12 @@ int test_mvc2_3v3_system() {
     CHECK(bus.read8(0xFF4800u) == 0u); // Cleanly deactivated!
     CHECK(mvc.team(0).members[0].assist_cooldown == hal::Mvc2TeamSystem::kAssistCooldownHit - 1u);
 
-    // 6b. MvC2 Assist 2 Call via MP + MK chord (multiplexes A2 = Cyclops into Partner slot & spawns!)
+    // 6b. MvC2 Assist 2 Call via MK + HK chord (multiplexes A2 = Cyclops into Partner slot & spawns!)
     bus.input().p1 = hal::PlayerInput{};
-    bus.input().p1.mp = true;
     bus.input().p1.mk = true;
+    bus.input().p1.hk = true;
     mvc.pre_frame(bus);
-    CHECK(!bus.input().p1.mp && !bus.input().p1.mk); // Swallowed cleanly!
+    CHECK(!bus.input().p1.mk && !bus.input().p1.hk); // Swallowed cleanly!
     CHECK(mvc.team(0).active_assist_index == 1u);    // A2 = (point 2 + 2) % 3 = 1 (Cyclops)!
     CHECK(mvc.team(0).slot_member[1] == 1u);
     CHECK(bus.read16(0xFF4852u) == 0x0002u);         // Cyclops multiplexed in 0 frames!
@@ -1239,8 +1256,8 @@ int test_mvc2_3v3_system() {
     mvc.pre_frame(bus);
     mvc.post_frame(bus);
     bus.input().p2 = hal::PlayerInput{};
-    bus.input().p2.lp = true;
     bus.input().p2.lk = true;
+    bus.input().p2.mk = true;
     mvc.pre_frame(bus);
     mvc.post_frame(bus);
     bus.input().p2 = hal::PlayerInput{};
@@ -1727,10 +1744,10 @@ int test_mvc2_cross_feature_synergy() {
         }
         auto before = std::vector<u8>(bus.work_ram().begin(), bus.work_ram().end());
 
-        // Call P2 Assist 1 (Ken) and let the full ENTER -> ATTACK -> EXIT cycle finish.
+        // Call P2 Assist 1 (Ken) via LK+MK and let the full ENTER -> ATTACK -> EXIT cycle finish.
         bus.input().p2 = hal::PlayerInput{};
-        bus.input().p2.lp = true;
         bus.input().p2.lk = true;
+        bus.input().p2.mk = true;
         mvc.pre_frame(bus);
         mvc.post_frame(bus);
         bus.input().p2 = hal::PlayerInput{};
@@ -1839,10 +1856,10 @@ int test_mvc2_cross_feature_synergy() {
         CHECK(mvc.team(1).members[2].green_hp == 0x0090u);
         CHECK(mvc.team(1).members[2].red_hp == 0x0090u);
 
-        // Call P2 Assist 1 (Ken) and verify damage taken by the Assist is tracked & visible.
+        // Call P2 Assist 1 (Ken) via LK+MK and verify damage taken by the Assist is tracked & visible.
         bus.input().p2 = hal::PlayerInput{};
-        bus.input().p2.lp = true;
         bus.input().p2.lk = true;
+        bus.input().p2.mk = true;
         mvc.pre_frame(bus);
         mvc.post_frame(bus);
         bus.input().p2 = hal::PlayerInput{};
@@ -1916,10 +1933,10 @@ int test_mvc2_cross_feature_synergy() {
         }
         CHECK(mvc.team(0).tag_pulse_frames == 0u);
 
-        // Assist 1 (LP+LK) must reload Wolverine into the slot instead of re-summoning Sabretooth.
+        // Assist 1 (LK+MK) must reload Wolverine into the slot instead of re-summoning Sabretooth.
         bus.input().p1 = hal::PlayerInput{};
-        bus.input().p1.lp = true;
         bus.input().p1.lk = true;
+        bus.input().p1.mk = true;
         mvc.pre_frame(bus);
         bus.input().p1 = hal::PlayerInput{};
         CHECK(mvc.team(0).active_assist_index == 0u);

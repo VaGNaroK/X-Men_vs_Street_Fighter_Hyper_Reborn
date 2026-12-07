@@ -1209,8 +1209,8 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         }
 
         // 3. Classify Controls in 3v3 Mode:
-        //    - LP + LK (rising edge)       -> MvC2 Assist 1 (A1) Call
-        //    - MP + MK (rising edge)       -> MvC2 Assist 2 (A2) Call
+        //    - LK + MK (rising edge, !HK)  -> MvC2 Assist 1 (A1) Call
+        //    - MK + HK (rising edge, !LK)  -> MvC2 Assist 2 (A2) Call
         //    - Hold LB (>= 12f, ~200ms)    -> Direct Manual Tag-In to A1
         //    - Hold LT (>= 12f, ~200ms)    -> Direct Manual Tag-In to A2
         //    - Quick Tap LB (< 12f release)-> 3P Macro (LP+MP+HP: Forward Dash / Advancing Guard)
@@ -1224,10 +1224,11 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         const u8 tag_cd         = bus.read8(point_base + kOffTagCooldown);
         const bool partner_busy = (bus.read8(partner_base + kOffActive) != 0u);
 
-        // 3a. LP+LK (A1) & MP+MK (A2) Assist Call Chords
+        // 3a. LK+MK (A1) & MK+HK (A2) Assist Call Chords (excluding 3K = LK+MK+HK!)
+        const bool all_3k = (pinp.lk && pinp.mk && pinp.hk);
         const std::array<bool, 2> chord_now = {
-            (!suppress_chord && pinp.lp && pinp.lk),
-            (!suppress_chord && pinp.mp && pinp.mk)
+            (!suppress_chord && !all_3k && pinp.lk && pinp.mk),
+            (!suppress_chord && !all_3k && pinp.mk && pinp.hk)
         };
         for (int c = 0; c < 2; ++c) {
             const std::size_t ci = static_cast<std::size_t>(c);
@@ -1248,11 +1249,11 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                 begin_assist_call(bus, t, target_m);
                 // Swallow the chord buttons on the call frame so Point doesn't whiff a normal
                 if (c == 0) {
-                    pinp.lp = false;
                     pinp.lk = false;
-                } else {
-                    pinp.mp = false;
                     pinp.mk = false;
+                } else {
+                    pinp.mk = false;
+                    pinp.hk = false;
                 }
             }
         }

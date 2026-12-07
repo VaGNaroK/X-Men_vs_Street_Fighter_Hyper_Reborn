@@ -168,7 +168,7 @@ void print_controls_help(const hal::InputManager& input_mgr) {
         << "  Secrets : On AKUMA press LEFT=Zero Chun-Li, RIGHT=Shadow (toggle Secret Roster/Boost in Pause Menu)\n"
         << "  Parry   : SF3 3rd Strike Parry (tap Forward=High/Mid/Air, Down=Low; toggle Classic/Easy/Off in Menu)\n"
         << "  Training: Infinite Timer & P2 Infinite HP (F9=Rec P2 Dummy, F10=Loop Dummy; Hitboxes/Inputs/FrameData in Menu)\n"
-        << "  TeamMode: 2v2 Arcade / 3v3 MvC2 (LP+LK=Assist1, MP+MK=Assist2, LB/LT: Tap=3P Dash/3K SuperJump, Hold=Tag A1/A2)\n"
+        << "  TeamMode: 2v2 Arcade / 3v3 MvC2 (LK+MK=Assist1, MK+HK=Assist2, LB/LT: Tap=3P Dash/3K SuperJump, Hold=Tag A1/A2)\n"
         << "  TeamHyper: LB+LT with 2+ Super Stocks -> 2/3-member MvC2 Team Hyper Combo (3 stocks = all 3 fighters!)\n"
         << "             HP+HK stays native Tag-In swap; keyboard P1=Q+E / P2=Num0+Num.\n"
         << "  Debug   : F5=Full SaveState, F6=Swap P1/P2 Pads, F7=Rollback Restore, F12=Shot, F2=Test, ESC=Quit\n";
