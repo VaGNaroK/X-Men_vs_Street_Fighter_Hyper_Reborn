@@ -1937,6 +1937,18 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
                 bus.write8(ext_base + 0x0001u, 0u);
                 tm.team_hyper_p2_active = 0u;
             }
+            // If the round ended (KO / victory) while Virtual Partner 2 had borrowed the stage's
+            // OBJ palette block (e.g. Jungle waterfall mist & left fern in Pal 28..30), restore
+            // the original stage palettes immediately so Round 2 never inherits Partner 2's colors!
+            if (tm.team_hyper_p2_cram_saved != 0u) {
+                const u32 ext_cram = kAddrExtPartnerCram[static_cast<std::size_t>(t)];
+                for (u32 i = 0u; i < 48u; ++i) {
+                    bus.write16(ext_cram + i * 2u,
+                                static_cast<u16>(0xF000u | (tm.ext_cram_backup[i] & 0x0FFFu)));
+                }
+                tm.team_hyper_p2_cram_saved  = 0u;
+                tm.team_hyper_p2_cram_frames = 0u;
+            }
         }
         state_.in_battle = 0u;
         if (game_mode != 0x0008u) {
