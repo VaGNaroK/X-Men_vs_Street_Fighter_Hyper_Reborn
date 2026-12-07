@@ -173,7 +173,7 @@ constexpr std::array<TeamHyperMoveSpec, 19> kTeamHyperMoveTable = {{
     {0x02u, 0x00u}, // 0x04 Storm       (sub_0261C2)
     {0x30u, 0x00u}, // 0x06 Rogue       (sub_027AC2)
     {0x0Au, 0x04u}, // 0x08 Gambit      (sub_02A694)
-    {0x0Au, 0x02u}, // 0x0A Sabretooth  (sub_02D438)
+    {0x08u, 0x00u}, // 0x0A Sabretooth  (L_02D182: Birdy Heavy Artillery Hyper via sub_059E64)
     {0x02u, 0x04u}, // 0x0C Juggernaut  (sub_02F9B8)
     {0x04u, 0x00u}, // 0x0E Magneto     (sub_03085A)
     {0x0Eu, 0x00u}, // 0x10 Apocalypse  (sub_026166)
