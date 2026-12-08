@@ -2291,6 +2291,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     // Unused high LUT slots in live_pal[0..255] (CPS-2 hardware uses 0..127, SecretRoster uses 248..251).
     constexpr u8 kPalPortBase = 240u; // 240=P1 A1, 241=P1 A2, 242=P2 A1, 243=P2 A2
     constexpr u8 kPalHudBar   = 244u;
+    constexpr u8 kPalHudBg    = 245u; // Capcom exact Point portrait royal-blue backdrop (alive / KO)
 
     // Populate shared Capcom-styled 3rd life bar, gray ruler, name & mini-portrait palette (live_pal[244]).
     constexpr std::array<Rgba8, 16> kBarPalette = {{
@@ -2314,6 +2315,9 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     for (std::size_t c = 0u; c < 16u; ++c) {
         live_pal[static_cast<std::size_t>(kPalHudBar) * 16u + c] = kBarPalette[c];
     }
+    // Capcom exact Point portrait royal-blue backdrop (#1166FF alive, dimmed navy when KO)
+    live_pal[static_cast<std::size_t>(kPalHudBg) * 16u + 0u] = Rgba8{17, 102, 255, 255};
+    live_pal[static_cast<std::size_t>(kPalHudBg) * 16u + 1u] = Rgba8{16,  36,  76, 255};
 
     const auto put_fb = [&](int x, int y, u8 pal, u8 cidx) noexcept {
         if (x < 0 || x >= width || y < 0 || y >= height) return;
@@ -2494,7 +2498,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                         cidx = sample_portrait_px(sx + 1, sy);
                     }
                     if (cidx == 15u) {
-                        put_fb(px + 1 + ix, py + 1 + iy, kPalHudBar, 1u);
+                        put_fb(px + 1 + ix, py + 1 + iy, kPalHudBg, is_ko ? 1u : 0u);
                     } else {
                         put_fb(px + 1 + ix, py + 1 + iy, port_pal, cidx);
                     }
