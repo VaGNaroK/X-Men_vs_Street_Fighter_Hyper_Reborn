@@ -2511,8 +2511,8 @@ void Mvc2TeamSystem::render_native_3v3_hud(
 
             // 2. Render Capcom-style 45-degree Lightning-Slash ROM mini-portraits (matching the Point
             //    portrait's jagged diagonal blue polygon in XMVSF, parallel to the slanted life bars!):
-            //    A1 sits at y=39..56, A2 sits at y=57..74, flush with the screen edge (ox+0 / ox+383).
-            const int py = (r == 0) ? 39 : 57;
+            //    A1 sits at y=39..56, A2 sits at y=60..77 (matching the exact 3px gap below Point!).
+            const int py = (r == 0) ? 39 : 60;
             constexpr int kPortH = 18;
             constexpr int kFaceW = 26;
             constexpr int kFaceH = 16;
