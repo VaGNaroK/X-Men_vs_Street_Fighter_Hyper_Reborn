@@ -2243,24 +2243,24 @@ int test_native_3v3_hud() {
     CHECK(live_pal[240u * 16u + 5u].r > 200u); // Decoded warm gold/red from ROM 0x00120000
 
     // P1 A2 3rd parallelogram life bar at y=52 (below name + drop shadow): right-to-left fill -> green (6), red (9), empty (1)
-    CHECK(fb[52u * 384u + 150u] == static_cast<u16>((244u << 8u) | 6u));
-    CHECK(fb[52u * 384u + 80u]  == static_cast<u16>((244u << 8u) | 9u));
-    CHECK(fb[52u * 384u + 35u]  == static_cast<u16>((244u << 8u) | 1u));
+    CHECK(fb[52u * 384u + 155u] == static_cast<u16>((244u << 8u) | 6u));
+    CHECK(fb[52u * 384u + 85u]  == static_cast<u16>((244u << 8u) | 9u));
+    CHECK(fb[52u * 384u + 42u]  == static_cast<u16>((244u << 8u) | 1u));
     // Capcom gray measurement ruler directly below Bar #3 at y=54
     CHECK(fb[54u * 384u + 100u] == static_cast<u16>((244u << 8u) | 10u));
 
-    // P2 A2 3rd parallelogram life bar at y=51: full green (cidx 6)
-    CHECK(fb[51u * 384u + 230u] == static_cast<u16>((244u << 8u) | 6u));
-    CHECK(fb[51u * 384u + 340u] == static_cast<u16>((244u << 8u) | 6u));
+    // P2 A2 3rd parallelogram life bar at y=52 (below name + drop shadow): full green (cidx 6)
+    CHECK(fb[52u * 384u + 230u] == static_cast<u16>((244u << 8u) | 6u));
+    CHECK(fb[52u * 384u + 340u] == static_cast<u16>((244u << 8u) | 6u));
 
-    // P1 A1 (y=37..49) & A2 (y=50..62) mini-portraits sampled ROM tile pixel (cidx 5) with pal 240 & 241
-    CHECK(fb[42u * 384u + 10u] == static_cast<u16>((240u << 8u) | 5u));
-    CHECK(fb[55u * 384u + 10u] == static_cast<u16>((241u << 8u) | 5u));
+    // P1 A1 (y=39..56) & A2 (y=57..74) larger 28x18 mini-portraits sampled ROM tile pixel (cidx 5) with pal 240 & 241
+    CHECK(fb[46u * 384u + 14u] == static_cast<u16>((240u << 8u) | 5u));
+    CHECK(fb[64u * 384u + 14u] == static_cast<u16>((241u << 8u) | 5u));
 
-    // 3. Widescreen 480x224 (ox = 48): bar anchored cleanly at ox + 27 .. ox + 163
+    // 3. Widescreen 480x224 (ox = 48): bar anchored cleanly at ox + 38 .. ox + 174
     std::vector<u16> fb_wide(480u * 224u, 0x000Fu);
     team.render_native_3v3_hud(bus, gfx_4bpp, 480, 224, fb_wide, live_pal);
-    CHECK(fb_wide[51u * 480u + (48u + 150u)] == static_cast<u16>((244u << 8u) | 6u));
+    CHECK(fb_wide[51u * 480u + (48u + 155u)] == static_cast<u16>((244u << 8u) | 6u));
 
     // 4. KO reserve desaturation & empty bar
     snap.teams[0].members[2].green_hp = 0u;
@@ -2270,7 +2270,7 @@ int test_native_3v3_hud() {
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
     const auto ko_col = live_pal[241u * 16u + 5u];
     CHECK(ko_col.r == ko_col.g && ko_col.g == ko_col.b && ko_col.r < 120u);
-    CHECK(fb[51u * 384u + 150u] == static_cast<u16>((244u << 8u) | 1u));
+    CHECK(fb[51u * 384u + 155u] == static_cast<u16>((244u << 8u) | 1u));
     return 0;
 }
 

@@ -2442,12 +2442,15 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 live_pal[pal_off + c] = col;
             }
 
-            // 2. Render 22x13 framed ROM mini-portrait BELOW the native Point portrait (y=14..36 untouched!)
-            //    A1 sits at y=37..49 (beside native Bar #2 y=35..38), A2 sits at y=50..62 (beside Bar #3 y=48..51).
-            const int px = (t == 0) ? (ox + 2) : (ox + 360);
-            const int py = (r == 0) ? 37 : 50;
-            constexpr int kPortW = 22;
-            constexpr int kPortH = 13;
+            // 2. Render larger high-detail 28x18 framed ROM mini-portraits (26x16 inner face @ 1.5:1 scale)
+            //    BELOW the native Point portrait (y=14..36 untouched!) and clear of the shifted 3rd bar:
+            //    A1 sits at y=39..56, A2 sits at y=57..74.
+            const int px = (t == 0) ? (ox + 2) : (ox + 354);
+            const int py = (r == 0) ? 39 : 57;
+            constexpr int kPortW = 28;
+            constexpr int kPortH = 18;
+            constexpr int kFaceW = kPortW - 2; // 26 px
+            constexpr int kFaceH = kPortH - 2; // 16 px
 
             const u8 brd_top = is_active_assist ? 11u : (is_hold_tag ? 12u : (is_ko ? 14u : 4u));
             const u8 brd_bot = is_active_assist ? 11u : (is_hold_tag ? 12u : (is_ko ? 14u : 2u));
@@ -2480,12 +2483,12 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 return sample_tile_px(base + row * 0x10u, sx & 15, sy & 15);
             };
 
-            // Inner 20x11 full-face crop (exact 2:1 downsample of sx=4..43, sy=4..25 from 48x32 ROM portrait)
-            for (int iy = 0; iy < 11; ++iy) {
-                const int sy = 4 + iy * 2;
-                for (int ix = 0; ix < 20; ++ix) {
-                    const int mx = (t == 0) ? ix : (19 - ix);
-                    const int sx = 4 + mx * 2;
+            // Inner 26x16 high-detail face crop (1.5:1 downsample of sx=4..42, sy=3..26 from 48x32 ROM portrait)
+            for (int iy = 0; iy < kFaceH; ++iy) {
+                const int sy = 3 + (iy * 3) / 2;
+                for (int ix = 0; ix < kFaceW; ++ix) {
+                    const int mx = (t == 0) ? ix : (kFaceW - 1 - ix);
+                    const int sx = 4 + (mx * 3) / 2;
                     u8 cidx = sample_portrait_px(sx, sy);
                     if (cidx == 15u) {
                         cidx = sample_portrait_px(sx + 1, sy);
@@ -2499,11 +2502,13 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             }
 
             // 3. Render Capcom-styled 3rd Parallelogram Life Bar (6px) + Gray Ruler (2px) + Overlapping Name (A2)
-            //    Matches Capcom's native Bar #2 thickness, slant (/____/ P1, \____\ P2), and gray ruler!
+            //    Shifted 8px closer to the center timer (P1: x=38..174, P2: x=209..345) so the larger 28x18
+            //    reserve portraits sit cleanly on the outer edges with zero overlap!
             if (r == 1) {
                 const int by = 48;
                 constexpr int kBarH = 6;
-                constexpr int kBarSpan = 137; // Clear of both mini-portraits and center 99 timer!
+                constexpr int kBarSpan = 137;
+                const int x_base = (t == 0) ? (ox + 38) : (ox + 209);
 
                 const u16 clamped_green = std::min<u16>(mem.green_hp, kMaxHp);
                 const u16 clamped_red   = std::min<u16>(std::max<u16>(mem.red_hp, clamped_green), kMaxHp);
@@ -2512,7 +2517,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
 
                 // 6px vibrant green/red parallelogram matching Capcom's native Bar #2 slant
                 for (int dy = 0; dy < kBarH; ++dy) {
-                    const int xl = (t == 0) ? (ox + 30 - dy)  : (ox + 217 + dy);
+                    const int xl = (t == 0) ? (x_base - dy) : (x_base + dy);
                     const int xr = xl + kBarSpan - 1;
                     const u8 g_col = (dy == 0) ? 5u : ((dy == kBarH - 1) ? 7u : 6u);
                     const u8 r_col = (dy == 0) ? 8u : 9u;
@@ -2536,7 +2541,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 // 2px Capcom gray measurement ruler directly below Bar #3 (y = 54..55)
                 for (int ry = 0; ry < 2; ++ry) {
                     const int dy = kBarH + ry;
-                    const int xl = (t == 0) ? (ox + 30 - dy) : (ox + 217 + dy);
+                    const int xl = (t == 0) ? (x_base - dy) : (x_base + dy);
                     const int xr = xl + kBarSpan - 1;
                     put_fb(xl - 1, by + dy, kPalHudBar, 0u);
                     put_fb(xr + 1, by + dy, kPalHudBar, 0u);
@@ -2557,7 +2562,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 // Optional hold-tag (gold) or cooldown (amber) progress on bottom ruler row (y = 55)
                 if (!is_ko && !is_active_assist) {
                     const int dy = kBarH + 1;
-                    const int xl = (t == 0) ? (ox + 30 - dy) : (ox + 217 + dy);
+                    const int xl = (t == 0) ? (x_base - dy) : (x_base + dy);
                     const int xr = xl + kBarSpan - 1;
                     if (is_hold_tag) {
                         const int tag_w = static_cast<int>(
@@ -2582,7 +2587,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 // matching Capcom's native Point & Partner name placement without touching Bar #2's ruler!
                 const char* name = char_hud_name(mem.char_id, mem.is_shadow != 0u);
                 const int name_w = static_cast<int>(std::strlen(name)) * 6;
-                const int nx = (t == 0) ? (ox + 31) : (ox + 352 - name_w);
+                const int nx = (t == 0) ? (ox + 39) : (ox + 344 - name_w);
                 draw_hud_name(nx, 44, name, is_ko);
             }
         }
