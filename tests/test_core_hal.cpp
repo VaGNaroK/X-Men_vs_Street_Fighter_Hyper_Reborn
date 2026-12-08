@@ -2222,13 +2222,19 @@ int test_native_3v3_hud() {
     live_pal[12u * 16u + 3u] = hal::Rgba8{11, 22, 33, 255};   // Sentinel in CPS-2 CRAM range
     live_pal[248u * 16u + 3u] = hal::Rgba8{44, 55, 66, 255};  // Sentinel in SecretRoster range
 
-    // 1. Auto-hide when Capcom hides Battle HUD (0xFFFA9C == 0)
-    bus.write16(0xFFFA9Cu, 0x0000u);
+    // 1. Auto-hide during Attract/Opening Demo (0xFF5101 == 0) AND when Capcom hides Battle HUD (0xFFFA9C == 0)
+    bus.write8(0xFF5101u, 0x00u);
+    bus.write16(0xFFFA9Cu, 0x0087u);
     std::vector<u16> fb(384u * 224u, 0x000Fu);
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
-    CHECK(fb[49u * 384u + 150u] == 0x000Fu); // Untouched!
+    CHECK(fb[52u * 384u + 155u] == 0x000Fu); // Untouched in Attract/Demo!
 
-    // 2. Active Battle HUD (0xFFFA9C != 0) on 384x224
+    bus.write8(0xFF5101u, 0x01u); // P1 joined
+    bus.write16(0xFFFA9Cu, 0x0000u);
+    team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
+    CHECK(fb[52u * 384u + 155u] == 0x000Fu); // Untouched when HUD hidden!
+
+    // 2. Active Battle HUD (0xFF5101 != 0 && 0xFFFA9C != 0) on 384x224
     bus.write16(0xFFFA9Cu, 0x0087u);
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
 

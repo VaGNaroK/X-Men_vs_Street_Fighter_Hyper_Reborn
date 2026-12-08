@@ -2343,8 +2343,9 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     const std::size_t expected_px = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
     if (fb.size() < expected_px) return;
 
-    // Auto-hide whenever Capcom hides the native Battle HUD (Super Flash, KO banner, Intro, Victory).
-    if (bus.read16(0xFFFA9Cu) == 0u) return;
+    // Auto-hide during Attract Mode / Opening Demo / Story (no active player joined) or whenever
+    // Capcom hides the native Battle HUD (Super Flash, KO banner, Intro, Victory).
+    if (bus.read8(kAddrActivePlayers) == 0u || bus.read16(0xFFFA9Cu) == 0u) return;
 
     // ROM-verified Battle HUD portrait tile table (sub_00532C @ 0x00532C):
     // 3 horizontal 16x32 strips per char_id2 (0x00..0x24 even), base = 0x15400 + word[col], row stride = +0x10.
