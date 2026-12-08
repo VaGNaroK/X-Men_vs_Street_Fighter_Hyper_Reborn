@@ -158,7 +158,7 @@ public:
     static constexpr u16 kAssistCooldownHit   = 240u; ///< 4.0s extended Assist cooldown when punished
 
     // 008: MvC2 3-character simultaneous Team Hyper Combo tuning
-    static constexpr u8  kTeamHyperFlashFrames   = 42u;  ///< Super Flash portrait banner duration
+    static constexpr u8  kTeamHyperFlashFrames   = 44u;  ///< Exact Capcom 0x2C Super Freeze duration (0xFF53EA)
     static constexpr u8  kTeamHyperInvulnFrames  = 28u;  ///< Startup invulnerability for all Hyper participants
     static constexpr u8  kTeamHyperChordWindow   = 4u;   ///< LB+LT chord tolerance (digital LB vs analog LT trigger)
     static constexpr u8  kTeamHyperExitTimeout   = 240u; ///< Safety timeout before hardware partner leaps off-screen
