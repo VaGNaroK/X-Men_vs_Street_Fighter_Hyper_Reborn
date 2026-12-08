@@ -1160,6 +1160,16 @@ void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexce
         tm.team_hyper_p2_active = 1u;
     }
 
+    // 008/012: Authentic MvC2 Triple Hyper Super Freeze (~30f pause time) so the 3-portrait
+    // Cut-In flashes dramatically across the screen before all 3 fighters unleash simultaneously!
+    constexpr u16 kSuperFreezeFrames = 30u;
+    bus.write16(point_base + kOffHitstopWord, kSuperFreezeFrames);
+    bus.write16(partner_base + kOffHitstopWord, kSuperFreezeFrames);
+    bus.write16(opp_base + kOffHitstopWord, kSuperFreezeFrames);
+    if (participants == 3u) {
+        bus.write16(kAddrExtPartnerBase[static_cast<std::size_t>(t)] + kOffHitstopWord, kSuperFreezeFrames);
+    }
+
     tm.team_hyper_active       = 1u;
     tm.team_hyper_flash_timer  = kTeamHyperFlashFrames;
     tm.team_hyper_participants = participants;
@@ -2231,10 +2241,7 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
 
 bool Mvc2TeamSystem::needs_overlay() const noexcept {
     if (mode_ != TeamMode::Mvc2_3v3) return false;
-    if (state_.in_char_select != 0u) return true;
-    return state_.in_battle != 0u &&
-           (state_.teams[0].team_hyper_flash_timer > 0u ||
-            state_.teams[1].team_hyper_flash_timer > 0u);
+    return state_.in_char_select != 0u;
 }
 
 void Mvc2TeamSystem::render_overlay_rgba(
@@ -2290,45 +2297,8 @@ void Mvc2TeamSystem::render_overlay_rgba(
         return;
     }
 
-    // 2. Live battle: keep Capcom's authentic native 2-bar HUD 100% unobstructed (no software
-    //    stacked reserve box covering the native partner bar); render only the MvC2 Team Hyper
-    //    Combo Super Flash banner when active.
-    if (state_.in_battle != 0u) {
-        // 008: MvC2 Team Hyper Combo Super Flash — 2/3 stacked portrait banners.
-        for (int t = 0; t < 2; ++t) {
-            const auto& tm = state_.teams[static_cast<std::size_t>(t)];
-            if (tm.team_hyper_flash_timer == 0u) continue;
-
-            const int strips = (tm.team_hyper_participants >= 3u) ? 3 : 2;
-            const int bw = 132;
-            const int bh = 15;
-            const int bx = (t == 0) ? (ox + 24) : (ox + kCps2NativeWidth - 24 - bw);
-            const int by = 62;
-            const Col4 accent = (t == 0) ? Col4{255, 196, 64, 255} : Col4{96, 200, 255, 255};
-
-            char hdr[40]{};
-            std::snprintf(hdr, sizeof(hdr), "TEAM HYPER COMBO X%d!", strips);
-            const int hw = static_cast<int>(std::strlen(hdr)) * 6 + 8;
-            const int hx = std::clamp(bx + bw / 2 - hw / 2, 0, std::max(0, canvas_w - hw));
-            fill_rect(out_rgba, canvas_w, canvas_h, hx, by - 12, hw, 10, Col4{16, 8, 34, 232});
-            stroke_rect(out_rgba, canvas_w, canvas_h, hx, by - 12, hw, 10, accent);
-            draw_str5(out_rgba, canvas_w, canvas_h, hx + 4, by - 11, hdr, Col4{255, 244, 140, 255});
-
-            for (int s = 0; s < strips; ++s) {
-                const u8 mi = (s == 0) ? tm.point_index
-                                       : static_cast<u8>((tm.point_index + static_cast<u8>(s)) % 3u);
-                const char* name = char_short_name(tm.members[mi].char_id, tm.members[mi].is_shadow != 0u);
-                const int sy = by + s * (bh + 3);
-                fill_rect(out_rgba, canvas_w, canvas_h, bx, sy, bw, bh, Col4{10, 14, 42, 232});
-                stroke_rect(out_rgba, canvas_w, canvas_h, bx, sy, bw, bh, accent);
-                for (int l = 0; l < 3; ++l) {
-                    fill_rect(out_rgba, canvas_w, canvas_h, bx + 5 + l * 3, sy + 2 + l * 3,
-                              bw - 10, 1, Col4{accent.r, accent.g, accent.b, 110});
-                }
-                draw_str5(out_rgba, canvas_w, canvas_h, bx + 8, sy + 4, name, Col4{255, 250, 230, 255});
-            }
-        }
-    }
+    // 2. Live battle HUD & MvC2 Team Hyper Cut-In are rendered 100% natively into fb + live_pal
+    //    via render_native_3v3_hud() so they pass through the CRT/Scanlines/Bilinear shader pipeline.
 }
 
 void Mvc2TeamSystem::render_native_3v3_hud(
@@ -2344,9 +2314,8 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     const std::size_t expected_px = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
     if (fb.size() < expected_px) return;
 
-    // Auto-hide during Attract Mode / Opening Demo / Story (no active player joined) or whenever
-    // Capcom hides the native Battle HUD (Super Flash, KO banner, Intro, Victory).
-    if (bus.read8(kAddrActivePlayers) == 0u || bus.read16(0xFFFA9Cu) == 0u) return;
+    // Auto-hide during Attract Mode / Opening Demo / Story (no active player joined).
+    if (bus.read8(kAddrActivePlayers) == 0u) return;
 
     // ROM-verified Battle HUD portrait tile table (sub_00532C @ 0x00532C):
     // 3 horizontal 16x32 strips per char_id2 (0x00..0x24 even), base = 0x15400 + word[col], row stride = +0x10.
@@ -2354,9 +2323,9 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     constexpr u32 kHudPortTileBase    = 0x00015400u;
 
     // Unused high LUT slots in live_pal[0..255] (CPS-2 hardware uses 0..127, SecretRoster uses 248..251).
-    constexpr u8 kPalPortBase = 240u; // 240=P1 A1, 241=P1 A2, 242=P2 A1, 243=P2 A2
+    constexpr u8 kPalPortBase = 240u; // 240=P1 A1 (or CutIn Point), 241=P1 A2 (or CutIn A1), 242=P2 A1 (or CutIn A2), 243=P2 A2
     constexpr u8 kPalHudBar   = 244u;
-    constexpr u8 kPalHudBg    = 245u; // Capcom exact Point portrait royal-blue backdrop (alive / KO)
+    constexpr u8 kPalHudBg    = 245u; // Capcom exact Point portrait royal-blue backdrop + Super Freeze band colors
 
     // Populate shared Capcom-styled 3rd life bar, gray ruler, name & mini-portrait palette (live_pal[244]).
     constexpr std::array<Rgba8, 16> kBarPalette = {{
@@ -2381,8 +2350,19 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         live_pal[static_cast<std::size_t>(kPalHudBar) * 16u + c] = kBarPalette[c];
     }
     // Capcom exact Point portrait royal-blue backdrop (#1166FF alive, dimmed navy when KO)
-    live_pal[static_cast<std::size_t>(kPalHudBg) * 16u + 0u] = Rgba8{17, 102, 255, 255};
-    live_pal[static_cast<std::size_t>(kPalHudBg) * 16u + 1u] = Rgba8{16,  36,  76, 255};
+    // + Super Freeze speed-line band colors (indices 2..5)
+    live_pal[static_cast<std::size_t>(kPalHudBg) * 16u + 0u] = Rgba8{ 17, 102, 255, 255};
+    live_pal[static_cast<std::size_t>(kPalHudBg) * 16u + 1u] = Rgba8{ 16,  36,  76, 255};
+    live_pal[static_cast<std::size_t>(kPalHudBg) * 16u + 2u] = Rgba8{  8,  16,  52, 255}; // Cut-In midnight navy band
+    live_pal[static_cast<std::size_t>(kPalHudBg) * 16u + 3u] = Rgba8{ 24,  76, 212, 255}; // Cut-In speed-line blue
+    live_pal[static_cast<std::size_t>(kPalHudBg) * 16u + 4u] = Rgba8{ 96, 232, 255, 255}; // Cut-In speed-line electric cyan
+    live_pal[static_cast<std::size_t>(kPalHudBg) * 16u + 5u] = Rgba8{255, 250, 224, 255}; // Cut-In speed-line white-gold flash
+
+    const auto put_fb_raw = [&](int x, int y, u8 pal, u8 cidx) noexcept {
+        if (x < 0 || x >= width || y < 0 || y >= height) return;
+        const std::size_t pidx = static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
+        fb[pidx] = static_cast<u16>((static_cast<u16>(pal) << 8u) | static_cast<u16>(cidx & 0x0Fu));
+    };
 
     const auto put_fb = [&](int x, int y, u8 pal, u8 cidx) noexcept {
         if (x < 0 || x >= width || y < 0 || y >= height) return;
@@ -2428,6 +2408,215 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         }
     };
 
+    const auto load_portrait_pal = [&](const TeamMember& mem, u8 pal_slot, bool dim_ko) noexcept {
+        const std::size_t pal_off = static_cast<std::size_t>(pal_slot) * 16u;
+        u32 pal_base = 0u;
+        if (mem.char_id <= 0x0024u && (mem.char_id & 1u) == 0u) {
+            pal_base = bus.read32(kRomTblPalettes + static_cast<u32>(mem.char_id) * 2u);
+        }
+        const bool has_rom_pal = (pal_base != 0u && pal_base < 0x3F0000u);
+        const u32 src_pal_addr = has_rom_pal ? (pal_base + (mem.alt_color != 0u ? 0x60u : 0u)) : 0u;
+
+        for (u32 c = 0u; c < 16u; ++c) {
+            if (c == 15u) {
+                live_pal[pal_off + c] = Rgba8{0, 0, 0, 0};
+                continue;
+            }
+            Rgba8 col{};
+            if (has_rom_pal) {
+                const u16 word = bus.read16(src_pal_addr + c * 2u);
+                col = decode_cps2_color(static_cast<u16>(0xF000u | (word & 0x0FFFu)), false);
+            } else {
+                const u8 v = static_cast<u8>(24u + c * 15u);
+                col = Rgba8{v, v, static_cast<u8>(std::min<u32>(255u, static_cast<u32>(v) + 20u)), 255u};
+            }
+
+            if (mem.is_shadow != 0u) {
+                const int lum = (static_cast<int>(col.r) * 77 + static_cast<int>(col.g) * 150 + static_cast<int>(col.b) * 29) >> 8;
+                if (col.r >= 210u && col.g >= 210u && col.b >= 190u) {
+                    col = Rgba8{255, 224, 64, 255};
+                } else if (lum >= 150) {
+                    col = Rgba8{
+                        static_cast<u8>(lum / 5),
+                        static_cast<u8>(lum / 4),
+                        static_cast<u8>(std::min(255, (lum * 3) / 5 + 16)),
+                        255
+                    };
+                } else {
+                    col = Rgba8{
+                        static_cast<u8>(lum / 7),
+                        static_cast<u8>(lum / 6),
+                        static_cast<u8>(std::min(255, lum / 3 + 8)),
+                        255
+                    };
+                }
+            }
+
+            if (dim_ko) {
+                const int lum = (static_cast<int>(col.r) * 77 + static_cast<int>(col.g) * 150 + static_cast<int>(col.b) * 29) >> 8;
+                const u8 g = static_cast<u8>((lum * 2) / 5);
+                col = Rgba8{g, g, g, 255};
+            }
+            live_pal[pal_off + c] = col;
+        }
+    };
+
+    const int ox = (width - kCps2NativeWidth) / 2;
+
+    // ------------------------------------------------------------------------
+    // MvC2 Triple Hyper Combo Native Super Freeze Cut-In (3 Real ROM Portraits!)
+    // Large Point (72x48 @ 1.5x) + 2 Smaller Partners (48x32 @ 1:1) cascading in
+    // across animated electric speed-lines with 50% host-palette background dim.
+    // ------------------------------------------------------------------------
+    const int flash_team = (state_.teams[0].team_hyper_flash_timer > 0u) ? 0
+                         : ((state_.teams[1].team_hyper_flash_timer > 0u) ? 1 : -1);
+    if (flash_team >= 0) {
+        const auto& tm = state_.teams[static_cast<std::size_t>(flash_team)];
+        const int timer = static_cast<int>(tm.team_hyper_flash_timer);
+        const int elapsed = static_cast<int>(kTeamHyperFlashFrames) - timer;
+        const int strips = (tm.team_hyper_participants >= 3u) ? 3 : 2;
+
+        // Smoothly dim CPS-2 scene palettes (0..127) during the freeze without touching CRAM!
+        const int dim_num = (timer > 8) ? 128 : (128 + (8 - timer) * 16); // 50% -> 100%
+        for (std::size_t i = 0u; i < 128u * 16u; ++i) {
+            auto& c = live_pal[i];
+            c.r = static_cast<u8>((static_cast<int>(c.r) * dim_num) >> 8);
+            c.g = static_cast<u8>((static_cast<int>(c.g) * dim_num) >> 8);
+            c.b = static_cast<u8>((static_cast<int>(c.b) * dim_num) >> 8);
+        }
+
+        const auto draw_cutin_text = [&](int x0, int y0, const char* text, int scale, u8 fg_hi, u8 fg_lo) noexcept {
+            int cx = x0;
+            for (const char* p = text; *p != '\0'; ++p) {
+                const auto& rows = glyph5(*p);
+                for (int ry = 0; ry < 7; ++ry) {
+                    const u8 bits = rows[static_cast<std::size_t>(ry)];
+                    const int slant = (ry < 3) ? scale : 0;
+                    const u8 fg = (ry < 3) ? fg_hi : fg_lo;
+                    for (int rx = 0; rx < 5; ++rx) {
+                        if ((bits & (0x10u >> rx)) != 0u) {
+                            for (int sy = 0; sy < scale; ++sy) {
+                                for (int sx = 0; sx < scale; ++sx) {
+                                    put_fb_raw(cx + rx * scale + slant + sx + 1, y0 + ry * scale + sy + 1, kPalHudBar, 0u);
+                                    put_fb_raw(cx + rx * scale + slant + sx,     y0 + ry * scale + sy,     kPalHudBar, fg);
+                                }
+                            }
+                        }
+                    }
+                }
+                cx += 6 * scale;
+            }
+        };
+
+        // Gather the 2 or 3 participating fighters in order: Point (large), A1 (smaller), A2 (smaller)
+        std::array<u8, 3> order = {tm.point_index, 0xFFu, 0xFFu};
+        int found = 1;
+        for (u8 k = 1u; k <= 2u && found < strips; ++k) {
+            const u8 idx = static_cast<u8>((tm.point_index + k) % 3u);
+            if (tm.members[idx].role != static_cast<u8>(FighterRoleState::Ko) && tm.members[idx].green_hp > 0u) {
+                order[static_cast<std::size_t>(found++)] = idx;
+            }
+        }
+
+        for (int s = 0; s < found; ++s) {
+            const int delay = s * 4; // Dramatic 4-frame cascade: Point -> A1 -> A2
+            if (elapsed < delay) continue;
+            const int local_t = elapsed - delay;
+
+            const u8 mi = order[static_cast<std::size_t>(s)];
+            const auto& mem = tm.members[mi];
+            const u8 port_pal = static_cast<u8>(kPalPortBase + static_cast<u8>(s));
+            load_portrait_pal(mem, port_pal, false);
+
+            // Strip 0 (Point): LARGE 72x48 (1.5x ROM portrait) at y=14..61
+            // Strips 1 & 2 (Partners): SMALLER 48x32 (1:1 ROM portrait) at y=65..96 and y=100..131
+            const bool is_point = (s == 0);
+            const int band_y = is_point ? 14 : (s == 1 ? 65 : 100);
+            const int band_h = is_point ? 48 : 32;
+            const int port_w = is_point ? 72 : 48;
+            const int port_h = is_point ? 48 : 32;
+
+            // Ease-out slide-in from the player's side over the first 6 frames
+            const int slide_rem = std::max(0, 6 - local_t);
+            const int slide_px  = slide_rem * slide_rem * 4; // 144 -> 100 -> 64 -> 36 -> 16 -> 4 -> 0
+            const int dir = (flash_team == 0) ? 1 : -1;
+
+            // Animated horizontal comic speed-line band across the full screen width
+            const u8 border_col = (flash_team == 0) ? (is_point ? 12u : 11u) : (is_point ? 11u : 4u);
+            for (int x = 0; x < width; ++x) {
+                put_fb_raw(x, band_y - 1,     kPalHudBar, 0u);
+                put_fb_raw(x, band_y,         kPalHudBar, border_col);
+                put_fb_raw(x, band_y + band_h - 1, kPalHudBar, border_col);
+                put_fb_raw(x, band_y + band_h,     kPalHudBar, 0u);
+            }
+            for (int ry = 1; ry < band_h - 1; ++ry) {
+                const int y = band_y + ry;
+                // Deterministic pseudo-random speed-line phase per scanline
+                const int row_hash = ((ry * 29 + s * 17) & 63);
+                const int scroll = (elapsed * 14 * dir + row_hash * 7);
+                for (int x = 0; x < width; ++x) {
+                    const int phase = (x - scroll) & 63;
+                    u8 bg_c = 2u; // Deep midnight navy
+                    if ((ry & 3) == 1 && phase < 24) {
+                        bg_c = 3u; // Royal blue streak
+                    } else if ((ry % 7) == 2 && phase < 14) {
+                        bg_c = 4u; // Electric cyan streak
+                    } else if ((ry % 11) == 4 && phase < 8) {
+                        bg_c = 5u; // White-gold highlight streak
+                    }
+                    put_fb_raw(x, y, kPalHudBg, bg_c);
+                }
+            }
+
+            // Read 3 column tile bases from ROM table 0x0073F6
+            std::array<u32, 3> col_tiles = {0u, 0u, 0u};
+            if (mem.char_id <= 0x0024u && (mem.char_id & 1u) == 0u) {
+                const u32 tbl_addr = kRomTblHudPortraits + (static_cast<u32>(mem.char_id) << 3u);
+                for (u32 col = 0u; col < 3u; ++col) {
+                    col_tiles[col] = kHudPortTileBase + static_cast<u32>(bus.read16(tbl_addr + col * 2u));
+                }
+            }
+            const auto sample_cutin_px = [&](int sx, int sy) noexcept -> u8 {
+                if (sx < 0 || sx >= 48 || sy < 0 || sy >= 32) return 15u;
+                const u32 col = static_cast<u32>(sx >> 4);
+                const u32 row = static_cast<u32>(sy >> 4);
+                const u32 base = col_tiles[col];
+                if (base == 0u) return 15u;
+                return sample_tile_px(base + row * 0x10u, sx & 15, sy & 15);
+            };
+
+            const int base_x = (flash_team == 0)
+                ? (ox + (is_point ? 14 : (s == 1 ? 26 : 38)) - slide_px)
+                : (ox + kCps2NativeWidth - port_w - (is_point ? 14 : (s == 1 ? 26 : 38)) + slide_px);
+
+            for (int py = 0; py < port_h; ++py) {
+                const int sy = is_point ? ((py * 2) / 3) : py;
+                for (int px = 0; px < port_w; ++px) {
+                    const int mx = (flash_team == 0) ? px : (port_w - 1 - px);
+                    const int sx = is_point ? ((mx * 2) / 3) : mx;
+                    const u8 cidx = sample_cutin_px(sx, sy);
+                    if (cidx != 15u) {
+                        put_fb_raw(base_x + px, band_y + py, port_pal, cidx);
+                    }
+                }
+            }
+
+            // Fighter name gleaming beside the portrait (2x scale for Point, 1x for Partners)
+            const char* name = char_hud_name(mem.char_id, mem.is_shadow != 0u);
+            const int nscale = is_point ? 2 : 1;
+            const int name_w = static_cast<int>(std::strlen(name)) * 6 * nscale;
+            const int name_x = (flash_team == 0)
+                ? (base_x + port_w + 10)
+                : (base_x - name_w - 10);
+            const int name_y = band_y + (band_h - 7 * nscale) / 2;
+            draw_cutin_text(name_x, name_y, name, nscale, is_point ? 12u : 4u, is_point ? 13u : 3u);
+        }
+        return;
+    }
+
+    // Auto-hide normal Battle HUD whenever Capcom hides it (Super Flash, KO banner, Intro, Victory).
+    if (bus.read16(0xFFFA9Cu) == 0u) return;
+
     const auto draw_hud_name = [&](int x0, int y0, const char* text, bool is_ko) noexcept {
         int cx = x0;
         for (const char* p = text; *p != '\0'; ++p) {
@@ -2448,8 +2637,6 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         }
     };
 
-    const int ox = (width - kCps2NativeWidth) / 2;
-
     for (int t = 0; t < 2; ++t) {
         const auto& tm = state_.teams[static_cast<std::size_t>(t)];
 
@@ -2461,59 +2648,9 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             const bool is_hold_tag = (tm.assist_hold_frames[static_cast<std::size_t>(r)] > 0u);
 
             const u8 port_pal = static_cast<u8>(kPalPortBase + static_cast<u8>(t * 2 + r));
-            const std::size_t pal_off = static_cast<std::size_t>(port_pal) * 16u;
 
             // 1. Load fighter's authentic Pal 0 from ROM (kRomTblPalettes) into live_pal[240..243]
-            u32 pal_base = 0u;
-            if (mem.char_id <= 0x0024u && (mem.char_id & 1u) == 0u) {
-                pal_base = bus.read32(kRomTblPalettes + static_cast<u32>(mem.char_id) * 2u);
-            }
-            const bool has_rom_pal = (pal_base != 0u && pal_base < 0x3F0000u);
-            const u32 src_pal_addr = has_rom_pal ? (pal_base + (mem.alt_color != 0u ? 0x60u : 0u)) : 0u;
-
-            for (u32 c = 0u; c < 16u; ++c) {
-                if (c == 15u) {
-                    live_pal[pal_off + c] = Rgba8{0, 0, 0, 0};
-                    continue;
-                }
-                Rgba8 col{};
-                if (has_rom_pal) {
-                    const u16 word = bus.read16(src_pal_addr + c * 2u);
-                    col = decode_cps2_color(static_cast<u16>(0xF000u | (word & 0x0FFFu)), false);
-                } else {
-                    const u8 v = static_cast<u8>(24u + c * 15u);
-                    col = Rgba8{v, v, static_cast<u8>(std::min<u32>(255u, static_cast<u32>(v) + 20u)), 255u};
-                }
-
-                if (mem.is_shadow != 0u) {
-                    const int lum = (static_cast<int>(col.r) * 77 + static_cast<int>(col.g) * 150 + static_cast<int>(col.b) * 29) >> 8;
-                    if (col.r >= 210u && col.g >= 210u && col.b >= 190u) {
-                        col = Rgba8{255, 224, 64, 255};
-                    } else if (lum >= 150) {
-                        col = Rgba8{
-                            static_cast<u8>(lum / 5),
-                            static_cast<u8>(lum / 4),
-                            static_cast<u8>(std::min(255, (lum * 3) / 5 + 16)),
-                            255
-                        };
-                    } else {
-                        col = Rgba8{
-                            static_cast<u8>(lum / 7),
-                            static_cast<u8>(lum / 6),
-                            static_cast<u8>(std::min(255, lum / 3 + 8)),
-                            255
-                        };
-                    }
-                }
-
-                if (is_ko) {
-                    const int lum = (static_cast<int>(col.r) * 77 + static_cast<int>(col.g) * 150 + static_cast<int>(col.b) * 29) >> 8;
-                    const u8 g = static_cast<u8>((lum * 2) / 5);
-                    col = Rgba8{g, g, g, 255};
-                }
-
-                live_pal[pal_off + c] = col;
-            }
+            load_portrait_pal(mem, port_pal, is_ko);
 
             // 2. Render Capcom-style 45-degree Lightning-Slash ROM mini-portraits (matching the Point
             //    portrait's jagged diagonal blue polygon in XMVSF, parallel to the slanted life bars!):

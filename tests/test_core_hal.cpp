@@ -1559,19 +1559,24 @@ int test_mvc2_team_hyper_combo() {
     CHECK(runner.ctx().mvc2_team_hyper_p2_mask == 1u);
     CHECK(runner.ctx().mvc2_assist_shield_mask == 3u);
 
-    // 6. Super Flash overlay renders 2/3 stacked banners without touching VRAM state.
+    // 6. Native MvC2 Triple Hyper Super Freeze (30f hitstop) + 3-Portrait Cut-In in fb + live_pal!
     setup_battle();
+    bus.write8(0xFF5101u, 0x01u); // P1 active
     bus.write8(0xFF4214u, 3u);
     bus.input().p1.assist1 = true;
     bus.input().p1.assist2 = true;
     mvc.pre_frame(bus);
+    CHECK(bus.read16(0xFF404Eu) == 30u); // Synchronized 30-frame Super Freeze on Point!
+    CHECK(bus.read16(0xFF484Eu) == 30u); // Synchronized 30-frame Super Freeze on Partner 1!
+    CHECK(bus.read16(0xFF444Eu) == 30u); // Synchronized 30-frame Super Freeze on Opponent!
     mvc.post_frame(bus);
-    std::vector<u8> overlay;
-    mvc.render_overlay_rgba(384, 224, overlay, true);
-    CHECK(overlay.size() == 384u * 224u * 4u);
+    std::vector<u16> fb_flash(384u * 224u, 0x000Fu);
+    std::vector<u8> dummy_gfx(128u, 0x55u);
+    std::array<hal::Rgba8, hal::kCps2PaletteColors> flash_pal{};
+    mvc.render_native_3v3_hud(bus, dummy_gfx, 384, 224, fb_flash, flash_pal);
     bool banner_pixel = false;
-    for (std::size_t i = 0; i < overlay.size(); i += 4u) {
-        if (overlay[i + 3u] != 0u) { banner_pixel = true; break; }
+    for (u16 px : fb_flash) {
+        if (px != 0x000Fu) { banner_pixel = true; break; }
     }
     CHECK(banner_pixel);
 
@@ -2287,6 +2292,22 @@ int test_native_3v3_hud() {
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_prio, live_pal, obj_mask);
     CHECK(fb_prio[fighter_px] == 0x0C07u);           // Fighter stays IN FRONT!
     CHECK(fb_prio[46u * 384u + 15u] == static_cast<u16>((240u << 8u) | 5u)); // Adjacent background gets portrait!
+
+    // 6. MvC2 Triple Hyper Combo Native 3-Portrait Cut-In (renders even when 0xFFFA9C == 0!)
+    snap.teams[0].members[2].green_hp = 144u;
+    snap.teams[0].members[2].red_hp = 144u;
+    snap.teams[0].members[2].role = static_cast<u8>(hal::FighterRoleState::Inactive);
+    snap.teams[0].team_hyper_active = 1u;
+    snap.teams[0].team_hyper_participants = 3u;
+    snap.teams[0].team_hyper_flash_timer = 24u; // 18 frames elapsed -> all 3 portraits slid in!
+    team.restore(snap);
+    bus.write16(0xFFFA9Cu, 0x0000u); // Capcom hides normal HUD during Super Flash
+    std::vector<u16> fb_cutin(384u * 224u, 0x000Fu);
+    team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_cutin, live_pal, obj_mask);
+    // Large Point portrait (pal 240) at y=30, smaller A1 (pal 241) at y=80, smaller A2 (pal 242) at y=115
+    CHECK(fb_cutin[30u  * 384u + 40u] == static_cast<u16>((240u << 8u) | 5u));
+    CHECK(fb_cutin[80u  * 384u + 45u] == static_cast<u16>((241u << 8u) | 5u));
+    CHECK(fb_cutin[115u * 384u + 55u] == static_cast<u16>((242u << 8u) | 5u));
     return 0;
 }
 
