@@ -2226,11 +2226,15 @@ int test_native_3v3_hud() {
     bus.write16(0xFFFA9Cu, 0x0000u);
     std::vector<u16> fb(384u * 224u, 0x000Fu);
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
-    CHECK(fb[38u * 384u + 150u] == 0x000Fu); // Untouched!
+    CHECK(fb[49u * 384u + 150u] == 0x000Fu); // Untouched!
 
     // 2. Active Battle HUD (0xFFFA9C != 0) on 384x224
     bus.write16(0xFFFA9Cu, 0x0087u);
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
+
+    // Zero overlap with Capcom's native Point portrait (y=14..36) & Partner Bar #2 (y=35..38)
+    CHECK(fb[30u * 384u + 10u]  == 0x000Fu);
+    CHECK(fb[36u * 384u + 100u] == 0x000Fu);
 
     // Palette isolation: CRAM (12) and SecretRoster (248) untouched; HUD bar (244) & portraits (240..243) populated
     CHECK(live_pal[12u * 16u + 3u].r == 11u && live_pal[12u * 16u + 3u].g == 22u);
@@ -2238,23 +2242,23 @@ int test_native_3v3_hud() {
     CHECK(live_pal[244u * 16u + 6u].g > 200u); // Capcom green HP core
     CHECK(live_pal[240u * 16u + 5u].r > 200u); // Decoded warm gold/red from ROM 0x00120000
 
-    // P1 A2 3rd life bar at y=38: right-to-left fill -> right half green (cidx 6), middle red (cidx 9), left empty (cidx 1)
-    CHECK(fb[38u * 384u + 150u] == static_cast<u16>((244u << 8u) | 6u));
-    CHECK(fb[38u * 384u + 75u]  == static_cast<u16>((244u << 8u) | 9u));
-    CHECK(fb[38u * 384u + 30u]  == static_cast<u16>((244u << 8u) | 1u));
+    // P1 A2 3rd trapezoid life bar at y=49: right-to-left fill -> right half green (cidx 6), middle red (cidx 9), left empty (cidx 1)
+    CHECK(fb[49u * 384u + 150u] == static_cast<u16>((244u << 8u) | 6u));
+    CHECK(fb[49u * 384u + 80u]  == static_cast<u16>((244u << 8u) | 9u));
+    CHECK(fb[49u * 384u + 30u]  == static_cast<u16>((244u << 8u) | 1u));
 
-    // P2 A2 3rd life bar at y=38: full green (cidx 6)
-    CHECK(fb[38u * 384u + 230u] == static_cast<u16>((244u << 8u) | 6u));
-    CHECK(fb[38u * 384u + 350u] == static_cast<u16>((244u << 8u) | 6u));
+    // P2 A2 3rd trapezoid life bar at y=49: full green (cidx 6)
+    CHECK(fb[49u * 384u + 230u] == static_cast<u16>((244u << 8u) | 6u));
+    CHECK(fb[49u * 384u + 350u] == static_cast<u16>((244u << 8u) | 6u));
 
-    // P1 A1 & A2 mini-portraits sampled ROM tile pixel (cidx 5) with pal 240 & 241
-    CHECK(fb[30u * 384u + 10u] == static_cast<u16>((240u << 8u) | 5u));
-    CHECK(fb[41u * 384u + 10u] == static_cast<u16>((241u << 8u) | 5u));
+    // P1 A1 (y=37..49) & A2 (y=50..62) mini-portraits sampled ROM tile pixel (cidx 5) with pal 240 & 241
+    CHECK(fb[42u * 384u + 10u] == static_cast<u16>((240u << 8u) | 5u));
+    CHECK(fb[55u * 384u + 10u] == static_cast<u16>((241u << 8u) | 5u));
 
-    // 3. Widescreen 480x224 (ox = 48): bar anchored cleanly at ox + 24 .. ox + 160
+    // 3. Widescreen 480x224 (ox = 48): bar anchored cleanly at ox + 25 .. ox + 178
     std::vector<u16> fb_wide(480u * 224u, 0x000Fu);
     team.render_native_3v3_hud(bus, gfx_4bpp, 480, 224, fb_wide, live_pal);
-    CHECK(fb_wide[38u * 480u + (48u + 150u)] == static_cast<u16>((244u << 8u) | 6u));
+    CHECK(fb_wide[49u * 480u + (48u + 150u)] == static_cast<u16>((244u << 8u) | 6u));
 
     // 4. KO reserve desaturation & empty bar
     snap.teams[0].members[2].green_hp = 0u;
@@ -2264,7 +2268,7 @@ int test_native_3v3_hud() {
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
     const auto ko_col = live_pal[241u * 16u + 5u];
     CHECK(ko_col.r == ko_col.g && ko_col.g == ko_col.b && ko_col.r < 120u);
-    CHECK(fb[38u * 384u + 150u] == static_cast<u16>((244u << 8u) | 1u));
+    CHECK(fb[49u * 384u + 150u] == static_cast<u16>((244u << 8u) | 1u));
     return 0;
 }
 

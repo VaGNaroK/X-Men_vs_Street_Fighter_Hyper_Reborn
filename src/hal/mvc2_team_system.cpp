@@ -2292,22 +2292,22 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     constexpr u8 kPalPortBase = 240u; // 240=P1 A1, 241=P1 A2, 242=P2 A1, 243=P2 A2
     constexpr u8 kPalHudBar   = 244u;
 
-    // Populate shared Capcom-styled 3rd life bar & chamfered frame palette (live_pal[244]).
+    // Populate shared Capcom-styled 3rd life bar, name & mini-portrait palette (live_pal[244]).
     constexpr std::array<Rgba8, 16> kBarPalette = {{
-        Rgba8{  0,   0,   0, 255}, // 0: Black outline / shadow
-        Rgba8{ 24,  18,  36, 255}, // 1: Dark gunmetal empty bar / portrait backdrop
-        Rgba8{ 56,  64,  96, 255}, // 2: Deep steel bevel (bottom/right)
-        Rgba8{128, 144, 176, 255}, // 3: Mid metallic bezel
-        Rgba8{236, 242, 255, 255}, // 4: Bright metallic highlight (top/left)
-        Rgba8{128, 255,  72, 255}, // 5: Capcom Green HP highlight (top row)
-        Rgba8{ 32, 224,  48, 255}, // 6: Capcom Green HP core
-        Rgba8{  0, 144,  24, 255}, // 7: Capcom Green HP bottom shade
-        Rgba8{255, 112,  96, 255}, // 8: Recoverable Red HP highlight (top row)
-        Rgba8{224,  32,  32, 255}, // 9: Recoverable Red HP core
-        Rgba8{144,  12,  24, 255}, // 10: Recoverable Red HP bottom shade
-        Rgba8{ 64, 240, 255, 255}, // 11: Active Assist Cyan glow
+        Rgba8{  0,   0,   0, 255}, // 0: Black outline / drop shadow
+        Rgba8{ 36,  10,  20, 255}, // 1: Dark crimson-black empty bar / portrait backdrop
+        Rgba8{ 32,  92, 184, 255}, // 2: Capcom deep arcade blue bezel (bottom/right)
+        Rgba8{ 40, 176, 255, 255}, // 3: Capcom HUD name lower cyan-blue
+        Rgba8{104, 236, 255, 255}, // 4: Capcom HUD name upper cyan / bright bezel (top/left)
+        Rgba8{ 72, 255,  72, 255}, // 5: Capcom Green HP highlight (top row, matches native bar #2)
+        Rgba8{  0, 224,   0, 255}, // 6: Capcom Green HP core
+        Rgba8{  0, 144,   0, 255}, // 7: Capcom Green HP bottom shade
+        Rgba8{255,  96,  88, 255}, // 8: Recoverable Red HP highlight (top row)
+        Rgba8{224,  24,  24, 255}, // 9: Recoverable Red HP core
+        Rgba8{144,  12,  16, 255}, // 10: Recoverable Red HP bottom shade
+        Rgba8{ 64, 248, 255, 255}, // 11: Active Assist Cyan glow
         Rgba8{255, 216,  48, 255}, // 12: Hold-Tag Gold charge
-        Rgba8{240, 120,  32, 255}, // 13: Cooldown Amber bar
+        Rgba8{240, 128,  32, 255}, // 13: Cooldown Amber bar
         Rgba8{148,  28,  36, 255}, // 14: KO Dark Crimson
         Rgba8{  0,   0,   0,   0}  // 15: Transparent
     }};
@@ -2330,9 +2330,52 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         return (px & 1) ? static_cast<u8>((packed >> 4u) & 0x0Fu) : static_cast<u8>(packed & 0x0Fu);
     };
 
+    const auto char_hud_name = [](u16 char_id2, bool is_shadow) noexcept -> const char* {
+        switch (char_id2) {
+            case 0x00u: return "WOLVERINE";
+            case 0x02u: return "CYCLOPS";
+            case 0x04u: return "STORM";
+            case 0x06u: return "ROGUE";
+            case 0x08u: return "GAMBIT";
+            case 0x0Au: return "SABRETOOTH";
+            case 0x0Cu: return "JUGGERNAUT";
+            case 0x0Eu: return "MAGNETO";
+            case 0x10u: return "APOCALYPSE";
+            case 0x12u: return "RYU";
+            case 0x14u: return "KEN";
+            case 0x16u: return "CHUN-LI";
+            case 0x18u: return "DHALSIM";
+            case 0x1Au: return "ZANGIEF";
+            case 0x1Cu: return "M.BISON";
+            case 0x1Eu: return "AKUMA";
+            case 0x20u: return is_shadow ? "SHADOW" : "CHARLIE";
+            case 0x22u: return "CAMMY";
+            case 0x24u: return "Z.CHUN-LI";
+            default:    return "FIGHTER";
+        }
+    };
+
+    const auto draw_hud_name = [&](int x0, int y0, const char* text, bool is_ko) noexcept {
+        int cx = x0;
+        for (const char* p = text; *p != '\0'; ++p) {
+            const auto& rows = glyph5(*p);
+            for (int ry = 0; ry < 7; ++ry) {
+                const u8 bits = rows[static_cast<std::size_t>(ry)];
+                // Subtle Capcom-style italic slant (+1px right on top 3 rows)
+                const int slant = (ry < 3) ? 1 : 0;
+                const u8 fg = is_ko ? 14u : ((ry < 3) ? 4u : 3u);
+                for (int rx = 0; rx < 5; ++rx) {
+                    if ((bits & (0x10u >> rx)) != 0u) {
+                        put_fb(cx + rx + slant + 1, y0 + ry + 1, kPalHudBar, 0u);
+                        put_fb(cx + rx + slant,     y0 + ry,     kPalHudBar, fg);
+                    }
+                }
+            }
+            cx += 6;
+        }
+    };
+
     const int ox = (width - kCps2NativeWidth) / 2;
-    const u16 bar_pal_hi = static_cast<u16>(static_cast<u16>(kPalHudBar) << 8u);
-    (void)bar_pal_hi;
 
     for (int t = 0; t < 2; ++t) {
         const auto& tm = state_.teams[static_cast<std::size_t>(t)];
@@ -2399,16 +2442,16 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 live_pal[pal_off + c] = col;
             }
 
-            // 2. Render 20x11 framed ROM mini-portrait (18x9 inner face sampled 2:1 from 48x32 ROM portrait)
-            const int px = (t == 0) ? (ox + 2) : (ox + 362);
-            const int py = (r == 0) ? 26 : 37;
-            constexpr int kPortW = 20;
-            constexpr int kPortH = 11;
+            // 2. Render 22x13 framed ROM mini-portrait BELOW the native Point portrait (y=14..36 untouched!)
+            //    A1 sits at y=37..49 (beside native Bar #2 y=35..38), A2 sits at y=50..62 (beside Bar #3 y=48..51).
+            const int px = (t == 0) ? (ox + 2) : (ox + 360);
+            const int py = (r == 0) ? 37 : 50;
+            constexpr int kPortW = 22;
+            constexpr int kPortH = 13;
 
             const u8 brd_top = is_active_assist ? 11u : (is_hold_tag ? 12u : (is_ko ? 14u : 4u));
             const u8 brd_bot = is_active_assist ? 11u : (is_hold_tag ? 12u : (is_ko ? 14u : 2u));
 
-            // Frame border + chamfered black corners
             for (int x = 0; x < kPortW; ++x) {
                 const bool corner = (x == 0 || x == kPortW - 1);
                 put_fb(px + x, py, kPalHudBar, corner ? 0u : brd_top);
@@ -2437,12 +2480,12 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 return sample_tile_px(base + row * 0x10u, sx & 15, sy & 15);
             };
 
-            // Inner 18x9 face (2:1 downsample of center 36x18 face region, H-flipped for P2)
-            for (int iy = 0; iy < 9; ++iy) {
-                const int sy = 2 + iy * 2;
-                for (int ix = 0; ix < 18; ++ix) {
-                    const int mx = (t == 0) ? ix : (17 - ix);
-                    const int sx = 6 + mx * 2;
+            // Inner 20x11 full-face crop (exact 2:1 downsample of sx=4..43, sy=4..25 from 48x32 ROM portrait)
+            for (int iy = 0; iy < 11; ++iy) {
+                const int sy = 4 + iy * 2;
+                for (int ix = 0; ix < 20; ++ix) {
+                    const int mx = (t == 0) ? ix : (19 - ix);
+                    const int sx = 4 + mx * 2;
                     u8 cidx = sample_portrait_px(sx, sy);
                     if (cidx == 15u) {
                         cidx = sample_portrait_px(sx + 1, sy);
@@ -2455,64 +2498,72 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 }
             }
 
-            // 3. Render Capcom-styled 3rd Life Bar (A2, r == 1) directly beneath native Partner bar
+            // 3. Render Capcom-styled 3rd Fighter Name + Trapezoid Life Bar (A2, r == 1)
+            //    Completely clear of Capcom's native Partner bar (y=35..38)!
             if (r == 1) {
-                const int bx = (t == 0) ? (ox + 24) : (ox + 224);
-                const int by = 36;
-                constexpr int kBarW = 136;
-                constexpr int kBarH = 7;
-                constexpr int kInnerW = kBarW - 2; // 134 px
+                const char* name = char_hud_name(mem.char_id, mem.is_shadow != 0u);
+                const int name_w = static_cast<int>(std::strlen(name)) * 6;
+                const int nx = (t == 0) ? (ox + 28) : (ox + 356 - name_w);
+                draw_hud_name(nx, 40, name, is_ko);
+
+                // Trapezoid bar matching Capcom's native Partner bar (#2: y=35..38, 4px tall, \____/)
+                const int by = 48;
+                constexpr int kBarH = 4;
+                const int x_left_top  = (t == 0) ? (ox + 25)  : (ox + 206);
+                const int x_right_top = (t == 0) ? (ox + 178) : (ox + 359);
+                const int bar_span = x_right_top - x_left_top + 1; // 154 px
 
                 const u16 clamped_green = std::min<u16>(mem.green_hp, kMaxHp);
                 const u16 clamped_red   = std::min<u16>(std::max<u16>(mem.red_hp, clamped_green), kMaxHp);
-                const int green_w = is_ko ? 0 : static_cast<int>((static_cast<u32>(clamped_green) * static_cast<u32>(kInnerW)) / kMaxHp);
-                const int red_w   = is_ko ? 0 : static_cast<int>((static_cast<u32>(clamped_red)   * static_cast<u32>(kInnerW)) / kMaxHp);
+                const int green_w = is_ko ? 0 : static_cast<int>((static_cast<u32>(clamped_green) * static_cast<u32>(bar_span)) / kMaxHp);
+                const int red_w   = is_ko ? 0 : static_cast<int>((static_cast<u32>(clamped_red)   * static_cast<u32>(bar_span)) / kMaxHp);
 
-                // Top and bottom chamfered metallic borders
-                for (int x = 0; x < kBarW; ++x) {
-                    const bool corner = (x == 0 || x == kBarW - 1);
-                    put_fb(bx + x, by, kPalHudBar, corner ? 0u : 4u);
-                    put_fb(bx + x, by + kBarH - 1, kPalHudBar, corner ? 0u : (is_ko ? 14u : (is_active_assist ? 11u : 2u)));
-                }
+                for (int dy = 0; dy < kBarH; ++dy) {
+                    const int xl = x_left_top + dy;
+                    const int xr = x_right_top - dy;
+                    const u8 g_col = (dy == 0) ? 5u : ((dy == 3) ? 7u : 6u);
+                    const u8 r_col = (dy == 0) ? 8u : ((dy == 3) ? 10u : 9u);
 
-                // Inner 5px rows (y = 1..5): gunmetal trough + recoverable red + Capcom green
-                for (int ry = 1; ry <= 5; ++ry) {
-                    put_fb(bx, by + ry, kPalHudBar, 0u);
-                    put_fb(bx + kBarW - 1, by + ry, kPalHudBar, 0u);
+                    // 1px black slant outline on outer edges
+                    put_fb(xl - 1, by + dy, kPalHudBar, 0u);
+                    put_fb(xr + 1, by + dy, kPalHudBar, 0u);
 
-                    const u8 g_col = (ry == 1) ? 5u : ((ry == 5) ? 7u : 6u);
-                    const u8 r_col = (ry == 1) ? 8u : ((ry == 5) ? 10u : 9u);
-
-                    for (int ix = 0; ix < kInnerW; ++ix) {
+                    for (int x = xl; x <= xr; ++x) {
                         // P1 fills right-to-left toward center timer; P2 fills left-to-right from center timer
-                        const int dist = (t == 0) ? (kInnerW - 1 - ix) : ix;
+                        const int dist = (t == 0) ? (x_right_top - x) : (x - x_left_top);
                         u8 cidx = 1u;
                         if (dist < green_w) {
                             cidx = g_col;
                         } else if (dist < red_w) {
                             cidx = r_col;
                         }
-                        put_fb(bx + 1 + ix, by + ry, kPalHudBar, cidx);
+                        put_fb(x, by + dy, kPalHudBar, cidx);
                     }
                 }
 
-                // Subtle 1px hold-tag (gold) or cooldown (amber) indicator along bottom bevel (by + 6)
-                if (!is_ko && !is_active_assist) {
+                // Crisp 1px bottom drop-shadow + optional Assist/Tag/Cooldown status line at y=52
+                const int sh_l = x_left_top + kBarH;
+                const int sh_r = x_right_top - kBarH;
+                const int sh_w = sh_r - sh_l + 1;
+                for (int x = sh_l; x <= sh_r; ++x) {
+                    put_fb(x, by + kBarH, kPalHudBar, is_ko ? 14u : (is_active_assist ? 11u : 0u));
+                }
+                if (!is_ko && !is_active_assist && sh_w > 0) {
                     if (is_hold_tag) {
                         const int tag_w = static_cast<int>(
-                            (static_cast<u32>(std::min<u8>(tm.assist_hold_frames[1], kHoldTagFrames)) * static_cast<u32>(kInnerW)) /
+                            (static_cast<u32>(std::min<u8>(tm.assist_hold_frames[1], kHoldTagFrames)) * static_cast<u32>(sh_w)) /
                             kHoldTagFrames);
                         for (int ix = 0; ix < tag_w; ++ix) {
-                            const int dx = (t == 0) ? (bx + kBarW - 2 - ix) : (bx + 1 + ix);
-                            put_fb(dx, by + kBarH - 1, kPalHudBar, 12u);
+                            const int dx = (t == 0) ? (sh_r - ix) : (sh_l + ix);
+                            put_fb(dx, by + kBarH, kPalHudBar, 12u);
                         }
                     } else if (mem.assist_cooldown > 0u) {
                         const int cd_w = static_cast<int>(
-                            (static_cast<u32>(std::min<u16>(mem.assist_cooldown, kAssistCooldownHit)) * static_cast<u32>(kInnerW)) /
+                            (static_cast<u32>(std::min<u16>(mem.assist_cooldown, kAssistCooldownHit)) * static_cast<u32>(sh_w)) /
                             kAssistCooldownHit);
                         for (int ix = 0; ix < cd_w; ++ix) {
-                            const int dx = (t == 0) ? (bx + kBarW - 2 - ix) : (bx + 1 + ix);
-                            put_fb(dx, by + kBarH - 1, kPalHudBar, 13u);
+                            const int dx = (t == 0) ? (sh_r - ix) : (sh_l + ix);
+                            put_fb(dx, by + kBarH, kPalHudBar, 13u);
                         }
                     }
                 }
