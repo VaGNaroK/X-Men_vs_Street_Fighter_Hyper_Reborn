@@ -2509,28 +2509,22 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 live_pal[pal_off + c] = col;
             }
 
-            // 2. Render larger high-detail 28x18 framed ROM mini-portraits (26x16 inner face @ 1.5:1 scale)
-            //    BELOW the native Point portrait (y=14..36 untouched!) and clear of the shifted 3rd bar:
-            //    A1 sits at y=39..56, A2 sits at y=57..74.
-            const int px = (t == 0) ? (ox + 2) : (ox + 354);
+            // 2. Render Capcom-style 45-degree Lightning-Slash ROM mini-portraits (matching the Point
+            //    portrait's jagged diagonal blue polygon in XMVSF, parallel to the slanted life bars!):
+            //    A1 sits at y=39..56, A2 sits at y=57..74, flush with the screen edge (ox+0 / ox+383).
             const int py = (r == 0) ? 39 : 57;
-            constexpr int kPortW = 28;
             constexpr int kPortH = 18;
-            constexpr int kFaceW = kPortW - 2; // 26 px
-            constexpr int kFaceH = kPortH - 2; // 16 px
+            constexpr int kFaceW = 26;
+            constexpr int kFaceH = 16;
 
-            const u8 brd_top = is_active_assist ? 11u : (is_hold_tag ? 12u : (is_ko ? 14u : 4u));
-            const u8 brd_bot = is_active_assist ? 11u : (is_hold_tag ? 12u : (is_ko ? 14u : 2u));
+            // Inner diagonal edge offset from outer screen edge for row iy (0..17):
+            // 45-degree slant with a +3px comic lightning notch at iy == 8 (exact Point portrait motif!)
+            const auto slash_width_for_row = [](int iy) noexcept -> int {
+                return (iy < 8) ? (33 - iy) : (29 - (iy - 8));
+            };
 
-            for (int x = 0; x < kPortW; ++x) {
-                const bool corner = (x == 0 || x == kPortW - 1);
-                put_fb(px + x, py, kPalHudBar, corner ? 0u : brd_top);
-                put_fb(px + x, py + kPortH - 1, kPalHudBar, corner ? 0u : brd_bot);
-            }
-            for (int y = 1; y < kPortH - 1; ++y) {
-                put_fb(px, py + y, kPalHudBar, brd_top);
-                put_fb(px + kPortW - 1, py + y, kPalHudBar, brd_bot);
-            }
+            const bool has_status_edge = is_active_assist || is_hold_tag || is_ko;
+            const u8 status_edge_col = is_active_assist ? 11u : (is_hold_tag ? 12u : 14u);
 
             // Read the 3 column tile bases from 0x0073F6 + (char_id << 3)
             std::array<u32, 3> col_tiles = {0u, 0u, 0u};
@@ -2550,20 +2544,57 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 return sample_tile_px(base + row * 0x10u, sx & 15, sy & 15);
             };
 
-            // Inner 26x16 high-detail face crop (1.5:1 downsample of sx=4..42, sy=3..26 from 48x32 ROM portrait)
-            for (int iy = 0; iy < kFaceH; ++iy) {
-                const int sy = 3 + (iy * 3) / 2;
-                for (int ix = 0; ix < kFaceW; ++ix) {
-                    const int mx = (t == 0) ? ix : (kFaceW - 1 - ix);
-                    const int sx = 4 + (mx * 3) / 2;
+            // Fill lightning-slash polygon with Capcom royal-blue backdrop + crisp black diagonal drop shadow
+            for (int iy = 0; iy < kPortH; ++iy) {
+                const int w_row = slash_width_for_row(iy);
+                const int y = py + iy;
+                if (t == 0) {
+                    for (int x = 0; x < w_row; ++x) {
+                        put_fb(ox + x, y, kPalHudBg, is_ko ? 1u : 0u);
+                    }
+                    if (has_status_edge) {
+                        put_fb(ox + w_row - 1, y, kPalHudBar, status_edge_col);
+                    }
+                    // 2px crisp black drop-shadow along the 45-degree lightning edge (matches Point portrait!)
+                    put_fb(ox + w_row,     y, kPalHudBar, 0u);
+                    put_fb(ox + w_row + 1, y, kPalHudBar, 0u);
+                } else {
+                    for (int x = 0; x < w_row; ++x) {
+                        put_fb(ox + kCps2NativeWidth - 1 - x, y, kPalHudBg, is_ko ? 1u : 0u);
+                    }
+                    if (has_status_edge) {
+                        put_fb(ox + kCps2NativeWidth - w_row, y, kPalHudBar, status_edge_col);
+                    }
+                    put_fb(ox + kCps2NativeWidth - 1 - w_row, y, kPalHudBar, 0u);
+                    put_fb(ox + kCps2NativeWidth - 2 - w_row, y, kPalHudBar, 0u);
+                }
+            }
+            // Crisp 1px black bottom shadow under the lightning polygon
+            {
+                const int w_bot = slash_width_for_row(kPortH - 1);
+                const int yb = py + kPortH;
+                for (int x = 0; x <= w_bot; ++x) {
+                    const int dx = (t == 0) ? (ox + x) : (ox + kCps2NativeWidth - 1 - x);
+                    put_fb(dx, yb, kPalHudBar, 0u);
+                }
+            }
+
+            // Blit high-detail 26x16 ROM portrait face (1.5:1 scale) clipped cleanly inside the lightning polygon
+            for (int fy = 0; fy < kFaceH; ++fy) {
+                const int iy = fy + 1;
+                const int w_row = slash_width_for_row(iy);
+                const int sy = 3 + (fy * 3) / 2;
+                for (int fx = 0; fx < kFaceW; ++fx) {
+                    const int local_x = fx; // Distance from outer screen edge
+                    if (local_x >= w_row - (has_status_edge ? 1 : 0)) continue;
+                    const int sx = 4 + (fx * 3) / 2;
                     u8 cidx = sample_portrait_px(sx, sy);
                     if (cidx == 15u) {
                         cidx = sample_portrait_px(sx + 1, sy);
                     }
-                    if (cidx == 15u) {
-                        put_fb(px + 1 + ix, py + 1 + iy, kPalHudBg, is_ko ? 1u : 0u);
-                    } else {
-                        put_fb(px + 1 + ix, py + 1 + iy, port_pal, cidx);
+                    if (cidx != 15u) {
+                        const int dx = (t == 0) ? (ox + local_x) : (ox + kCps2NativeWidth - 1 - local_x);
+                        put_fb(dx, py + iy, port_pal, cidx);
                     }
                 }
             }
