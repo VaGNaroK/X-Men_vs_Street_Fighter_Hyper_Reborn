@@ -2,8 +2,10 @@
 
 #include "xmvsf/core/types.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/hal/ppu_regs.hpp"
 
 #include <array>
+#include <span>
 #include <vector>
 
 namespace xmvsf::hal {
@@ -125,12 +127,24 @@ public:
     /// True when the 3-Pick Select strip or Stacked 3v3 Battle HUD should be composited.
     [[nodiscard]] bool needs_overlay() const noexcept;
 
-    /// Renders either the 3-Pick Character Select team bar OR the Stacked 3v3 Battle Reserve HUD.
+    /// Renders either the 3-Pick Character Select team bar OR the Team Hyper Combo Super Flash banner.
     void render_overlay_rgba(
         int canvas_w,
         int canvas_h,
         std::vector<u8>& out_rgba,
         bool clear_canvas = true) const;
+
+    /// Spec 012: Renders the Native 3v3 Arcade HUD (3rd life bar `A2` + authentic ROM mini-portraits
+    /// for reserves `A1` and `A2` from `0x0073F6`) directly into the indexed CPS-2 framebuffer (`fb`)
+    /// using unused high LUT slots `live_pal[240..244]` so it passes through the CRT/Scanlines/Bilinear
+    /// shader pipeline with zero CRAM collision and zero GGPO rollback overhead.
+    void render_native_3v3_hud(
+        const MemoryBus& bus,
+        std::span<const u8> gfx_4bpp,
+        int width,
+        int height,
+        std::vector<u16>& fb,
+        std::span<Rgba8, kCps2PaletteColors> live_pal) const noexcept;
 
     /// Helper: returns short uppercase arcade name for any XMVSF doubled character ID (`$52`).
     [[nodiscard]] static const char* char_short_name(u16 char_id2, bool is_shadow = false) noexcept;
