@@ -500,6 +500,64 @@ void trace_fighter_group(u64 frame, const MemoryBus& bus, int t) noexcept {
     trace_fighter_slot(frame, bus, kAddrExtPartnerBase[static_cast<std::size_t>(t)]);
 }
 
+/// Mirrors Capcom's `sub_003BD8` (recomp_part_01.cpp) to cleanly unlink and free any active VFX
+/// objects in the `0xFFA080` pool (80 x 0xC0 slots, head `0xFFDF14`, tail `0xFFDF18`, count `0xFFDF1C`,
+/// free count `0xFFDF22`, free stack `0xFFDF2C`) whose owner pointer `$54(obj)` matches `owner_base`
+/// (e.g. Sabretooth's Birdy Hyper speed-streak trails `type 0x0060` spawned by `sub_059E64` when
+/// Sabretooth exits as a Team Hyper Partner / Virtual Partner 2).
+void despawn_vfx_owned_by(MemoryBus& bus, u32 owner_base) noexcept {
+    constexpr u32 kPoolBase  = 0x00FFA080u;
+    constexpr u32 kPoolEnd   = 0x00FFDC80u; // 0x50 * 0xC0 = 0x3C00
+    constexpr u32 kAddrHead  = 0x00FFDF14u; // $5F14(A5)
+    constexpr u32 kAddrTail  = 0x00FFDF18u; // $5F18(A5)
+    constexpr u32 kAddrActN  = 0x00FFDF1Cu; // $5F1C(A5)
+    constexpr u32 kAddrFreeN = 0x00FFDF22u; // $5F22(A5)
+    constexpr u32 kAddrFreeP = 0x00FFDF2Cu; // $5F2C(A5)
+
+    u16 active_n = bus.read16(kAddrActN);
+    if (active_n == 0u || active_n > 0x0050u) return;
+
+    u32 node = bus.read32(kAddrHead);
+    for (int guard = 0; guard < 80 && node >= kPoolBase && node < kPoolEnd; ++guard) {
+        const u32 next = bus.read32(node + 0x2Cu);
+        if (bus.read32(node + 0x54u) == owner_base) {
+            // Exact instruction-for-instruction equivalent of sub_003BD8:
+            const u32 free_sp = bus.read32(kAddrFreeP) - 4u;
+            bus.write32(free_sp, node);
+            bus.write32(kAddrFreeP, free_sp);
+            bus.write16(kAddrFreeN, static_cast<u16>(bus.read16(kAddrFreeN) + 1u));
+
+            active_n = static_cast<u16>(bus.read16(kAddrActN) - 1u);
+            bus.write16(kAddrActN, active_n);
+
+            if (active_n == 0u) {
+                bus.write32(kAddrHead, 0u);
+                bus.write32(kAddrTail, 0u);
+            } else if (bus.read32(kAddrHead) == node) {
+                bus.write32(kAddrHead, next);
+                if (next >= kPoolBase && next < kPoolEnd) {
+                    bus.write32(next + 0x28u, 0u);
+                }
+            } else if (bus.read32(kAddrTail) == node) {
+                const u32 prev = bus.read32(node + 0x28u);
+                bus.write32(kAddrTail, prev);
+                if (prev >= kPoolBase && prev < kPoolEnd) {
+                    bus.write32(prev + 0x2Cu, 0u);
+                }
+            } else {
+                const u32 prev = bus.read32(node + 0x28u);
+                if (next >= kPoolBase && next < kPoolEnd) bus.write32(next + 0x28u, prev);
+                if (prev >= kPoolBase && prev < kPoolEnd) bus.write32(prev + 0x2Cu, next);
+            }
+            bus.write8(node + 0x00u, 0u);
+            bus.write8(node + 0x01u, 0u);
+            bus.write32(node + 0x54u, 0u);
+            if (active_n == 0u) break;
+        }
+        node = next;
+    }
+}
+
 } // namespace
 
 const char* Mvc2TeamSystem::char_short_name(u16 char_id2, bool is_shadow) noexcept {
@@ -1637,12 +1695,15 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
             bus.write16(ext_base + kOffHitbox3C, 0u);
             bus.write16(ext_base + kOffHitbox66, 0u);
             bus.write16(ext_base + kOffHitbox64, 0u);
+            despawn_vfx_owned_by(bus, ext_base);
         } else {
             partner_on_screen = true;
         }
     }
 
     if (!partner_on_screen) {
+        despawn_vfx_owned_by(bus, partner_base);
+        despawn_vfx_owned_by(bus, ext_base);
         tm.team_hyper_active   = 0u;
         tm.team_hyper_p2_active = 0u;
         // Restore full CRAM brightness (0xF000 across all 4 palette pages, matching sub_009B10)
@@ -1935,8 +1996,10 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
                 bus.write8(ext_base + kOffActive, 0u);
                 bus.write8(ext_base + kOffVisible, 0u);
                 bus.write8(ext_base + 0x0001u, 0u);
+                despawn_vfx_owned_by(bus, ext_base);
                 tm.team_hyper_p2_active = 0u;
             }
+            despawn_vfx_owned_by(bus, kAddrPartnerBase[static_cast<std::size_t>(t)]);
             // If the round ended (KO / victory) while Virtual Partner 2 had borrowed the stage's
             // OBJ palette block (e.g. Jungle waterfall mist & left fern in Pal 28..30), restore
             // the original stage palettes immediately so Round 2 never inherits Partner 2's colors!
