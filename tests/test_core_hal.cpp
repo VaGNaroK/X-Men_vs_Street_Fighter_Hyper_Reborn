@@ -2170,6 +2170,104 @@ int test_training_mode_pro() {
     return 0;
 }
 
+int test_native_3v3_hud() {
+    hal::MemoryBus bus;
+    // Build a minimal ROM containing:
+    // - Battle HUD portrait tile table at 0x0073F6 for char_id2 = 0x00, 0x02, 0x04, 0x12, 0x14, 0x16
+    // - Palette master table at 0x001145A8 pointing to 0x00120000 with distinct CPS-2 RGB444 colors
+    std::vector<u8> rom(0x00130000u, 0u);
+    auto write_be16_rom = [&](u32 off, u16 val) {
+        rom[off + 0u] = static_cast<u8>((val >> 8u) & 0xFFu);
+        rom[off + 1u] = static_cast<u8>(val & 0xFFu);
+    };
+    auto write_be32_rom = [&](u32 off, u32 val) {
+        rom[off + 0u] = static_cast<u8>((val >> 24u) & 0xFFu);
+        rom[off + 1u] = static_cast<u8>((val >> 16u) & 0xFFu);
+        rom[off + 2u] = static_cast<u8>((val >> 8u) & 0xFFu);
+        rom[off + 3u] = static_cast<u8>(val & 0xFFu);
+    };
+
+    // Map portrait tile word = 0x0001..0x0003 for all test characters (tile_code = 0x15401..0x15403)
+    for (u32 cid = 0u; cid <= 0x24u; cid += 2u) {
+        const u32 tbl = 0x000073F6u + (cid << 3u);
+        write_be16_rom(tbl + 0u, 0x0001u);
+        write_be16_rom(tbl + 2u, 0x0002u);
+        write_be16_rom(tbl + 4u, 0x0003u);
+        write_be32_rom(0x001145A8u + cid * 2u, 0x00120000u);
+    }
+    // Distinct warm gold/red CPS-2 palette at 0x00120000 (16 words)
+    for (u32 c = 0u; c < 15u; ++c) {
+        write_be16_rom(0x00120000u + c * 2u, static_cast<u16>(0xFF82u));
+    }
+    bus.load_program_rom(rom, rom);
+
+    // Build synthetic 4bpp GFX buffer containing tiles up to 0x15420 filled with color index 5
+    std::vector<u8> gfx_4bpp(static_cast<std::size_t>(0x15430u) * 128u, 0x55u);
+
+    hal::Mvc2TeamSystem team;
+    team.set_mode(hal::TeamMode::Mvc2_3v3);
+    auto snap = team.capture();
+    snap.in_battle = 1u;
+    snap.teams[0].point_index = 0u;
+    snap.teams[0].members[0] = hal::TeamMember{.char_id = 0x00u, .role = static_cast<u8>(hal::FighterRoleState::Point), .green_hp = 144u, .red_hp = 144u, .initialized = 1u};
+    snap.teams[0].members[1] = hal::TeamMember{.char_id = 0x02u, .role = static_cast<u8>(hal::FighterRoleState::Inactive), .green_hp = 144u, .red_hp = 144u, .initialized = 1u}; // A1 alive
+    snap.teams[0].members[2] = hal::TeamMember{.char_id = 0x04u, .role = static_cast<u8>(hal::FighterRoleState::Inactive), .green_hp = 72u, .red_hp = 108u, .initialized = 1u};  // A2 half green, 75% red
+    snap.teams[1].point_index = 0u;
+    snap.teams[1].members[0] = hal::TeamMember{.char_id = 0x12u, .role = static_cast<u8>(hal::FighterRoleState::Point), .green_hp = 144u, .red_hp = 144u, .initialized = 1u};
+    snap.teams[1].members[1] = hal::TeamMember{.char_id = 0x14u, .role = static_cast<u8>(hal::FighterRoleState::Inactive), .green_hp = 144u, .red_hp = 144u, .initialized = 1u}; // A1 alive
+    snap.teams[1].members[2] = hal::TeamMember{.char_id = 0x16u, .role = static_cast<u8>(hal::FighterRoleState::Inactive), .green_hp = 144u, .red_hp = 144u, .initialized = 1u}; // A2 full green
+    team.restore(snap);
+
+    std::array<hal::Rgba8, hal::kCps2PaletteColors> live_pal{};
+    live_pal[12u * 16u + 3u] = hal::Rgba8{11, 22, 33, 255};   // Sentinel in CPS-2 CRAM range
+    live_pal[248u * 16u + 3u] = hal::Rgba8{44, 55, 66, 255};  // Sentinel in SecretRoster range
+
+    // 1. Auto-hide when Capcom hides Battle HUD (0xFFFA9C == 0)
+    bus.write16(0xFFFA9Cu, 0x0000u);
+    std::vector<u16> fb(384u * 224u, 0x000Fu);
+    team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
+    CHECK(fb[38u * 384u + 150u] == 0x000Fu); // Untouched!
+
+    // 2. Active Battle HUD (0xFFFA9C != 0) on 384x224
+    bus.write16(0xFFFA9Cu, 0x0087u);
+    team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
+
+    // Palette isolation: CRAM (12) and SecretRoster (248) untouched; HUD bar (244) & portraits (240..243) populated
+    CHECK(live_pal[12u * 16u + 3u].r == 11u && live_pal[12u * 16u + 3u].g == 22u);
+    CHECK(live_pal[248u * 16u + 3u].r == 44u && live_pal[248u * 16u + 3u].g == 55u);
+    CHECK(live_pal[244u * 16u + 6u].g > 200u); // Capcom green HP core
+    CHECK(live_pal[240u * 16u + 5u].r > 200u); // Decoded warm gold/red from ROM 0x00120000
+
+    // P1 A2 3rd life bar at y=38: right-to-left fill -> right half green (cidx 6), middle red (cidx 9), left empty (cidx 1)
+    CHECK(fb[38u * 384u + 150u] == static_cast<u16>((244u << 8u) | 6u));
+    CHECK(fb[38u * 384u + 75u]  == static_cast<u16>((244u << 8u) | 9u));
+    CHECK(fb[38u * 384u + 30u]  == static_cast<u16>((244u << 8u) | 1u));
+
+    // P2 A2 3rd life bar at y=38: full green (cidx 6)
+    CHECK(fb[38u * 384u + 230u] == static_cast<u16>((244u << 8u) | 6u));
+    CHECK(fb[38u * 384u + 350u] == static_cast<u16>((244u << 8u) | 6u));
+
+    // P1 A1 & A2 mini-portraits sampled ROM tile pixel (cidx 5) with pal 240 & 241
+    CHECK(fb[30u * 384u + 10u] == static_cast<u16>((240u << 8u) | 5u));
+    CHECK(fb[41u * 384u + 10u] == static_cast<u16>((241u << 8u) | 5u));
+
+    // 3. Widescreen 480x224 (ox = 48): bar anchored cleanly at ox + 24 .. ox + 160
+    std::vector<u16> fb_wide(480u * 224u, 0x000Fu);
+    team.render_native_3v3_hud(bus, gfx_4bpp, 480, 224, fb_wide, live_pal);
+    CHECK(fb_wide[38u * 480u + (48u + 150u)] == static_cast<u16>((244u << 8u) | 6u));
+
+    // 4. KO reserve desaturation & empty bar
+    snap.teams[0].members[2].green_hp = 0u;
+    snap.teams[0].members[2].red_hp = 0u;
+    snap.teams[0].members[2].role = static_cast<u8>(hal::FighterRoleState::Ko);
+    team.restore(snap);
+    team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
+    const auto ko_col = live_pal[241u * 16u + 5u];
+    CHECK(ko_col.r == ko_col.g && ko_col.g == ko_col.b && ko_col.r < 120u);
+    CHECK(fb[38u * 384u + 150u] == static_cast<u16>((244u << 8u) | 1u));
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -2190,6 +2288,7 @@ int main() {
     if (test_machine_trace() != 0) return 1;
     if (test_button_config_menu() != 0) return 1;
     if (test_training_mode_pro() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Team Hyper, Machine Trace & Rollback tests passed!\n");
+    if (test_native_3v3_hud() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }
