@@ -2337,7 +2337,8 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     int width,
     int height,
     std::vector<u16>& fb,
-    std::span<Rgba8, kCps2PaletteColors> live_pal) const noexcept {
+    std::span<Rgba8, kCps2PaletteColors> live_pal,
+    std::span<const u8> obj_mask) const noexcept {
     if (mode_ != TeamMode::Mvc2_3v3 || state_.in_battle == 0u || gfx_4bpp.empty()) return;
     if (width < kCps2NativeWidth || height < kCps2NativeHeight) return;
     const std::size_t expected_px = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
@@ -2385,8 +2386,12 @@ void Mvc2TeamSystem::render_native_3v3_hud(
 
     const auto put_fb = [&](int x, int y, u8 pal, u8 cidx) noexcept {
         if (x < 0 || x >= width || y < 0 || y >= height) return;
-        fb[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] =
-            static_cast<u16>((static_cast<u16>(pal) << 8u) | static_cast<u16>(cidx & 0x0Fu));
+        const std::size_t pidx = static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x);
+        // Authentic Capcom layer priority: fighters, projectiles, hitsparks, and combo counters
+        // (OBJ sprites with bit 7 set in PpuRenderer::prio_buffer()) always pass IN FRONT of the
+        // 3v3 HUD so Air Combos and Super Jumps are never obstructed!
+        if (pidx < obj_mask.size() && (obj_mask[pidx] & 0x80u) != 0u) return;
+        fb[pidx] = static_cast<u16>((static_cast<u16>(pal) << 8u) | static_cast<u16>(cidx & 0x0Fu));
     };
 
     const auto sample_tile_px = [&](u32 tile_code, int px, int py) noexcept -> u8 {

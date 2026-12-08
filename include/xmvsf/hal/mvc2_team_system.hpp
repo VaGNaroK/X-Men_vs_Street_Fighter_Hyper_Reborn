@@ -144,7 +144,8 @@ public:
         int width,
         int height,
         std::vector<u16>& fb,
-        std::span<Rgba8, kCps2PaletteColors> live_pal) const noexcept;
+        std::span<Rgba8, kCps2PaletteColors> live_pal,
+        std::span<const u8> obj_mask = {}) const noexcept;
 
     /// Helper: returns short uppercase arcade name for any XMVSF doubled character ID (`$52`).
     [[nodiscard]] static const char* char_short_name(u16 char_id2, bool is_shadow = false) noexcept;

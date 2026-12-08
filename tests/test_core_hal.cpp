@@ -2277,6 +2277,16 @@ int test_native_3v3_hud() {
     const auto ko_col = live_pal[241u * 16u + 5u];
     CHECK(ko_col.r == ko_col.g && ko_col.g == ko_col.b && ko_col.r < 120u);
     CHECK(fb[51u * 384u + 155u] == static_cast<u16>((244u << 8u) | 1u));
+
+    // 5. Capcom OBJ layer priority: fighters/hitsparks/combo numbers (obj_mask bit 7) pass IN FRONT of 3v3 HUD!
+    std::vector<u16> fb_prio(384u * 224u, 0x000Fu);
+    std::vector<u8> obj_mask(384u * 224u, 0x00u);
+    const std::size_t fighter_px = 46u * 384u + 14u; // Inside P1 A1 portrait
+    fb_prio[fighter_px]  = 0x0C07u;                  // Fighter sprite pixel (pal 12, cidx 7)
+    obj_mask[fighter_px] = 0x80u;                    // Claimed by OBJ sprite
+    team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_prio, live_pal, obj_mask);
+    CHECK(fb_prio[fighter_px] == 0x0C07u);           // Fighter stays IN FRONT!
+    CHECK(fb_prio[46u * 384u + 15u] == static_cast<u16>((240u << 8u) | 5u)); // Adjacent background gets portrait!
     return 0;
 }
 

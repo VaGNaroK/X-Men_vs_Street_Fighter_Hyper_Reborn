@@ -47,6 +47,10 @@ public:
         std::vector<u16>& out_indexed_fb,
         std::span<const ObjSuppressRegion> suppress_objs = {});
 
+    /// Per-pixel priority & OBJ occupancy buffer from the last `render_frame()` call.
+    /// Bit 7 (`0x80`) is set on every pixel claimed by an OBJ sprite (fighters, projectiles, combo numbers, native HUD).
+    [[nodiscard]] std::span<const u8> prio_buffer() const noexcept { return prio_buf_; }
+
     /// Resolves an indexed framebuffer + live CPS-2 RGBA8 palette into a P6 PPM image file.
     static bool write_frame_ppm(
         const std::filesystem::path& out_path,
