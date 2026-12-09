@@ -2299,8 +2299,8 @@ int test_native_3v3_hud() {
     CHECK(fb_prio[fighter_px] == 0x0C07u);           // Fighter stays IN FRONT!
     CHECK(fb_prio[46u * 384u + 15u] == static_cast<u16>((240u << 8u) | 5u)); // Adjacent background gets portrait!
 
-    // 6. Capcom Orange-Bar Partner Cut-In (leaves y=16..79 untouched for Capcom's giant charbar.png,
-    //    draws smaller A1 @ y=82..113 & A2 @ y=116..147 on fiery orange-gold stripes!)
+    // 6. Capcom Orange-Bar Partner Cut-In (leaves y=32..95 untouched for Capcom's giant charbar.png,
+    //    draws smaller A1 @ y=98..129 & A2 @ y=132..163 on fiery orange-gold stripes — zero overlap!)
     snap.teams[0].members[2].green_hp = 144u;
     snap.teams[0].members[2].red_hp = 144u;
     snap.teams[0].members[2].role = static_cast<u8>(hal::FighterRoleState::Inactive);
@@ -2312,8 +2312,9 @@ int test_native_3v3_hud() {
     std::vector<u16> fb_cutin(384u * 224u, 0x000Fu);
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_cutin, live_pal, obj_mask);
     CHECK(fb_cutin[40u  * 384u + 40u] == 0x000Fu); // Capcom's giant Point orange bar untouched!
-    CHECK(fb_cutin[95u  * 384u + 30u] == static_cast<u16>((240u << 8u) | 5u)); // A1 portrait (pal 240)
-    CHECK(fb_cutin[130u * 384u + 40u] == static_cast<u16>((241u << 8u) | 5u)); // A2 portrait (pal 241)
+    CHECK(fb_cutin[95u  * 384u + 30u] == 0x000Fu); // Bottom row y=95 of Capcom's bar untouched (zero overlap)!
+    CHECK(fb_cutin[111u * 384u + 30u] == static_cast<u16>((240u << 8u) | 5u)); // A1 portrait (pal 240, y=98..129)
+    CHECK(fb_cutin[146u * 384u + 40u] == static_cast<u16>((241u << 8u) | 5u)); // A2 portrait (pal 241, y=132..163)
     CHECK(live_pal[245u * 16u + 5u].r > 220u && live_pal[245u * 16u + 5u].g > 120u && live_pal[245u * 16u + 5u].b < 20u); // Fiery orange!
     return 0;
 }

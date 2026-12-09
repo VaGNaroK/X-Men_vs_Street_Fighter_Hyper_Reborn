@@ -2476,9 +2476,10 @@ void Mvc2TeamSystem::render_native_3v3_hud(
 
     // ------------------------------------------------------------------------
     // Authentic Capcom Super Flash Partner Cut-In (matches charbar.png!):
-    // - Top band (y=16..79): 100% untouched Capcom native Giant Point portrait + orange bar (sub_0669D4)!
-    // - Below it: 1 or 2 smaller partner strips (A1 @ y=82..113, A2 @ y=116..147) using Capcom's exact
-    //   fiery orange-gold horizontal gradient stripes (ROM 0x0011BA9C) + real 48x32 ROM portraits!
+    // - Top band (y=32..95, pal=24, 32x 16x64 sprites, code=0x1D008, verified via F12 JSON captures):
+    //   100% untouched Capcom native Giant Point portrait + orange bar (sub_0669D4)!
+    // - Below it: 1 or 2 smaller partner strips (A1 @ y=98..129, A2 @ y=132..163) with zero overlap,
+    //   using Capcom's exact fiery orange-gold horizontal gradient stripes (ROM 0x0011BA9C) + real 48x32 ROM portraits!
     // ------------------------------------------------------------------------
     const int flash_team = (state_.teams[0].team_hyper_flash_timer > 0u) ? 0
                          : ((state_.teams[1].team_hyper_flash_timer > 0u) ? 1 : -1);
@@ -2518,9 +2519,9 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             const u8 port_pal = static_cast<u8>(kPalPortBase + static_cast<u8>(s));
             load_portrait_pal(mem, port_pal, false);
 
-            // Smaller partner orange bands directly below Capcom's giant Point bar (y=16..79):
-            // A1 @ y=82..113 (32px), A2 @ y=116..147 (32px)
-            const int band_y = (s == 0) ? 82 : 116;
+            // Smaller partner orange bands cleanly below Capcom's giant Point bar (y=32..95):
+            // A1 @ y=98..129 (32px), A2 @ y=132..163 (32px) — zero overlap!
+            const int band_y = (s == 0) ? 98 : 132;
             constexpr int kBandH = 32;
             constexpr int kPortW = 48;
             constexpr int kPortH = 32;
