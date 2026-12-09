@@ -201,7 +201,7 @@ int main(int argc, char** argv) {
 #ifdef XMVSF_HAS_RECOMP
     bool native_mode = true;
 #else
-    bool native_mode = false;
+    [[maybe_unused]] bool native_mode = false;
 #endif
     bool no_audio = false;
     bool no_eeprom_save = false;
@@ -625,16 +625,16 @@ int main(int argc, char** argv) {
             }
         }
         std::vector<u8> overlay_rgba;
-        [[maybe_unused]] int test_pulse_frames = 0;
-        [[maybe_unused]] bool obj_inspector_on = false;
-        [[maybe_unused]] int obj_inspector_hl  = -1;
-        [[maybe_unused]] bool tile_viewer_on   = false;
-        [[maybe_unused]] u32 tile_viewer_base  = 0x15400u;
-        [[maybe_unused]] u8 tile_viewer_pal    = 12u;
-        [[maybe_unused]] bool pal_viewer_on    = false;
-        [[maybe_unused]] int pal_viewer_page   = 0;
+        int test_pulse_frames = 0;
+        bool obj_inspector_on = false;
+        int obj_inspector_hl  = -1;
+        bool tile_viewer_on   = false;
+        u32 tile_viewer_base  = 0x15400u;
+        u8 tile_viewer_pal    = 12u;
+        bool pal_viewer_on    = false;
+        int pal_viewer_page   = 0;
 
-        [[maybe_unused]] auto apply_and_save_cfg = [&]() {
+        auto apply_and_save_cfg = [&]() {
             const int new_w = rt_cfg.widescreen ? 480 : hal::kCps2NativeWidth;
             if (new_w != logical_w) {
                 logical_w = new_w;
@@ -666,20 +666,28 @@ int main(int argc, char** argv) {
             (void)hal::save_runtime_config(config_path, rt_cfg);
         };
 
+        std::unordered_map<u32, m68k::RecompFn> dispatch;
 #ifdef XMVSF_HAS_RECOMP
         if (native_mode) {
-            const auto dispatch = xmvsf::recomp::build_dispatch_table();
-            m68k::HybridRunner runner(bus, rom_opcodes, dispatch);
-            std::optional<net::FullMachineState> saved_full;
-            u64 frame = 0;
-            bool running = true;
+            dispatch = xmvsf::recomp::build_dispatch_table();
+        }
+#endif
+        m68k::HybridRunner runner(bus, rom_opcodes, dispatch);
+        std::optional<net::FullMachineState> saved_full;
+        u64 frame = 0;
+        bool running = true;
 
+        if (!dispatch.empty()) {
             std::printf("XMVSF: Hyper Reborn v%s - NATIVE C++20 HYBRID MODE (%zu recompiled functions, Audio=%s) @ 59.64 Hz!\n",
                         XMVSF_VERSION_STRING, dispatch.size(), audio_active ? "Z80+QSound" : "OFF");
-            print_controls_help(input_mgr);
+        } else {
+            std::printf("XMVSF: Hyper Reborn v%s - CLEAN-ROOM PORTABLE MODE (M68k Interpreter, Audio=%s) @ 59.64 Hz!\n",
+                        XMVSF_VERSION_STRING, audio_active ? "Z80+QSound" : "OFF");
+        }
+        print_controls_help(input_mgr);
 
-            auto next_frame = std::chrono::steady_clock::now();
-            while (running) {
+        auto next_frame = std::chrono::steady_clock::now();
+        while (running) {
                 next_frame += frame_duration;
                 bool key_confirm = false;
                 bool key_cancel = false;
@@ -1123,89 +1131,6 @@ int main(int argc, char** argv) {
             video.shutdown();
             SDL_Quit();
             return 0;
-        }
-#else
-        if (native_mode) {
-            std::cerr << "[WARN] --native requested, but recomp_out/ was not compiled into this build; using interpreter.\n";
-        }
-#endif
-
-        m68k::M68kContext ctx;
-        ctx.reset(bus);
-        m68k::M68kInterpreter interp(ctx, rom_opcodes);
-
-        std::optional<hal::SaveState> saved_state;
-        std::optional<m68k::M68kContext> saved_ctx;
-        u64 frame = 0;
-        bool running = true;
-
-        std::cout << "XMVSF: Hyper Reborn v" << XMVSF_VERSION_STRING
-                  << " running @ 59.64 Hz (Audio=" << (audio_active ? "Z80+QSound" : "OFF") << ")!\n";
-        print_controls_help(input_mgr);
-
-        while (running) {
-            const auto t0 = std::chrono::steady_clock::now();
-            SDL_Event ev{};
-            while (SDL_PollEvent(&ev)) {
-                input_mgr.handle_sdl_event(ev);
-                if (ev.type == SDL_QUIT) running = false;
-                else if (ev.type == SDL_KEYDOWN) {
-                    const bool alt_held = (ev.key.keysym.mod & KMOD_ALT) != 0;
-                    if (ev.key.keysym.sym == SDLK_ESCAPE) running = false;
-                    else if (ev.key.keysym.sym == SDLK_F11 ||
-                             (alt_held && (ev.key.keysym.sym == SDLK_RETURN || ev.key.keysym.sym == SDLK_KP_ENTER))) {
-                        video.toggle_fullscreen();
-                    } else if (ev.key.keysym.sym == SDLK_F3) {
-                        (void)video.cycle_crt_mode();
-                    } else if (ev.key.keysym.sym == SDLK_F4) {
-                        (void)video.cycle_aspect_mode();
-                    } else if (ev.key.keysym.sym == SDLK_F8) {
-                        (void)video.cycle_filter_mode();
-                    } else if (ev.key.keysym.sym == SDLK_F5) {
-                        saved_state = bus.capture_state(frame);
-                        saved_ctx = ctx;
-                        std::printf("[SaveState] Captured frame %llu (CRC=0x%08X)\n",
-                                    static_cast<unsigned long long>(frame), saved_state->checksum_crc32);
-                    } else if (ev.key.keysym.sym == SDLK_F6) {
-                        input_mgr.toggle_swap_pads();
-                    } else if (ev.key.keysym.sym == SDLK_F7 && saved_state && saved_ctx) {
-                        if (bus.restore_state(*saved_state)) {
-                            ctx = *saved_ctx;
-                            ctx.bus = &bus;
-                            frame = saved_state->frame_number;
-                            std::printf("[Rollback] Restored frame %llu!\n", static_cast<unsigned long long>(frame));
-                        }
-                    } else if (ev.key.keysym.sym == SDLK_F12) {
-                        const fs::path shot = assets_dir / ("frame_" + std::to_string(frame) + ".ppm");
-                        if (hal::PpuRenderer::write_frame_ppm(shot, fb, logical_w, logical_h, live_pal, err)) {
-                            std::printf("[Screenshot] Saved %s\n", shot.string().c_str());
-                        }
-                    }
-                }
-            }
-
-            input_mgr.poll(bus.input());
-            step_one_cps2_frame(bus, interp);
-            if (audio_active) audio_sys.step_frame();
-            ++frame;
-            if ((frame % 60u) == 0u) {
-                flush_eeprom_if_dirty(true);
-            }
-
-            renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb);
-            bus.ppu().extract_live_palette(bus.vram(), live_pal);
-            video.upload_palette(live_pal);
-            video.upload_indexed_frame(fb, logical_w, logical_h);
-            video.present();
-
-            const auto elapsed = std::chrono::steady_clock::now() - t0;
-            if (elapsed < frame_duration) {
-                std::this_thread::sleep_for(frame_duration - elapsed);
-            }
-        }
-        flush_eeprom_if_dirty(true);
-        input_mgr.shutdown();
-        audio_sys.shutdown_sdl_audio();
     }
 
     video.shutdown();
