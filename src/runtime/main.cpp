@@ -6,6 +6,7 @@
 #include "xmvsf/debug/machine_trace.hpp"
 #include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/overlay_menu.hpp"
+#include "xmvsf/hal/air_dash.hpp"
 #include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/patch_system.hpp"
 #include "xmvsf/hal/ppu_renderer.hpp"
@@ -583,6 +584,8 @@ int main(int argc, char** argv) {
         secret_roster.set_boost_enabled(rt_cfg.secret_boost);
         hal::ParrySystem parry_sys;
         parry_sys.set_mode(rt_cfg.parry_mode);
+        hal::AirDashSystem air_dash_sys;
+        air_dash_sys.set_mode(rt_cfg.air_dash_mode);
         hal::TrainingSystem training_sys;
         training_sys.set_mode(rt_cfg.training_mode);
         training_sys.set_show_hitboxes(rt_cfg.training_hitboxes);
@@ -645,6 +648,7 @@ int main(int argc, char** argv) {
             secret_roster.set_enabled(rt_cfg.secret_roster);
             secret_roster.set_boost_enabled(rt_cfg.secret_boost);
             parry_sys.set_mode(rt_cfg.parry_mode);
+            air_dash_sys.set_mode(rt_cfg.air_dash_mode);
             training_sys.set_mode(rt_cfg.training_mode);
             training_sys.set_show_hitboxes(rt_cfg.training_hitboxes);
             training_sys.set_show_input_history(rt_cfg.training_inputs);
@@ -705,7 +709,7 @@ int main(int argc, char** argv) {
                             } else if (sym == SDLK_F10 && training_sys.is_enabled()) {
                                 training_sys.toggle_dummy_playback(true);
                             } else if (sym == SDLK_F5) {
-                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys);
+                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys);
                                 std::printf("[FullSave] Captured frame %llu (CRC=0x%08X, %zu KB)\n",
                                             static_cast<unsigned long long>(frame),
                                             saved_full->checksum_crc32,
@@ -715,7 +719,7 @@ int main(int argc, char** argv) {
                                 rt_cfg.swap_pads = input_mgr.pads_swapped();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F7 && saved_full) {
-                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys)) {
+                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys)) {
                                     frame = saved_full->frame_number;
                                     std::printf("[Rollback] Restored full M68k+HAL+Audio state to frame %llu!\n",
                                                 static_cast<unsigned long long>(frame));
@@ -843,11 +847,11 @@ int main(int argc, char** argv) {
                             break;
                         }
                         case hal::MenuAction::SaveState:
-                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys);
+                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys);
                             menu.set_toast(std::string(hal::ui_toast_label(rt_cfg.language, hal::UiToast::SavedFrame)) + std::to_string(frame));
                             break;
                         case hal::MenuAction::LoadState:
-                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys)) {
+                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys)) {
                                 frame = saved_full->frame_number;
                                 std::array<hal::ObjSuppressRegion, 2> supp{};
                                 const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
@@ -886,6 +890,7 @@ int main(int argc, char** argv) {
                             bus.eeprom().restore(eep_snap);
                             secret_roster.reset();
                             parry_sys.reset();
+                            air_dash_sys.reset();
                             training_sys.reset();
                             mvc2_team.reset();
                             patch_sys.reset_runtime_state();
@@ -920,6 +925,7 @@ int main(int argc, char** argv) {
                         runner.ctx().mvc2_assist_shield_mask = mvc2_team.active_assist_mask();
                         runner.ctx().mvc2_team_hyper_p2_mask = mvc2_team.active_team_hyper_p2_mask();
                         parry_sys.pre_frame(bus);
+                        air_dash_sys.pre_frame(bus);
                         training_sys.pre_frame(bus);
                         if (patch_sys.any_active()) {
                             patch_sys.apply_pre_frame(bus);
@@ -947,6 +953,7 @@ int main(int argc, char** argv) {
                         }
                         secret_roster.post_frame(bus);
                         training_sys.post_frame(bus);
+                        air_dash_sys.post_frame(bus);
                         mvc2_team.post_frame(bus);
                         if (patch_sys.any_watch_active()) {
                             patch_sys.sample_watches_post_frame(frame + 1u, bus);
@@ -979,7 +986,7 @@ int main(int argc, char** argv) {
                                 if (tr.level() >= 3u) {
                                     fv[2] = net::capture_full_state(frame, bus, runner,
                                         audio_active ? &audio_sys : nullptr, &secret_roster,
-                                        &parry_sys, &training_sys, &mvc2_team, &patch_sys).checksum_crc32;
+                                        &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys).checksum_crc32;
                                 }
                                 tr.write(debug::make_record(debug::TraceKind::Frame, frame, fv));
                                 tr.flush();
@@ -1013,6 +1020,7 @@ int main(int argc, char** argv) {
                     video.upload_overlay_rgba(overlay_rgba, hal::OverlayMenu::kCanvasWidth, hal::OverlayMenu::kCanvasHeight);
                 } else if (secret_roster.needs_overlay() || parry_sys.needs_overlay() ||
                            training_sys.needs_overlay() || mvc2_team.needs_overlay() ||
+                           air_dash_sys.needs_overlay() ||
                            patch_sys.any_active() || obj_inspector_on ||
                            tile_viewer_on || pal_viewer_on) {
                     bool cleared = false;
@@ -1026,6 +1034,10 @@ int main(int argc, char** argv) {
                     }
                     if (parry_sys.needs_overlay()) {
                         parry_sys.render_overlay_rgba(logical_w, logical_h, overlay_rgba, !cleared);
+                        cleared = true;
+                    }
+                    if (air_dash_sys.needs_overlay()) {
+                        air_dash_sys.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, !cleared);
                         cleared = true;
                     }
                     if (training_sys.needs_overlay()) {

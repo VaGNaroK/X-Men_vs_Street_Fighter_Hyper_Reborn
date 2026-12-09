@@ -1,6 +1,7 @@
 #pragma once
 
 #include "xmvsf/core/types.hpp"
+#include "xmvsf/hal/air_dash.hpp"
 #include "xmvsf/hal/input.hpp"
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/mvc2_team_system.hpp"
@@ -54,6 +55,7 @@ struct RuntimeConfig {
     bool training_inputs = true;
     bool training_framedata = true;
     TeamMode team_mode = TeamMode::Arcade2v2;
+    AirDashMode air_dash_mode = AirDashMode::Off;
     std::array<GamepadButtonMap, 2> pad_maps{
         GamepadButtonMap::default_capcom(),
         GamepadButtonMap::default_capcom()
@@ -150,7 +152,7 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 23;
+    static constexpr int kItemCount = 24;
     static constexpr int kVisibleRows = 17;
     static constexpr int kBtnConfigItemCount = 13; // Player + 10 actions + Reset + Back
     static constexpr int kCaptureTimeoutFrames = 300; // 5.0 seconds @ ~60 Hz

@@ -2,6 +2,7 @@
 
 #include "xmvsf/audio/audio_system.hpp"
 #include "xmvsf/core/types.hpp"
+#include "xmvsf/hal/air_dash.hpp"
 #include "xmvsf/hal/eeprom.hpp"
 #include "xmvsf/hal/input.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
@@ -62,6 +63,7 @@ struct FullMachineState {
     u8 has_training = 0;
     u8 has_mvc2_team = 0;
     u8 has_patches = 0;
+    u8 has_air_dash = 0;
 
     hal::SaveState bus{};
     hal::Eeprom93C46::Snapshot eeprom{};
@@ -72,6 +74,7 @@ struct FullMachineState {
     hal::TrainingSystem::Snapshot training{};
     hal::Mvc2TeamSystem::Snapshot mvc2_team{};
     hal::PatchSystem::Snapshot patches{};
+    hal::AirDashSystem::Snapshot air_dash{};
 
     u32 checksum_crc32 = 0;
 };
@@ -86,7 +89,8 @@ struct FullMachineState {
     const hal::ParrySystem* parry_sys = nullptr,
     const hal::TrainingSystem* training_sys = nullptr,
     const hal::Mvc2TeamSystem* mvc2_team = nullptr,
-    const hal::PatchSystem* patch_sys = nullptr) noexcept;
+    const hal::PatchSystem* patch_sys = nullptr,
+    const hal::AirDashSystem* air_dash_sys = nullptr) noexcept;
 
 /// Restores a complete bit-exact machine snapshot. Returns false if CRC-32 validation fails.
 [[nodiscard]] bool restore_full_state(
@@ -98,7 +102,8 @@ struct FullMachineState {
     hal::ParrySystem* parry_sys = nullptr,
     hal::TrainingSystem* training_sys = nullptr,
     hal::Mvc2TeamSystem* mvc2_team = nullptr,
-    hal::PatchSystem* patch_sys = nullptr) noexcept;
+    hal::PatchSystem* patch_sys = nullptr,
+    hal::AirDashSystem* air_dash_sys = nullptr) noexcept;
 
 /// Computes deterministic CRC-32 across all mutable fields of `FullMachineState`.
 [[nodiscard]] u32 compute_full_state_crc32(const FullMachineState& state) noexcept;

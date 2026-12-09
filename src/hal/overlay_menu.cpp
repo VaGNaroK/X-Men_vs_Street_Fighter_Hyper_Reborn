@@ -519,6 +519,10 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
             } else if (k == "team_mode") {
                 if (v == "3v3" || v == "mvc2" || v == "1") out.team_mode = TeamMode::Mvc2_3v3;
                 else out.team_mode = TeamMode::Arcade2v2;
+            } else if (k == "air_dash_mode") {
+                if (v == "2way" || v == "2" || v == "1") out.air_dash_mode = AirDashMode::TwoWay;
+                else if (v == "8way" || v == "8") out.air_dash_mode = AirDashMode::EightWay;
+                else out.air_dash_mode = AirDashMode::Off;
             } else if (k == "patch_sections") {
                 out.enabled_patch_sections.clear();
                 std::size_t start = 0u;
@@ -590,6 +594,8 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                            : (cfg.training_mode == TrainingMode::Full) ? "full"
                            : "off";
             const char* tm = (cfg.team_mode == TeamMode::Mvc2_3v3) ? "3v3" : "2v2";
+            const char* ad = (cfg.air_dash_mode == AirDashMode::TwoWay) ? "2way"
+                           : (cfg.air_dash_mode == AirDashMode::EightWay) ? "8way" : "off";
             ofs << "# XMVSF Native Runtime User Settings\n"
                 << "language=" << ui_str(cfg.language).code << "\n"
                 << "filter=" << fl << "\n"
@@ -606,7 +612,8 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "training_hitboxes=" << (cfg.training_hitboxes ? 1 : 0) << "\n"
                 << "training_inputs=" << (cfg.training_inputs ? 1 : 0) << "\n"
                 << "training_framedata=" << (cfg.training_framedata ? 1 : 0) << "\n"
-                << "team_mode=" << tm << "\n";
+                << "team_mode=" << tm << "\n"
+                << "air_dash_mode=" << ad << "\n";
             ofs << "patch_sections=";
             for (std::size_t i = 0u; i < cfg.enabled_patch_sections.size(); ++i) {
                 if (i > 0u) ofs << ",";
@@ -788,33 +795,40 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             }
             return MenuAction::None;
 
-        case 17: // Save State
+        case 17: { // Universal Air Dash (Spec 014: Off / 2-Way / 8-Way)
+            const int cur = static_cast<int>(cfg.air_dash_mode);
+            const int next = step_mod(cur, (dir == 0 ? 1 : dir), 3);
+            cfg.air_dash_mode = static_cast<AirDashMode>(next);
+            return MenuAction::SettingsChanged;
+        }
+
+        case 18: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 18: // Load State
+        case 19: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 19: // Screenshot
+        case 20: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 20: // CPS-2 Test Menu
+        case 21: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 21: // Reset Game
+        case 22: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 22: // Quit
+        case 23: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -1192,6 +1206,10 @@ void OverlayMenu::render_rgba(
                          : (cfg.training_inputs || cfg.training_framedata) ? ls.v_tdsp_inp
                          : ls.v_tdsp_min;
     const char* team_str = (cfg.team_mode == TeamMode::Mvc2_3v3) ? "< 3V3 MVC2 >" : "< 2V2 ARCADE >";
+    const char* ad_label = (cfg.language == UiLanguage::Portuguese) ? "DASH AEREO" : "AIR DASH";
+    const char* ad_str   = (cfg.air_dash_mode == AirDashMode::TwoWay) ? "< 2-WAY (F/B) >"
+                         : (cfg.air_dash_mode == AirDashMode::EightWay) ? "< 8-WAY MVC2 >"
+                         : ls.v_off_arcade;
 
     char patch_val[32]{};
     if (patch_sections_.empty()) {
@@ -1237,6 +1255,7 @@ void OverlayMenu::render_rgba(
         {ls.m_train_disp,    tdsp_str},
         {ls.m_team_mode,     team_str},
         {"RAM PATCHES",      patch_val},
+        {ad_label,           ad_str},
         {ls.m_save_state,    ls.v_capture},
         {ls.m_load_state,    load_val},
         {ls.m_screenshot,    ls.v_save_ppm},

@@ -2906,6 +2906,75 @@ int test_air_dash_phase1() {
     return 0;
 }
 
+int test_air_dash_phase2() {
+    // 1. OverlayMenu index 17 cycles AirDashMode: Off -> TwoWay -> EightWay -> Off
+    hal::OverlayMenu menu;
+    hal::RuntimeConfig cfg{};
+    hal::InputState neutral{};
+    CHECK(cfg.air_dash_mode == hal::AirDashMode::Off);
+    menu.open();
+    (void)menu.update_menu_input(neutral, false, false, cfg);
+    for (int i = 0; i < 17; ++i) {
+        hal::InputState down{};
+        down.p1.down = true;
+        (void)menu.update_menu_input(down, false, false, cfg);
+        (void)menu.update_menu_input(neutral, false, false, cfg);
+    }
+    CHECK(menu.selected_index() == 17);
+    hal::InputState right{};
+    right.p1.right = true;
+    hal::InputState left{};
+    left.p1.left = true;
+    CHECK(menu.update_menu_input(right, false, false, cfg) == hal::MenuAction::SettingsChanged);
+    (void)menu.update_menu_input(neutral, false, false, cfg);
+    CHECK(cfg.air_dash_mode == hal::AirDashMode::TwoWay);
+    CHECK(menu.update_menu_input(right, false, false, cfg) == hal::MenuAction::SettingsChanged);
+    (void)menu.update_menu_input(neutral, false, false, cfg);
+    CHECK(cfg.air_dash_mode == hal::AirDashMode::EightWay);
+    CHECK(menu.update_menu_input(right, false, false, cfg) == hal::MenuAction::SettingsChanged);
+    (void)menu.update_menu_input(neutral, false, false, cfg);
+    CHECK(cfg.air_dash_mode == hal::AirDashMode::Off);
+    CHECK(menu.update_menu_input(left, false, false, cfg) == hal::MenuAction::SettingsChanged);
+    (void)menu.update_menu_input(neutral, false, false, cfg);
+    CHECK(cfg.air_dash_mode == hal::AirDashMode::EightWay);
+
+    // 2. INI persistence round-trip for air_dash_mode
+    const auto cfg_path = std::filesystem::temp_directory_path() / "xmvsf_test_air_dash_cfg.ini";
+    CHECK(hal::save_runtime_config(cfg_path, cfg));
+    hal::RuntimeConfig loaded{};
+    CHECK(hal::load_runtime_config(cfg_path, loaded));
+    CHECK(loaded.air_dash_mode == hal::AirDashMode::EightWay);
+    std::error_code ec;
+    std::filesystem::remove(cfg_path, ec);
+
+    // 3. FullMachineState & CRC-32 round-trip with AirDashSystem
+    hal::MemoryBus bus;
+    std::unordered_map<u32, m68k::RecompFn> dispatch;
+    m68k::HybridRunner runner(bus, std::span<const u8>{}, dispatch);
+    hal::AirDashSystem ad;
+    ad.set_mode(hal::AirDashMode::TwoWay);
+    bus.write16(0x00FFFA9Cu, 1u);
+    bus.write8(0x00FF4000u + 0x00u, 1u);
+    bus.write16(0x00FF4000u + 0x52u, 0x0012u); // Ryu
+    bus.write8(0x00FF4000u + 0xA4u, 4u);
+    bus.input().p1.right = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
+
+    const auto full = net::capture_full_state(42u, bus, runner, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &ad);
+    CHECK(full.has_air_dash == 1u);
+    CHECK(full.checksum_crc32 == net::compute_full_state_crc32(full));
+
+    ad.reset();
+    CHECK(ad.player(0).active_frames == 0u);
+    CHECK(net::restore_full_state(full, bus, runner, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &ad));
+    CHECK(ad.mode() == hal::AirDashMode::TwoWay);
+    CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
+    CHECK(ad.player(0).used == 1u);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -2934,6 +3003,7 @@ int main() {
     if (test_obj_sprite_inspector_and_suppress() != 0) return 1;
     if (test_tile_and_palette_viewers() != 0) return 1;
     if (test_air_dash_phase1() != 0) return 1;
+    if (test_air_dash_phase2() != 0) return 1;
     std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, AirDash, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }

@@ -222,6 +222,28 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
         append_raw(&state.patches.applied_once, sizeof(state.patches.applied_once));
     }
 
+    if (state.has_air_dash) {
+        append_raw(&state.has_air_dash, sizeof(state.has_air_dash));
+        append_raw(&state.air_dash.mode, sizeof(state.air_dash.mode));
+        for (const auto& p : state.air_dash.players) {
+            append_raw(&p.used, sizeof(p.used));
+            append_raw(&p.active_frames, sizeof(p.active_frames));
+            append_raw(&p.elapsed, sizeof(p.elapsed));
+            append_raw(&p.dir_x, sizeof(p.dir_x));
+            append_raw(&p.dir_y, sizeof(p.dir_y));
+            append_raw(&p.last_tap_dir, sizeof(p.last_tap_dir));
+            append_raw(&p.tap_timer, sizeof(p.tap_timer));
+            append_raw(&p.prev_dir_x, sizeof(p.prev_dir_x));
+            append_raw(&p.prev_3p, sizeof(p.prev_3p));
+            append_raw(&p.prev_atk_mask, sizeof(p.prev_atk_mask));
+            append_raw(&p.vfx_timer, sizeof(p.vfx_timer));
+            append_raw(&p.vfx_x, sizeof(p.vfx_x));
+            append_raw(&p.vfx_y, sizeof(p.vfx_y));
+            append_raw(&p.vfx_dir_x, sizeof(p.vfx_dir_x));
+            append_raw(&p.vfx_dir_y, sizeof(p.vfx_dir_y));
+        }
+    }
+
     return core::compute_crc32(digest_buf);
 }
 
@@ -234,7 +256,8 @@ FullMachineState capture_full_state(
     const hal::ParrySystem* parry_sys,
     const hal::TrainingSystem* training_sys,
     const hal::Mvc2TeamSystem* mvc2_team,
-    const hal::PatchSystem* patch_sys) noexcept {
+    const hal::PatchSystem* patch_sys,
+    const hal::AirDashSystem* air_dash_sys) noexcept {
     FullMachineState s{};
     s.frame_number = frame_number;
     s.bus = bus.capture_state(frame_number);
@@ -264,6 +287,10 @@ FullMachineState capture_full_state(
         s.has_patches = 1u;
         s.patches = patch_sys->capture();
     }
+    if (air_dash_sys && air_dash_sys->enabled()) {
+        s.has_air_dash = 1u;
+        s.air_dash = air_dash_sys->capture();
+    }
     s.checksum_crc32 = compute_full_state_crc32(s);
     return s;
 }
@@ -277,7 +304,8 @@ bool restore_full_state(
     hal::ParrySystem* parry_sys,
     hal::TrainingSystem* training_sys,
     hal::Mvc2TeamSystem* mvc2_team,
-    hal::PatchSystem* patch_sys) noexcept {
+    hal::PatchSystem* patch_sys,
+    hal::AirDashSystem* air_dash_sys) noexcept {
     if (state.magic != 0x58565242u || state.version != 1u) {
         return false;
     }
@@ -310,6 +338,13 @@ bool restore_full_state(
             patch_sys->restore(state.patches);
         } else {
             patch_sys->reset_runtime_state();
+        }
+    }
+    if (air_dash_sys) {
+        if (state.has_air_dash) {
+            air_dash_sys->restore(state.air_dash);
+        } else {
+            air_dash_sys->reset();
         }
     }
     return true;
