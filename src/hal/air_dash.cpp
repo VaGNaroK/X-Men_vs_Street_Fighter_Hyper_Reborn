@@ -364,19 +364,34 @@ void AirDashSystem::render_overlay_rgba(
     };
 
     const int ox = (canvas_w - 384) / 2;
-    const int cam_x = static_cast<int>(bus.read16(kAddrCameraX));
+    const i32 obj_xoffs = static_cast<i32>(bus.ppu().obj_x_offset() & 0x3FFu);
+    const i32 obj_yoffs = static_cast<i32>(bus.ppu().obj_y_offset() & 0x3FFu);
+    const i32 xoffs = 64 - obj_xoffs;
+    const i32 yoffs = 16 - obj_yoffs;
 
     for (int p = 0; p < 2; ++p) {
         const auto& ps = players_[static_cast<std::size_t>(p)];
         if (ps.vfx_timer == 0u) continue;
 
+        const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
+        i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(kAddrCameraX)));
+        i32 cam_y = 0;
+        const u8 layer = bus.read8(slot_base + 0x0030u); // kOffCamLayer (sub_01E800 @ 0x01E7EC)
+        if (layer != 0u) {
+            const u32 cam_ptr = bus.read32(0x01E7ECu + static_cast<u32>(layer));
+            if (cam_ptr >= 0xFF0000u && cam_ptr < 0x01000000u) {
+                cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr)));
+                cam_y = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr + 4u)));
+            }
+        }
+
         const int age = static_cast<int>(kVfxFrames - ps.vfx_timer);
         const int radius = 6 + age * 2;
         const u8 alpha = static_cast<u8>(std::max(0, 230 - age * 18));
 
-        // CPS-2 $10(A6) is top-down Y (ground ~204, air ~60..160); offset -36 centers on torso
-        const int sx = ox + (static_cast<int>(ps.vfx_x) - cam_x);
-        const int sy = std::clamp(static_cast<int>(ps.vfx_y) - 36, 20, canvas_h - 20);
+        // Exact CPS-2 world-to-screen projection matching TrainingSystem::collect_collision_boxes!
+        const int sx = ox + (static_cast<i32>(static_cast<i16>(ps.vfx_x)) - cam_x) + xoffs;
+        const int sy = (static_cast<i32>(static_cast<i16>(ps.vfx_y)) - cam_y) + yoffs - 42;
 
         // Crisp Capcom-style cyan/gold wind-ring oval behind launch point
         for (int dy = -radius; dy <= radius; ++dy) {
