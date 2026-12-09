@@ -2983,7 +2983,8 @@ int test_air_dash_phase2() {
     hal::OverlayMenu menu;
     hal::RuntimeConfig cfg{};
     hal::InputState neutral{};
-    CHECK(cfg.air_dash_mode == hal::AirDashMode::Off);
+    CHECK(cfg.air_dash_mode == hal::AirDashMode::EightWay); // default: 8-Way MvC2 (Launcher default)
+    cfg.air_dash_mode = hal::AirDashMode::Off;               // start the cycle from Off
     menu.open();
     (void)menu.update_menu_input(neutral, false, false, cfg);
     for (int i = 0; i < 17; ++i) {

@@ -55,7 +55,7 @@ struct RuntimeConfig {
     bool training_inputs = true;
     bool training_framedata = true;
     TeamMode team_mode = TeamMode::Arcade2v2;
-    AirDashMode air_dash_mode = AirDashMode::Off;
+    AirDashMode air_dash_mode = AirDashMode::EightWay;
     std::array<GamepadButtonMap, 2> pad_maps{
         GamepadButtonMap::default_capcom(),
         GamepadButtonMap::default_capcom()
