@@ -17,7 +17,7 @@ Provide an optional, clean-room, GGPO-deterministic **Universal Air Dash** syste
 | ID | Requirement | Acceptance Criteria |
 | :--- | :--- | :--- |
 | **RF-01** | Selectable Air Dash mode (`Off`, `2-Way`, `8-Way`) in `OverlayMenu` and persisted in `extracted/xmvsf_config.ini` (`air_dash_mode=off\|2way\|8way`) | Defaults to `Off` (pure Arcade); persists across restarts |
-| **RF-02** | Native Air-Dash Exclusion List: Storm (`0x04`), Rogue (`0x06`), Magneto (`0x0E`), M. Bison (`0x1C`) | Excluded fighters run Capcom's native air-dash routines with zero interference |
+| **RF-02** | Native Air-Dash Exclusion List: Storm (`0x04`), Rogue (`0x06`), Magneto (`0x0E`), Chun-Li (`0x16`), M. Bison (`0x1C`), Zero/SFA Chun-Li (`0x24`) | Excluded fighters run Capcom's native air-dash routines with zero interference |
 | **RF-03** | Dual input trigger while airborne: double-tap `F, F` / `B, B` (10-frame tap window) **or** `3P` (`LB`) + direction | Does not conflict with 3v3 Assist (`LK+MK`/`MK+HK`), Hold-Tag (`LB` held 14f), or Team Hyper (`LB+LT` chord) |
 | **RF-04** | Eligibility & safety guards: airborne (`$A4` in `{4, 6}`), in live battle (not Super Freeze `0xFF500A != 0`), not in hitstun/blockstun/hurt, not in special/hyper (`$A0 != 0x2A`), and `used == 0` | Strictly 1 air dash per jump; `used` resets to `0` immediately upon landing (`$A4 == 0`) |
 | **RF-05** | Fixed-point physics burst (`11` frames): drives M68k `$14` (`vel_x`) and `$1C` (`vel_y`), suspends vertical fall during burst, and allows immediate cancel into air normals or air specials | Enables authentic *tri-dash* overheads and *cross-ups*; gravity restores cleanly on burst end or attack cancel |

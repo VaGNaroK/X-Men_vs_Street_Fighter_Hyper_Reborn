@@ -2808,11 +2808,13 @@ int test_air_dash_phase1() {
     CHECK(ad.player(0).active_frames == 0u);
     CHECK(bus.read32(0x00FF4000u + 0x14u) == 0u);
 
-    // 2. Native Air-Dash exclusion list: Storm (0x04), Rogue (0x06), Magneto (0x0E), M. Bison (0x1C)
+    // 2. Native Air-Dash exclusion list: Storm (0x04), Rogue (0x06), Magneto (0x0E), Chun-Li (0x16), M. Bison (0x1C), Zero Chun-Li (0x24)
     CHECK(hal::AirDashSystem::has_native_air_dash(0x0004u));
     CHECK(hal::AirDashSystem::has_native_air_dash(0x0006u));
     CHECK(hal::AirDashSystem::has_native_air_dash(0x000Eu));
+    CHECK(hal::AirDashSystem::has_native_air_dash(0x0016u));
     CHECK(hal::AirDashSystem::has_native_air_dash(0x001Cu));
+    CHECK(hal::AirDashSystem::has_native_air_dash(0x0024u));
     CHECK(!hal::AirDashSystem::has_native_air_dash(0x0000u)); // Wolverine
     CHECK(!hal::AirDashSystem::has_native_air_dash(0x0012u)); // Ryu
     CHECK(!hal::AirDashSystem::has_native_air_dash(0x001Eu)); // Akuma

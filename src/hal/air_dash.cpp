@@ -71,9 +71,11 @@ void AirDashSystem::reset() noexcept {
 }
 
 bool AirDashSystem::has_native_air_dash(u16 char_id2) noexcept {
-    // Storm (0x04), Rogue (0x06), Magneto (0x0E), M. Bison (0x1C) have authentic Capcom air dashes.
+    // Storm (0x04), Rogue (0x06), Magneto (0x0E), Chun-Li (0x16), M. Bison (0x1C),
+    // and Zero/SFA Chun-Li (0x24) have authentic Capcom air dashes / air mobility.
     return char_id2 == 0x0004u || char_id2 == 0x0006u ||
-           char_id2 == 0x000Eu || char_id2 == 0x001Cu;
+           char_id2 == 0x000Eu || char_id2 == 0x0016u ||
+           char_id2 == 0x001Cu || char_id2 == 0x0024u;
 }
 
 void AirDashSystem::apply_burst_velocity(MemoryBus& bus, u32 slot_base, const PlayerState& ps) const noexcept {
