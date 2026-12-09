@@ -21,14 +21,15 @@
 - [ ] Commit atômico: `fix(secret-roster): lê hitstop como byte em 0x0085`
 
 ## Etapa 1 — Mapa centralizado de endereços
-- [ ] Criar `include/xmvsf/hal/xmvsf_ram_map.hpp`
-- [ ] Commit: `refactor: centraliza endereços verificados da Work RAM`
+- [x] Criar `include/xmvsf/hal/xmvsf_ram_map.hpp`
+- [x] Commit: `refactor: centraliza endereços verificados da Work RAM`
 
 ## Etapa 3 — BUG-01 (`+0x220` / `find_active_fighter_slot`)
-- [ ] Usar `point_base(team)` em `parry_system.cpp`, `training_mode.cpp` e `secret_roster.cpp`
-- [ ] Corrigir a regeneração da Zero Chun-Li (`partner_slot` inativo por `+0x00`)
-- [ ] Teste de troca de personagem (`+0x220` trocado)
-- [ ] Validação e commit: `fix(hal): usa slot fixo do ponto após tag-in/KO`
+- [x] Usar `ram::point_slot(team)` em `parry_system.cpp`, `training_mode.cpp` e `secret_roster.cpp`
+- [x] Corrigir a regeneração da Zero Chun-Li (`partner_slot` inativo por `+0x00`)
+- [x] Teste de helpers no cenário de troca (`test_tag_swap_active_slots`)
+- [x] Build com 0 warnings e `xmvsf_core_hal_tests` passando
+- [x] Commit: `fix(hal): usa slot fixo do ponto após tag-in/KO (BUG-01)`
 
 ## Etapa 4 — BUG-02 (polaridade de `+0x4B` em `air_dash.cpp`)
 - [ ] Provar a polaridade de `+0x4B` e `+0xA3` com `xmvsf_diff` / `recomp_out/`

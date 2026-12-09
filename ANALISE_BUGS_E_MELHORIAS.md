@@ -242,9 +242,11 @@ Atualmente `xmvsf_trace` e `xmvsf_diff` só aceitam inputs inline (`--input f0:f
 
 ## 7. Roadmap Sugerido de Implementação
 
+> **Status (2026-12-09):** specs `016` a `019` criadas em `specs/`. Implementado sem validação por compilação nesta máquina: header `xmvsf_ram_map.hpp` e BUG-01 (validados com build e `xmvsf_core_hal_tests`). **Pendente de validação no Linux:** `ctest` completo (o `xmvsf_launcher_tests` falha no Windows por caminho Linux), `xmvsf_rollback_bench`, e todos os itens P1, P2 e P3, que estão só como especificação. O rótulo `Euro 961004` (BUG-08) **não foi renomeado**: a revisão precisa ser confirmada antes, pois a constituição, o README e o launcher usam `961023`.
+
 ### Fase P0 — Correções Críticas de Bugs (Imediato)
-- [ ] Criar `include/xmvsf/hal/xmvsf_ram_map.hpp` centralizando os endereços verificados.
-- [ ] Corrigir **BUG-01** (`+0x220` / `find_active_fighter_slot`) em `parry_system.cpp`, `training_mode.cpp` e `secret_roster.cpp`.
+- [x] Criar `include/xmvsf/hal/xmvsf_ram_map.hpp` centralizando os endereços verificados.
+- [x] Corrigir **BUG-01** (`+0x220` / `find_active_fighter_slot`) em `parry_system.cpp`, `training_mode.cpp` e `secret_roster.cpp`.
 - [ ] Corrigir **BUG-02** (`+0x4B` invertido, `$06`/`$D5` e câmera fallback) em `air_dash.cpp`.
 - [ ] Corrigir **BUG-03** e **BUG-04** (Hitboxes + Pushbox `0xA4`/`0x08B022` + gates `0x82`/`0x83` + projéteis + Frame Data `0x64`/`0x85`/`CanAct`) em `training_mode.cpp`.
 - [x] Corrigir **BUG-05** (`kOffHitstop = 0x85`) em `secret_roster.cpp`.
