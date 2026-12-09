@@ -288,6 +288,426 @@ def run_streaming_command(
 
 
 def launch_gui() -> int:
+    try:
+        import customtkinter as ctk
+    except ImportError:
+        return _launch_tk_fallback_gui()
+
+    from tkinter import filedialog, messagebox
+
+    paths = resolve_launcher_paths()
+    log_queue: queue.Queue[tuple[str, object]] = queue.Queue()
+    busy = False
+
+    ctk.set_appearance_mode("dark")
+    ctk.set_default_color_theme("dark-blue")
+
+    BG      = "#0B1020"
+    CARD    = "#131C33"
+    BORDER  = "#24365E"
+    INPUT   = "#090E1C"
+    FG      = "#EAF2FF"
+    MUTED   = "#8FA6CE"
+    ACCENT  = "#38D9FF"
+    GOLD    = "#FFD447"
+    GREEN   = "#22C55E"
+    GREEN_H = "#16A34A"
+    BLUE    = "#2563EB"
+    BLUE_H  = "#1D4ED8"
+    CRIMSON = "#6E2336"
+    CRIM_H  = "#8C2D45"
+
+    root = ctk.CTk(fg_color=BG)
+    root.title("X-Men vs. Street Fighter: Hyper Reborn — Launcher")
+    root.geometry("780x590")
+    root.minsize(700, 520)
+
+    # Top Header Bar
+    hdr = ctk.CTkFrame(root, fg_color="transparent")
+    hdr.pack(fill="x", padx=20, pady=(16, 8))
+
+    title_col = ctk.CTkFrame(hdr, fg_color="transparent")
+    title_col.pack(side="left", fill="x", expand=True)
+    ctk.CTkLabel(
+        title_col,
+        text="X-MEN VS. STREET FIGHTER",
+        font=ctk.CTkFont(size=20, weight="bold"),
+        text_color=GOLD,
+    ).pack(anchor="w")
+    ctk.CTkLabel(
+        title_col,
+        text=f"HYPER REBORN  •  Clean-Room C++20 PC Port  •  {paths.mode} ({detect_git_commit(paths.root_dir)})",
+        font=ctk.CTkFont(size=11, weight="bold"),
+        text_color=ACCENT,
+    ).pack(anchor="w", pady=(1, 0))
+
+    # Status Pill
+    status_pill = ctk.CTkFrame(hdr, fg_color=CARD, corner_radius=20, border_width=1, border_color=BORDER)
+    status_pill.pack(side="right", anchor="ne", pady=4)
+    status_lbl = ctk.CTkLabel(
+        status_pill,
+        text="",
+        font=ctk.CTkFont(size=11, weight="bold"),
+        text_color=GREEN,
+        padx=14,
+        pady=5,
+    )
+    status_lbl.pack()
+
+    # 1. ROM Selection Card (Single-field, auto-detects .key inside ROM)
+    rom_card = ctk.CTkFrame(root, fg_color=CARD, corner_radius=12, border_width=1, border_color=BORDER)
+    rom_card.pack(fill="x", padx=20, pady=(6, 8))
+
+    ctk.CTkLabel(
+        rom_card,
+        text="ROM CPS-2 Euro 961023  (xmvsf.zip ou pasta com chips + xmvsf.key inclusa)",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        text_color=FG,
+    ).pack(anchor="w", padx=14, pady=(12, 6))
+
+    rom_row = ctk.CTkFrame(rom_card, fg_color="transparent")
+    rom_row.pack(fill="x", padx=14, pady=(0, 12))
+
+    rom_entry = ctk.CTkEntry(
+        rom_row,
+        placeholder_text="Selecione o arquivo xmvsf.zip ou a pasta da ROM...",
+        fg_color=INPUT,
+        border_color=BORDER,
+        text_color=FG,
+        placeholder_text_color=MUTED,
+        height=36,
+        corner_radius=8,
+    )
+    rom_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+
+    def pick_zip() -> None:
+        p = filedialog.askopenfilename(
+            title="Selecionar ROM (.zip)",
+            filetypes=[("CPS-2 ROM Archive", "*.zip"), ("All files", "*.*")],
+        )
+        if p:
+            rom_entry.delete(0, "end")
+            rom_entry.insert(0, p)
+
+    def pick_folder() -> None:
+        p = filedialog.askdirectory(title="Selecionar Pasta da ROM")
+        if p:
+            rom_entry.delete(0, "end")
+            rom_entry.insert(0, p)
+
+    ctk.CTkButton(
+        rom_row,
+        text="Arquivo .ZIP",
+        command=pick_zip,
+        fg_color="#1F325C",
+        hover_color="#2B447A",
+        text_color=FG,
+        width=104,
+        height=36,
+        corner_radius=8,
+        font=ctk.CTkFont(size=12, weight="bold"),
+    ).pack(side="left", padx=(0, 6))
+
+    ctk.CTkButton(
+        rom_row,
+        text="Pasta ROM",
+        command=pick_folder,
+        fg_color="#1F325C",
+        hover_color="#2B447A",
+        text_color=FG,
+        width=96,
+        height=36,
+        corner_radius=8,
+        font=ctk.CTkFont(size=12, weight="bold"),
+    ).pack(side="left")
+
+    # 2. Launch Options Card
+    opt_card = ctk.CTkFrame(root, fg_color=CARD, corner_radius=12, border_width=1, border_color=BORDER)
+    opt_card.pack(fill="x", padx=20, pady=(0, 10))
+
+    opt_inner = ctk.CTkFrame(opt_card, fg_color="transparent")
+    opt_inner.pack(fill="x", padx=14, pady=10)
+
+    ctk.CTkLabel(
+        opt_inner,
+        text="Modo de Equipe:",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        text_color=GOLD,
+    ).pack(side="left", padx=(0, 10))
+
+    mode_seg = ctk.CTkSegmentedButton(
+        opt_inner,
+        values=["3v3 MvC2", "2v2 Arcade"],
+        fg_color=INPUT,
+        selected_color=BLUE,
+        selected_hover_color=BLUE_H,
+        unselected_color="#1B2847",
+        unselected_hover_color="#253761",
+        text_color=FG,
+        font=ctk.CTkFont(size=12, weight="bold"),
+        height=32,
+        corner_radius=8,
+    )
+    mode_seg.set("3v3 MvC2")
+    mode_seg.pack(side="left", padx=(0, 20))
+
+    fullscreen_sw = ctk.CTkSwitch(
+        opt_inner,
+        text="Tela Cheia",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        text_color=FG,
+        progress_color=ACCENT,
+        button_color=FG,
+        fg_color="#24365E",
+    )
+    fullscreen_sw.pack(side="left", padx=(0, 18))
+
+    training_sw = ctk.CTkSwitch(
+        opt_inner,
+        text="Modo Treino",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        text_color=FG,
+        progress_color=ACCENT,
+        button_color=FG,
+        fg_color="#24365E",
+    )
+    training_sw.pack(side="left")
+
+    # 3. Primary Action Buttons
+    btn_row = ctk.CTkFrame(root, fg_color="transparent")
+    btn_row.pack(fill="x", padx=20, pady=(0, 10))
+
+    prepare_btn = ctk.CTkButton(
+        btn_row,
+        text="Preparar ROM",
+        font=ctk.CTkFont(size=13, weight="bold"),
+        fg_color=BLUE,
+        hover_color=BLUE_H,
+        text_color="#FFFFFF",
+        height=42,
+        width=155,
+        corner_radius=10,
+    )
+    prepare_btn.pack(side="left", padx=(0, 10))
+
+    play_btn = ctk.CTkButton(
+        btn_row,
+        text="▶   JOGAR (PLAY)",
+        font=ctk.CTkFont(size=14, weight="bold"),
+        fg_color=GREEN,
+        hover_color=GREEN_H,
+        text_color="#07130C",
+        height=42,
+        width=200,
+        corner_radius=10,
+    )
+    play_btn.pack(side="left", padx=(0, 10))
+
+    bug_btn = ctk.CTkButton(
+        btn_row,
+        text="Reportar Bug (GitHub)",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        fg_color=CRIMSON,
+        hover_color=CRIM_H,
+        text_color=FG,
+        height=42,
+        width=175,
+        corner_radius=10,
+    )
+    bug_btn.pack(side="right")
+
+    # 4. Progress Bar + Console Log Card
+    progress = ctk.CTkProgressBar(
+        root,
+        fg_color=CARD,
+        progress_color=ACCENT,
+        height=8,
+        corner_radius=4,
+    )
+    progress.set(0.0)
+    progress.pack(fill="x", padx=20, pady=(0, 8))
+
+    console_card = ctk.CTkFrame(root, fg_color=CARD, corner_radius=12, border_width=1, border_color=BORDER)
+    console_card.pack(fill="both", expand=True, padx=20, pady=(0, 16))
+
+    console = ctk.CTkTextbox(
+        console_card,
+        fg_color=INPUT,
+        text_color="#C8DCFF",
+        font=ctk.CTkFont(family="monospace", size=11),
+        corner_radius=8,
+        border_width=0,
+        state="disabled",
+    )
+    console.pack(fill="both", expand=True, padx=10, pady=10)
+
+    def append_log(text: str) -> None:
+        console.configure(state="normal")
+        console.insert("end", text + "\n")
+        console.see("end")
+        console.configure(state="disabled")
+
+    def refresh_status() -> None:
+        ready, _ = check_ready_state(paths)
+        if busy:
+            status_lbl.configure(text="●  EM EXECUCAO...", text_color=ACCENT)
+        elif ready:
+            status_lbl.configure(text="●  PRONTO PARA JOGAR", text_color=GREEN)
+        else:
+            status_lbl.configure(text="●  AGUARDANDO ROM", text_color=GOLD)
+        play_btn.configure(state=("normal" if (ready and not busy) else "disabled"))
+        prepare_btn.configure(state=("disabled" if busy else "normal"))
+
+    def emit(kind: str, payload: object) -> None:
+        log_queue.put((kind, payload))
+
+    def start_prepare_rom() -> None:
+        nonlocal busy
+        if busy:
+            return
+        rom_str = rom_entry.get().strip()
+        if not rom_str:
+            messagebox.showwarning("ROM nao selecionada", "Selecione o arquivo .zip da ROM ou a pasta descompactada primeiro.")
+            return
+        rom_src = Path(rom_str)
+        if not rom_src.exists():
+            messagebox.showerror("Caminho invalido", f"Caminho nao encontrado:\n{rom_src}")
+            return
+        if not paths.extract_bin.is_file():
+            messagebox.showerror("Extrator ausente", f"Binario nao encontrado:\n{paths.extract_bin}")
+            return
+
+        busy = True
+        refresh_status()
+        progress.set(0.10)
+        append_log("=== Preparando ROM em diretorio isolado do usuario (sem alterar o projeto) ===")
+
+        def worker() -> None:
+            tmp_ctx = None
+            try:
+                rom_dir = rom_src
+                if rom_src.is_file() and rom_src.suffix.lower() == ".zip":
+                    emit("log", f"[1/3] Descompactando {rom_src.name} em diretorio temporario...")
+                    tmp_ctx = tempfile.TemporaryDirectory(prefix="xmvsf_rom_")
+                    rom_dir = safe_extract_zip(rom_src, Path(tmp_ctx.name))
+                emit("progress", 0.30)
+
+                emit("log", "[2/3] Verificando chave CPS-2 (.key) inclusa na ROM...")
+                key_file = find_key_file(rom_dir)
+                if key_file is None:
+                    emit(
+                        "error",
+                        "Nenhuma chave CPS-2 (.key) encontrada dentro desta ROM.\n"
+                        "Use o dump completo da ROM Euro 961023 (com xmvsf.key inclusa).",
+                    )
+                    return
+                emit("log", f"Chave detectada automaticamente: {key_file.name}")
+                emit("progress", 0.50)
+
+                paths.assets_dir.mkdir(parents=True, exist_ok=True)
+                emit("log", f"[3/3] Extraindo e decodificando assets em {sanitize_text_paths(str(paths.assets_dir))}...")
+                ext_cmd = [
+                    str(paths.extract_bin),
+                    "--rom-dir",
+                    str(rom_dir),
+                    "--out-dir",
+                    str(paths.assets_dir),
+                    "--key",
+                    str(key_file),
+                ]
+                rc = run_streaming_command(ext_cmd, cwd=paths.assets_dir, on_line=lambda s: emit("log", s))
+                if rc != 0:
+                    emit("error", f"Falha na extracao da ROM (codigo {rc}). Verifique se a ROM e a versao Euro 961023.")
+                    return
+
+                emit("progress", 1.0)
+                emit("done", "ROM validada e extraida com sucesso! Clique em JOGAR.")
+            except Exception as exc:
+                emit("error", f"Erro inesperado: {exc}")
+            finally:
+                if tmp_ctx is not None:
+                    tmp_ctx.cleanup()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def start_game() -> None:
+        nonlocal busy
+        if busy:
+            return
+        ready, msg = check_ready_state(paths)
+        if not ready:
+            messagebox.showwarning("Nao esta pronto", msg)
+            return
+        cmd = build_runtime_command(
+            paths,
+            mode_3v3=(mode_seg.get() == "3v3 MvC2"),
+            fullscreen=bool(fullscreen_sw.get()),
+            training=bool(training_sw.get()),
+        )
+        busy = True
+        refresh_status()
+        append_log("=== Iniciando X-Men vs. Street Fighter: Hyper Reborn ===")
+
+        def worker() -> None:
+            paths.assets_dir.mkdir(parents=True, exist_ok=True)
+            rc = run_streaming_command(cmd, cwd=paths.assets_dir, on_line=lambda s: emit("log", s), log_file=paths.last_log)
+            emit("done", f"Sessao encerrada (codigo {rc}). Log salvo em last_runtime.log.")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def open_bug_report() -> None:
+        report = build_clean_bug_report(paths)
+        root.clipboard_clear()
+        root.clipboard_append(report)
+        root.update()
+        append_log("=== Relatorio Clean-Room copiado para a area de transferencia ===")
+
+        query = urllib.parse.urlencode({
+            "title": "[Bug] ",
+            "body": report[:1800],
+        })
+        webbrowser.open(f"{REPO_ISSUES_URL}?{query}")
+        messagebox.showinfo(
+            "Reportar Bug (Clean-Room)",
+            "Diagnostico limpo (sem ROMs ou chaves) copiado para a area de transferencia!\n"
+            "A pagina de Issues do GitHub foi aberta — basta colar (Ctrl+V) se necessario e descrever o bug.",
+        )
+
+    prepare_btn.configure(command=start_prepare_rom)
+    play_btn.configure(command=start_game)
+    bug_btn.configure(command=open_bug_report)
+
+    def poll_queue() -> None:
+        nonlocal busy
+        try:
+            while True:
+                kind, payload = log_queue.get_nowait()
+                if kind == "log":
+                    append_log(str(payload))
+                elif kind == "progress":
+                    progress.set(float(payload))  # type: ignore[arg-type]
+                elif kind == "done":
+                    busy = False
+                    append_log(f"[OK] {payload}")
+                    refresh_status()
+                elif kind == "error":
+                    busy = False
+                    append_log(f"[ERRO] {payload}")
+                    refresh_status()
+                    messagebox.showerror("Erro", str(payload))
+        except queue.Empty:
+            pass
+        root.after(80, poll_queue)
+
+    refresh_status()
+    append_log("Bem-vindo ao Launcher Clean-Room do X-Men vs. Street Fighter: Hyper Reborn!")
+    append_log(f"Pasta isolada de dados do usuario: {sanitize_text_paths(str(paths.assets_dir))}")
+    poll_queue()
+    root.mainloop()
+    return 0
+
+
+def _launch_tk_fallback_gui() -> int:
     import tkinter as tk
     from tkinter import filedialog, messagebox, scrolledtext, ttk
 
