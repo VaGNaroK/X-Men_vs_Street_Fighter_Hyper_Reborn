@@ -615,6 +615,8 @@ int main(int argc, char** argv) {
         }
         std::vector<u8> overlay_rgba;
         int test_pulse_frames = 0;
+        bool obj_inspector_on = false;
+        int obj_inspector_hl  = -1;
 
         auto apply_and_save_cfg = [&]() {
             const int new_w = rt_cfg.widescreen ? 480 : hal::kCps2NativeWidth;
@@ -735,6 +737,43 @@ int main(int argc, char** argv) {
                                 std::printf("[DebugLayer] %s: %s (SC1=%d SC2=%d SC3=%d OBJ=%d)\n",
                                             lname, state_on ? "ON" : "OFF",
                                             lm.scroll1 ? 1 : 0, lm.scroll2 ? 1 : 0, lm.scroll3 ? 1 : 0, lm.obj ? 1 : 0);
+                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_5) {
+                                obj_inspector_on = !obj_inspector_on;
+                                std::printf("[ObjInspector] %s (highlight=%d, suppressed=%zu)\n",
+                                            obj_inspector_on ? "ON" : "OFF", obj_inspector_hl,
+                                            renderer.suppressed_sprite_count());
+                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && obj_inspector_on &&
+                                       (sym == SDLK_LEFTBRACKET || sym == SDLK_RIGHTBRACKET)) {
+                                const auto sps = renderer.inspect_active_sprites(bus, logical_w, logical_h);
+                                if (!sps.empty()) {
+                                    int cur_pos = -1;
+                                    for (std::size_t si = 0u; si < sps.size(); ++si) {
+                                        if (static_cast<int>(sps[si].index) == obj_inspector_hl) {
+                                            cur_pos = static_cast<int>(si);
+                                            break;
+                                        }
+                                    }
+                                    const int delta = (sym == SDLK_RIGHTBRACKET) ? 1 : -1;
+                                    const int n = static_cast<int>(sps.size());
+                                    if (cur_pos < 0) {
+                                        obj_inspector_hl = static_cast<int>(sps[delta > 0 ? 0u : static_cast<std::size_t>(n - 1)].index);
+                                    } else {
+                                        const int next = cur_pos + delta;
+                                        obj_inspector_hl = (next < 0 || next >= n) ? -1
+                                            : static_cast<int>(sps[static_cast<std::size_t>(next)].index);
+                                    }
+                                    std::printf("[ObjInspector] Highlight index=%d\n", obj_inspector_hl);
+                                }
+                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_0) {
+                                if (obj_inspector_hl >= 0) {
+                                    const std::size_t idx = static_cast<std::size_t>(obj_inspector_hl);
+                                    const bool next_sup = !renderer.is_sprite_suppressed(idx);
+                                    renderer.set_sprite_suppressed(idx, next_sup);
+                                    std::printf("[ObjInspector] Sprite #%zu suppress=%s\n", idx, next_sup ? "ON" : "OFF");
+                                } else {
+                                    renderer.clear_suppressed_sprites();
+                                    std::printf("[ObjInspector] Cleared all sprite suppressions\n");
+                                }
                             }
                         }
                     }
@@ -943,7 +982,7 @@ int main(int argc, char** argv) {
                     video.upload_overlay_rgba(overlay_rgba, hal::OverlayMenu::kCanvasWidth, hal::OverlayMenu::kCanvasHeight);
                 } else if (secret_roster.needs_overlay() || parry_sys.needs_overlay() ||
                            training_sys.needs_overlay() || mvc2_team.needs_overlay() ||
-                           patch_sys.any_active()) {
+                           patch_sys.any_active() || obj_inspector_on) {
                     bool cleared = false;
                     if (secret_roster.needs_overlay()) {
                         secret_roster.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, true);
@@ -959,6 +998,10 @@ int main(int argc, char** argv) {
                     }
                     if (training_sys.needs_overlay()) {
                         training_sys.render_overlay_rgba(logical_w, logical_h, overlay_rgba, !cleared);
+                        cleared = true;
+                    }
+                    if (obj_inspector_on) {
+                        renderer.render_sprite_inspector_rgba(bus, logical_w, logical_h, overlay_rgba, !cleared, obj_inspector_hl);
                         cleared = true;
                     }
                     if (patch_sys.any_active()) {

@@ -30,6 +30,22 @@ struct ObjSuppressRegion {
     u8 pal = 0;
 };
 
+/// Decoded active CPS-2 OBJ sprite descriptor for inspection (`Spec 013 RF-06`).
+struct ObjSpriteInfo {
+    u16 index = 0;
+    int screen_x = 0;
+    int screen_y = 0;
+    int width = 16;
+    int height = 16;
+    u32 code = 0;
+    u8 pal = 0;
+    u8 prio = 0;
+    bool flip_x = false;
+    bool flip_y = false;
+    bool fixed_pos = false;
+    bool suppressed = false;
+};
+
 /// Output-only PPU layer visibility mask (`Spec 013 RF-09`).
 /// Toggling layers off affects ONLY rendered pixels — never VRAM, CRAM, or simulation state.
 struct PpuLayerMask {
@@ -60,6 +76,30 @@ public:
     void set_layer_mask(PpuLayerMask mask) noexcept { layer_mask_ = mask; }
     [[nodiscard]] PpuLayerMask layer_mask() const noexcept { return layer_mask_; }
 
+    /// Output-only sprite suppression by OBJ table index (`RF-08`, generalizes `ObjSuppressRegion`).
+    /// Affects ONLY the rendered image; OBJ RAM and simulation remain untouched.
+    static constexpr std::size_t kMaxObjEntries = 1024u;
+    void set_sprite_suppressed(std::size_t index, bool suppressed) noexcept;
+    [[nodiscard]] bool is_sprite_suppressed(std::size_t index) const noexcept;
+    void clear_suppressed_sprites() noexcept;
+    [[nodiscard]] std::size_t suppressed_sprite_count() const noexcept { return suppressed_count_; }
+
+    /// Returns a list of all active OBJ sprites currently in `bus.active_obj_ram()` (`RF-06`).
+    [[nodiscard]] std::vector<ObjSpriteInfo> inspect_active_sprites(
+        const MemoryBus& bus,
+        int width,
+        int height) const;
+
+    /// Renders colored bounding boxes and sprite indices over active OBJ sprites into an RGBA8 overlay (`RF-07`).
+    /// Strictly output-only (never touches VRAM, CRAM, OBJ RAM, or Work RAM).
+    void render_sprite_inspector_rgba(
+        const MemoryBus& bus,
+        int width,
+        int height,
+        std::vector<u8>& out_rgba,
+        bool clear_canvas = true,
+        int highlight_index = -1) const;
+
     /// Per-pixel priority & OBJ occupancy buffer from the last `render_frame()` call.
     /// Bit 7 (`0x80`) is set on every pixel claimed by an OBJ sprite (fighters, projectiles, combo numbers, native HUD).
     [[nodiscard]] std::span<const u8> prio_buffer() const noexcept { return prio_buf_; }
@@ -88,6 +128,8 @@ public:
 
 private:
     PpuLayerMask layer_mask_{};
+    std::array<bool, kMaxObjEntries> suppressed_indices_{};
+    std::size_t suppressed_count_ = 0u;
     std::vector<u8> prio_buf_;
 };
 

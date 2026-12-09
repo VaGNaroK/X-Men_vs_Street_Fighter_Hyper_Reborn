@@ -368,6 +368,9 @@ PpuRenderStats PpuRenderer::render_frame(
     // implements this in a single pass with zero extra framebuffer allocation.
     for (std::size_t rev = last_entry; rev > 0; --rev) {
         const std::size_t idx = rev - 1u;
+        if (suppressed_count_ > 0u && idx < suppressed_indices_.size() && suppressed_indices_[idx]) {
+            continue; // Output-only index suppression (RF-08)
+        }
         const std::size_t off = idx * 8u;
         const u16 xw = read_be16(obj.data() + off + 0u);
         const u16 yw = read_be16(obj.data() + off + 2u);
@@ -632,6 +635,199 @@ bool PpuRenderer::write_frame_metadata_json(
         return false;
     }
     return true;
+}
+
+void PpuRenderer::set_sprite_suppressed(std::size_t index, bool suppressed) noexcept {
+    if (index >= kMaxObjEntries) return;
+    if (suppressed_indices_[index] == suppressed) return;
+    suppressed_indices_[index] = suppressed;
+    if (suppressed) ++suppressed_count_;
+    else if (suppressed_count_ > 0u) --suppressed_count_;
+}
+
+bool PpuRenderer::is_sprite_suppressed(std::size_t index) const noexcept {
+    return (index < kMaxObjEntries) && suppressed_indices_[index];
+}
+
+void PpuRenderer::clear_suppressed_sprites() noexcept {
+    suppressed_indices_.fill(false);
+    suppressed_count_ = 0u;
+}
+
+std::vector<ObjSpriteInfo> PpuRenderer::inspect_active_sprites(
+    const MemoryBus& bus,
+    int width,
+    int height) const {
+    std::vector<ObjSpriteInfo> out;
+    if (width <= 0 || height <= 0) return out;
+
+    const auto& ppu = bus.ppu();
+    const auto obj = bus.active_obj_ram();
+    const int origin_x = 256 - (width / 2);
+    const int origin_y = 16;
+    const int obj_xoffs_reg = static_cast<int>(ppu.obj_x_offset() & 0x3FFu);
+    const int obj_yoffs_reg = static_cast<int>(ppu.obj_y_offset() & 0x3FFu);
+    const int xoffs = 64 - obj_xoffs_reg;
+    const int yoffs = 16 - obj_yoffs_reg;
+
+    const std::size_t max_entries = std::min<std::size_t>(obj.size() / 8u, kMaxObjEntries);
+    out.reserve(64u);
+    for (std::size_t i = 0u; i < max_entries; ++i) {
+        const u16 xw = read_be16(obj.data() + i * 8u + 0u);
+        const u16 yw = read_be16(obj.data() + i * 8u + 2u);
+        const u16 cw = read_be16(obj.data() + i * 8u + 4u);
+        const u16 aw = read_be16(obj.data() + i * 8u + 6u);
+        if (yw >= 0x8000u || aw >= 0xFF00u) break;
+        if (xw == 0u && yw == 0u && cw == 0u && aw == 0u) continue;
+
+        ObjSpriteInfo info{};
+        info.index = static_cast<u16>(i);
+        info.prio  = static_cast<u8>((xw >> 13) & 7u);
+        info.code  = static_cast<u32>(cw) | ((static_cast<u32>(yw) & 0x6000u) << 3);
+        info.pal   = static_cast<u8>(aw & 0x001Fu);
+        info.flip_x = (aw & 0x0020u) != 0;
+        info.flip_y = (aw & 0x0040u) != 0;
+        info.fixed_pos = (aw & 0x0080u) != 0;
+        const int nx = static_cast<int>((aw >> 8) & 0x0Fu) + 1;
+        const int ny = static_cast<int>((aw >> 12) & 0x0Fu) + 1;
+        info.width  = nx * 16;
+        info.height = ny * 16;
+
+        int base_x = static_cast<int>(xw & 0x3FFu);
+        int base_y = static_cast<int>(yw & 0x3FFu);
+        if (info.fixed_pos) {
+            base_x += obj_xoffs_reg;
+            base_y += obj_yoffs_reg;
+        }
+        base_x = (base_x + xoffs) & 0x3FF;
+        base_y = (base_y + yoffs) & 0x3FF;
+        if (base_x >= 0x300) base_x -= 0x400;
+        if (base_y >= 0x300) base_y -= 0x400;
+        info.screen_x = base_x - origin_x;
+        info.screen_y = base_y - origin_y;
+        info.suppressed = is_sprite_suppressed(i);
+        out.push_back(info);
+    }
+    return out;
+}
+
+void PpuRenderer::render_sprite_inspector_rgba(
+    const MemoryBus& bus,
+    int width,
+    int height,
+    std::vector<u8>& out_rgba,
+    bool clear_canvas,
+    int highlight_index) const {
+    if (width <= 0 || height <= 0) return;
+    const std::size_t needed = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u;
+    if (clear_canvas || out_rgba.size() != needed) {
+        out_rgba.assign(needed, 0u);
+    }
+
+    auto put_px = [&](int x, int y, u8 r, u8 g, u8 b, u8 a) noexcept {
+        if (x < 0 || x >= width || y < 0 || y >= height) return;
+        const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4u;
+        out_rgba[off + 0u] = r;
+        out_rgba[off + 1u] = g;
+        out_rgba[off + 2u] = b;
+        out_rgba[off + 3u] = a;
+    };
+
+    static constexpr auto glyph3x5 = [](char ch) noexcept -> std::array<u8, 5> {
+        switch (ch) {
+            case '0': return {0x7, 0x5, 0x5, 0x5, 0x7};
+            case '1': return {0x2, 0x6, 0x2, 0x2, 0x7};
+            case '2': return {0x7, 0x1, 0x7, 0x4, 0x7};
+            case '3': return {0x7, 0x1, 0x7, 0x1, 0x7};
+            case '4': return {0x5, 0x5, 0x7, 0x1, 0x1};
+            case '5': return {0x7, 0x4, 0x7, 0x1, 0x7};
+            case '6': return {0x7, 0x4, 0x7, 0x5, 0x7};
+            case '7': return {0x7, 0x1, 0x1, 0x1, 0x1};
+            case '8': return {0x7, 0x5, 0x7, 0x5, 0x7};
+            case '9': return {0x7, 0x5, 0x7, 0x1, 0x7};
+            case 'O': return {0x7, 0x5, 0x5, 0x5, 0x7};
+            case 'B': return {0x6, 0x5, 0x6, 0x5, 0x6};
+            case 'J': return {0x1, 0x1, 0x1, 0x5, 0x7};
+            case 'S': return {0x7, 0x4, 0x7, 0x1, 0x7};
+            case 'U': return {0x5, 0x5, 0x5, 0x5, 0x7};
+            case 'P': return {0x7, 0x5, 0x7, 0x4, 0x4};
+            case ':': return {0x0, 0x2, 0x0, 0x2, 0x0};
+            case '#': return {0x5, 0x7, 0x5, 0x7, 0x5};
+            case ' ': return {0x0, 0x0, 0x0, 0x0, 0x0};
+            default:  return {0x0, 0x0, 0x0, 0x0, 0x0};
+        }
+    };
+
+    auto draw_str3x5 = [&](int x0, int y0, const std::string& txt, u8 r, u8 g, u8 b) noexcept {
+        int cx = x0;
+        for (char ch : txt) {
+            const auto rows = glyph3x5(ch);
+            for (int ry = 0; ry < 5; ++ry) {
+                for (int rx = 0; rx < 3; ++rx) {
+                    if ((rows[static_cast<std::size_t>(ry)] & (0x4u >> rx)) != 0u) {
+                        put_px(cx + rx + 1, y0 + ry + 1, 0u, 0u, 0u, 220u);
+                        put_px(cx + rx,     y0 + ry,     r,  g,  b,  255u);
+                    }
+                }
+            }
+            cx += 4;
+        }
+    };
+
+    const auto sprites = inspect_active_sprites(bus, width, height);
+    for (const auto& sp : sprites) {
+        if (sp.screen_x >= width || sp.screen_x + sp.width <= 0 ||
+            sp.screen_y >= height || sp.screen_y + sp.height <= 0) {
+            continue;
+        }
+        const bool is_hl = (highlight_index >= 0 && static_cast<int>(sp.index) == highlight_index);
+        u8 r = 64u, g = 232u, b = 255u, a = 210u;
+        if (is_hl) {
+            r = 255u; g = 232u; b = 48u; a = 255u;
+        } else if (sp.suppressed) {
+            r = 255u; g = 64u; b = 64u; a = 220u;
+        } else {
+            // Color-code by priority tier for instant visual separation
+            static constexpr std::array<std::array<u8, 3>, 4> kPrioCols = {{
+                {80u, 224u, 255u},
+                {96u, 255u, 144u},
+                {255u, 176u, 64u},
+                {232u, 112u, 255u}
+            }};
+            const auto& c = kPrioCols[sp.prio & 3u];
+            r = c[0]; g = c[1]; b = c[2];
+        }
+
+        const int x0 = sp.screen_x;
+        const int y0 = sp.screen_y;
+        const int x1 = sp.screen_x + sp.width - 1;
+        const int y1 = sp.screen_y + sp.height - 1;
+        for (int x = x0; x <= x1; ++x) {
+            if (sp.suppressed && ((x & 2) != 0)) continue;
+            put_px(x, y0, r, g, b, a);
+            put_px(x, y1, r, g, b, a);
+        }
+        for (int y = y0; y <= y1; ++y) {
+            if (sp.suppressed && ((y & 2) != 0)) continue;
+            put_px(x0, y, r, g, b, a);
+            put_px(x1, y, r, g, b, a);
+        }
+
+        // Draw compact sprite index inside top-left corner
+        draw_str3x5(x0 + 2, y0 + 2, std::to_string(sp.index), r, g, b);
+    }
+
+    // Compact summary pill in top-left corner
+    std::string hdr = "OBJ:" + std::to_string(sprites.size());
+    if (highlight_index >= 0) hdr += " #" + std::to_string(highlight_index);
+    if (suppressed_count_ > 0u) hdr += " SUP:" + std::to_string(suppressed_count_);
+    const int pw = static_cast<int>(hdr.size()) * 4 + 6;
+    for (int y = 2; y < 11; ++y) {
+        for (int x = 2; x < 2 + pw; ++x) {
+            put_px(x, y, 12u, 18u, 36u, 210u);
+        }
+    }
+    draw_str3x5(5, 4, hdr, 255u, 236u, 96u);
 }
 
 } // namespace xmvsf::hal

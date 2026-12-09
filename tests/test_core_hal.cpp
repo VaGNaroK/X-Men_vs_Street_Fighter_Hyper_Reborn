@@ -2626,6 +2626,62 @@ int test_ppu_layers_and_json_capture() {
     return 0;
 }
 
+int test_obj_sprite_inspector_and_suppress() {
+    hal::MemoryBus bus;
+    std::vector<u8> dummy_rom(0x200u, 0u);
+    bus.load_program_rom(dummy_rom, dummy_rom);
+    const std::unordered_map<u32, m68k::RecompFn> empty_dispatch;
+    m68k::HybridRunner runner(bus, dummy_rom, empty_dispatch);
+
+    std::vector<u8> gfx_4bpp(256u * 128u, 0x33u);
+    // Two distinct sprites: index 0 at x=120, y=60 (pal 2), index 1 at x=220, y=60 (pal 5), sentinel at index 2
+    bus.write16(0x00700000u, 0x0078u);
+    bus.write16(0x00700002u, 0x003Cu);
+    bus.write16(0x00700004u, 0x0001u);
+    bus.write16(0x00700006u, 0x0002u);
+
+    bus.write16(0x00700008u, 0x00DCu);
+    bus.write16(0x0070000Au, 0x003Cu);
+    bus.write16(0x0070000Cu, 0x0002u);
+    bus.write16(0x0070000Eu, 0x0005u);
+
+    bus.write16(0x00700012u, 0x8000u); // sentinel at index 2
+
+    const u32 crc_before = net::capture_full_state(50u, bus, runner).checksum_crc32;
+
+    hal::PpuRenderer renderer;
+    const auto list = renderer.inspect_active_sprites(bus, 384, 224);
+    CHECK(list.size() == 2u);
+    CHECK(list[0].index == 0u && list[0].pal == 2u && !list[0].suppressed);
+    CHECK(list[1].index == 1u && list[1].pal == 5u && !list[1].suppressed);
+
+    std::vector<u16> fb;
+    const auto st_both = renderer.render_frame(bus, gfx_4bpp, 384, 224, fb);
+    CHECK(st_both.sprites_drawn == 2u);
+
+    // RF-08: Suppress index 0 on output only -> only index 1 draws, OBJ RAM & CRC-32 untouched!
+    renderer.set_sprite_suppressed(0u, true);
+    CHECK(renderer.is_sprite_suppressed(0u) && renderer.suppressed_sprite_count() == 1u);
+    const auto st_sup = renderer.render_frame(bus, gfx_4bpp, 384, 224, fb);
+    CHECK(st_sup.sprites_drawn == 1u);
+    CHECK(net::capture_full_state(50u, bus, runner).checksum_crc32 == crc_before);
+
+    // RF-07: Bounding box + index overlay renders non-zero RGBA pixels without touching OBJ RAM
+    std::vector<u8> ov;
+    renderer.render_sprite_inspector_rgba(bus, 384, 224, ov, true, 1);
+    CHECK(ov.size() == 384u * 224u * 4u);
+    bool has_box_px = false;
+    for (std::size_t i = 3u; i < ov.size(); i += 4u) {
+        if (ov[i] != 0u) { has_box_px = true; break; }
+    }
+    CHECK(has_box_px);
+    CHECK(net::capture_full_state(50u, bus, runner).checksum_crc32 == crc_before);
+
+    renderer.clear_suppressed_sprites();
+    CHECK(renderer.suppressed_sprite_count() == 0u);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -2651,6 +2707,7 @@ int main() {
     if (test_patch_system_phase2() != 0) return 1;
     if (test_patch_system_phase3_watches() != 0) return 1;
     if (test_ppu_layers_and_json_capture() != 0) return 1;
+    if (test_obj_sprite_inspector_and_suppress() != 0) return 1;
     std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }
