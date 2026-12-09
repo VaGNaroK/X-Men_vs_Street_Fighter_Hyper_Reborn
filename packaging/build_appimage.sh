@@ -13,10 +13,13 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP_VERSION="$(head -n 1 "${ROOT_DIR}/VERSION" | tr -d '\r\n ')"
 BUILD_DIR="${ROOT_DIR}/build-appimage"
 APPDIR="${ROOT_DIR}/AppDir"
 DIST_DIR="${ROOT_DIR}/dist"
-OUT_APPIMAGE="${DIST_DIR}/XMVSF-Hyper-Reborn-x86_64.AppImage"
+OUT_APPIMAGE="${DIST_DIR}/XMVSF-Hyper-Reborn-v${APP_VERSION}-x86_64.AppImage"
+
+echo "=== Building X-Men vs. Street Fighter: Hyper Reborn v${APP_VERSION} (Linux AppImage) ==="
 
 echo "=== [1/5] Building Clean-Room C++20 binaries (-DXMVSF_ENABLE_RECOMP=OFF) ==="
 GEN_ARGS=()
@@ -36,6 +39,7 @@ mkdir -p "${APPDIR}/usr/bin" "${APPDIR}/usr/lib" "${APPDIR}/usr/share/xmvsf" "${
 cp "${BUILD_DIR}/xmvsf_extract" "${APPDIR}/usr/bin/"
 cp "${BUILD_DIR}/xmvsf_recomp"  "${APPDIR}/usr/bin/"
 cp "${BUILD_DIR}/xmvsf_runtime" "${APPDIR}/usr/bin/"
+cp "${ROOT_DIR}/VERSION"        "${APPDIR}/usr/share/xmvsf/VERSION"
 
 # Bundle SDL2 shared library (if dynamically linked)
 SDL2_LIB="$(ldd "${BUILD_DIR}/xmvsf_runtime" | awk '/libSDL2-2\.0\.so/{print $3; exit}')"

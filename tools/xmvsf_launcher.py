@@ -30,6 +30,24 @@ from typing import Callable, Optional
 
 REPO_ISSUES_URL = "https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues/new"
 REQUIRED_ASSETS = ("rom_data.bin", "gfx_4bpp.bin")
+DEFAULT_VERSION = "0.1.0-alpha.1"
+
+
+def detect_app_version(root_dir: Path) -> str:
+    """Read project version from VERSION file (source, AppImage share, or Windows portable dir)."""
+    candidates = (
+        root_dir / "VERSION",
+        root_dir / "usr" / "share" / "xmvsf" / "VERSION",
+    )
+    for cand in candidates:
+        if cand.is_file():
+            try:
+                v = cand.read_text(encoding="utf-8").strip().splitlines()[0].strip()
+                if v:
+                    return v
+            except OSError:
+                pass
+    return DEFAULT_VERSION
 
 
 @dataclass(frozen=True)
@@ -218,6 +236,7 @@ def build_clean_bug_report(paths: LauncherPaths, extra_notes: str = "") -> str:
     """Build a 100% Clean-Room diagnostic bug report (ZERO ROMs, keys, or binary assets)."""
     lines: list[str] = [
         "### Ambiente / Environment",
+        f"- **Version:** `v{detect_app_version(paths.root_dir)}`",
         f"- **OS:** {platform.system()} {platform.release()} ({platform.machine()})",
         f"- **Launcher Mode:** `{paths.mode}`",
         f"- **Git Commit:** `{detect_git_commit(paths.root_dir)}`",
@@ -320,8 +339,9 @@ def launch_gui() -> int:
     CRIMSON = "#6E2336"
     CRIM_H  = "#8C2D45"
 
+    app_ver = detect_app_version(paths.root_dir)
     root = ctk.CTk(fg_color=BG)
-    root.title("X-Men vs. Street Fighter: Hyper Reborn — Launcher")
+    root.title(f"X-Men vs. Street Fighter: Hyper Reborn v{app_ver} — Launcher")
     root.geometry("780x590")
     root.minsize(700, 520)
 
@@ -339,7 +359,7 @@ def launch_gui() -> int:
     ).pack(anchor="w")
     ctk.CTkLabel(
         title_col,
-        text=f"HYPER REBORN  •  Clean-Room C++20 PC Port  •  {paths.mode} ({detect_git_commit(paths.root_dir)})",
+        text=f"HYPER REBORN v{app_ver}  •  Clean-Room C++20 PC Port  •  {paths.mode} ({detect_git_commit(paths.root_dir)})",
         font=ctk.CTkFont(size=11, weight="bold"),
         text_color=ACCENT,
     ).pack(anchor="w", pady=(1, 0))

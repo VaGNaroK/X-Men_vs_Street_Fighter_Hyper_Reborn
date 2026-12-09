@@ -674,8 +674,8 @@ int main(int argc, char** argv) {
             u64 frame = 0;
             bool running = true;
 
-            std::printf("XMVSF Live Runtime - NATIVE C++20 HYBRID MODE (%zu recompiled functions, Audio=%s) @ 59.64 Hz!\n",
-                        dispatch.size(), audio_active ? "Z80+QSound" : "OFF");
+            std::printf("XMVSF: Hyper Reborn v%s - NATIVE C++20 HYBRID MODE (%zu recompiled functions, Audio=%s) @ 59.64 Hz!\n",
+                        XMVSF_VERSION_STRING, dispatch.size(), audio_active ? "Z80+QSound" : "OFF");
             print_controls_help(input_mgr);
 
             auto next_frame = std::chrono::steady_clock::now();
@@ -1139,7 +1139,8 @@ int main(int argc, char** argv) {
         u64 frame = 0;
         bool running = true;
 
-        std::cout << "XMVSF Live Runtime running @ 59.64 Hz (Audio=" << (audio_active ? "Z80+QSound" : "OFF") << ")!\n";
+        std::cout << "XMVSF: Hyper Reborn v" << XMVSF_VERSION_STRING
+                  << " running @ 59.64 Hz (Audio=" << (audio_active ? "Z80+QSound" : "OFF") << ")!\n";
         print_controls_help(input_mgr);
 
         while (running) {

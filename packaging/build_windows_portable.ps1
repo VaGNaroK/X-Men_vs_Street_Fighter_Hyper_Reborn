@@ -12,10 +12,13 @@
 $ErrorActionPreference = "Stop"
 
 $RootDir     = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$AppVersion  = (Get-Content (Join-Path $RootDir "VERSION") -TotalCount 1).Trim()
 $BuildDir    = Join-Path $RootDir "build-win64"
 $DistDir     = Join-Path $RootDir "dist"
-$StageDir    = Join-Path $DistDir "XMVSF-Hyper-Reborn-win64-portable"
-$OutZip      = Join-Path $DistDir "XMVSF-Hyper-Reborn-win64-portable.zip"
+$StageDir    = Join-Path $DistDir "XMVSF-Hyper-Reborn-v$AppVersion-win64-portable"
+$OutZip      = Join-Path $DistDir "XMVSF-Hyper-Reborn-v$AppVersion-win64-portable.zip"
+
+Write-Host "=== Building X-Men vs. Street Fighter: Hyper Reborn v$AppVersion (Windows Portable) ==="
 
 Write-Host "=== [1/5] Building Clean-Room C++20 Windows binaries (-DXMVSF_ENABLE_RECOMP=OFF) ==="
 $GenArgs = @()
@@ -52,6 +55,7 @@ function Copy-BuiltExe([string]$Name) {
 Copy-BuiltExe "xmvsf_extract"
 Copy-BuiltExe "xmvsf_recomp"
 Copy-BuiltExe "xmvsf_runtime"
+Copy-Item (Join-Path $RootDir "VERSION") -Destination $StageDir -Force
 
 # Copy SDL2.dll and MinGW runtime DLLs if present on PATH or MSYS2 mingw64\bin
 $DllSearchDirs = @(
@@ -89,8 +93,11 @@ python -m PyInstaller `
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed ($LASTEXITCODE)" }
 
 @"
-X-Men vs. Street Fighter: Hyper Reborn — Windows Portable Edition (Clean-Room)
+X-Men vs. Street Fighter: Hyper Reborn v$AppVersion (ALPHA — Windows Portable)
 ==============================================================================
+NOTE: This is an early ALPHA build for testing and community bug reports.
+Please report any issues via the "Reportar Bug (GitHub)" button in the launcher!
+
 1. Double-click xmvsf_launcher.exe (no installation or registry changes needed).
 2. Click "Arquivo .ZIP" or "Pasta ROM" and select your legally dumped CPS-2
    Euro 961023 ROM (with xmvsf.key included).

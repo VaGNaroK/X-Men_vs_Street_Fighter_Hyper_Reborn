@@ -46,7 +46,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: XMVSF-Hyper-Reborn-Linux-AppImage
-          path: dist/XMVSF-Hyper-Reborn-x86_64.AppImage
+          path: dist/XMVSF-Hyper-Reborn-v*-x86_64.AppImage
 
   windows-portable:
     name: Windows x64 Portable (.exe)
@@ -89,7 +89,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: XMVSF-Hyper-Reborn-Windows-Portable
-          path: dist/XMVSF-Hyper-Reborn-win64-portable.zip
+          path: dist/XMVSF-Hyper-Reborn-v*-win64-portable.zip
 
   publish-release:
     name: Publish GitHub Release
@@ -107,6 +107,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') }}
           files: |
-            release_assets/XMVSF-Hyper-Reborn-x86_64.AppImage
-            release_assets/XMVSF-Hyper-Reborn-win64-portable.zip
+            release_assets/XMVSF-Hyper-Reborn-v*-x86_64.AppImage
+            release_assets/XMVSF-Hyper-Reborn-v*-win64-portable.zip
