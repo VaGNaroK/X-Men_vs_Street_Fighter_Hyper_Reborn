@@ -96,11 +96,13 @@ class TestLauncherRomAndReady(unittest.TestCase):
             self.assertTrue(ready2)
             self.assertIn("PRONTO", msg)
 
-            cmd = launcher.build_runtime_command(p, mode_3v3=True, fullscreen=True, training=True)
+            cmd = launcher.build_runtime_command(p, mode_3v3=True, fullscreen=True, training=True, air_dash_mode="8way")
             self.assertEqual(cmd[0], str(p.runtime_bin))
             self.assertIn("--3v3", cmd)
             self.assertIn("--fullscreen", cmd)
             self.assertIn("--training", cmd)
+            self.assertIn("--air-dash", cmd)
+            self.assertIn("8way", cmd)
 
     def test_safe_zip_extract_auto_key_and_zip_slip_rejection(self) -> None:
         with tempfile.TemporaryDirectory() as td:

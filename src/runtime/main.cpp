@@ -189,9 +189,10 @@ void print_controls_help(const hal::InputManager& input_mgr) {
 int main(int argc, char** argv) {
     fs::path assets_dir = "extracted";
     hal::RuntimeConfig rt_cfg{};
-    bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false, cli_training = false, cli_3v3 = false;
+    bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false, cli_training = false, cli_3v3 = false, cli_air_dash = false;
     bool widescreen = false;
     bool fullscreen = false;
+    hal::AirDashMode air_dash_mode = hal::AirDashMode::Off;
     hal::CrtMode crt_mode = hal::CrtMode::Off;
     hal::FilterMode filter_mode = hal::FilterMode::Nearest;
     hal::AspectMode aspect_mode = hal::AspectMode::Native;
@@ -275,6 +276,12 @@ int main(int argc, char** argv) {
         } else if (arg == "--3v3") {
             cli_3v3 = true;
             team_mode = hal::TeamMode::Mvc2_3v3;
+        } else if (arg == "--air-dash" && i + 1 < argc) {
+            cli_air_dash = true;
+            const std::string ad = argv[++i];
+            if (ad == "2way" || ad == "2") air_dash_mode = hal::AirDashMode::TwoWay;
+            else if (ad == "8way" || ad == "8") air_dash_mode = hal::AirDashMode::EightWay;
+            else air_dash_mode = hal::AirDashMode::Off;
         } else if (arg == "--no-audio") {
             no_audio = true;
         } else if (arg == "--eeprom" && i + 1 < argc) {
@@ -431,6 +438,7 @@ int main(int argc, char** argv) {
     if (cli_swap)       rt_cfg.swap_pads = swap_pads;
     if (cli_training)   rt_cfg.training_mode = training_mode;
     if (cli_3v3)        rt_cfg.team_mode = team_mode;
+    if (cli_air_dash)   rt_cfg.air_dash_mode = air_dash_mode;
 
     int logical_w = rt_cfg.widescreen ? 480 : hal::kCps2NativeWidth;
     const int logical_h = hal::kCps2NativeHeight;

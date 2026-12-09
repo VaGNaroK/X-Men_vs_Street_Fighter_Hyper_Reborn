@@ -174,6 +174,7 @@ def build_runtime_command(
     mode_3v3: bool = True,
     fullscreen: bool = False,
     training: bool = False,
+    air_dash_mode: str = "off",
 ) -> list[str]:
     """Construct argv for launching xmvsf_runtime."""
     cmd = [str(paths.runtime_bin), "--assets", str(paths.assets_dir)]
@@ -183,6 +184,8 @@ def build_runtime_command(
         cmd.append("--fullscreen")
     if training:
         cmd.append("--training")
+    if air_dash_mode in ("off", "2way", "8way"):
+        cmd.extend(["--air-dash", air_dash_mode])
     return cmd
 
 
@@ -473,6 +476,31 @@ def launch_gui() -> int:
     )
     training_sw.pack(side="left")
 
+    opt_row2 = ctk.CTkFrame(opt_card, fg_color="transparent")
+    opt_row2.pack(fill="x", padx=14, pady=(0, 10))
+    ctk.CTkLabel(
+        opt_row2,
+        text="Dash Aereo Universal:",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        text_color=GOLD,
+    ).pack(side="left", padx=(0, 10))
+
+    air_dash_seg = ctk.CTkSegmentedButton(
+        opt_row2,
+        values=["Off (Arcade)", "2-Way (F/B)", "8-Way MvC2"],
+        fg_color=INPUT,
+        selected_color=BLUE,
+        selected_hover_color=BLUE_H,
+        unselected_color="#1B2847",
+        unselected_hover_color="#253761",
+        text_color=FG,
+        font=ctk.CTkFont(size=12, weight="bold"),
+        height=30,
+        corner_radius=8,
+    )
+    air_dash_seg.set("8-Way MvC2")
+    air_dash_seg.pack(side="left")
+
     # 3. Primary Action Buttons
     btn_row = ctk.CTkFrame(root, fg_color="transparent")
     btn_row.pack(fill="x", padx=20, pady=(0, 10))
@@ -638,11 +666,13 @@ def launch_gui() -> int:
         if not ready:
             messagebox.showwarning("Nao esta pronto", msg)
             return
+        ad_map = {"Off (Arcade)": "off", "2-Way (F/B)": "2way", "8-Way MvC2": "8way"}
         cmd = build_runtime_command(
             paths,
             mode_3v3=(mode_seg.get() == "3v3 MvC2"),
             fullscreen=bool(fullscreen_sw.get()),
             training=bool(training_sw.get()),
+            air_dash_mode=ad_map.get(air_dash_seg.get(), "off"),
         )
         busy = True
         refresh_status()
