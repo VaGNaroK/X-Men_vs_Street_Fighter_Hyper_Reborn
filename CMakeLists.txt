@@ -21,8 +21,20 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 include(CTest)
 include(cmake/CompilerWarnings.cmake)
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+if(WIN32)
+    add_compile_definitions(SDL_MAIN_HANDLED)
+endif()
+
+find_package(SDL2 CONFIG QUIET)
+if(SDL2_FOUND AND TARGET SDL2::SDL2)
+    if(NOT TARGET PkgConfig::SDL2)
+        add_library(PkgConfig::SDL2 INTERFACE IMPORTED)
+        target_link_libraries(PkgConfig::SDL2 INTERFACE SDL2::SDL2)
+    endif()
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+endif()
 find_package(OpenGL REQUIRED)
 
 # ==============================================================================

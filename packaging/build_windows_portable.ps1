@@ -25,7 +25,12 @@ $GenArgs = @()
 if (Get-Command ninja -ErrorAction SilentlyContinue) {
     $GenArgs = @("-G", "Ninja")
 }
-cmake -S $RootDir -B $BuildDir @GenArgs `
+$PrefixArgs = @()
+if ($env:MSYS2_MINGW_BIN -and (Test-Path $env:MSYS2_MINGW_BIN)) {
+    $MingwRoot = (Resolve-Path (Join-Path $env:MSYS2_MINGW_BIN "..")).Path
+    $PrefixArgs = @("-DCMAKE_PREFIX_PATH=$MingwRoot")
+}
+cmake -S $RootDir -B $BuildDir @GenArgs @PrefixArgs `
     -DCMAKE_BUILD_TYPE=Release `
     -DXMVSF_ENABLE_RECOMP=OFF `
     -DBUILD_TESTING=OFF
@@ -61,6 +66,7 @@ Copy-Item (Join-Path $RootDir "VERSION") -Destination $StageDir -Force
 $DllSearchDirs = @(
     $BuildDir,
     (Join-Path $BuildDir "Release"),
+    $env:MSYS2_MINGW_BIN,
     "C:\msys64\mingw64\bin"
 ) + ($env:PATH -split ";")
 
