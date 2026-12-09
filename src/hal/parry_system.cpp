@@ -1,4 +1,5 @@
 #include "xmvsf/hal/parry_system.hpp"
+#include "xmvsf/hal/xmvsf_ram_map.hpp"
 
 #include <algorithm>
 #include <array>
@@ -41,20 +42,11 @@ constexpr u32 kOffFighterHp    = 0x0210u; // word: real green HP (0..144)
 constexpr u32 kOffSuperGauge   = 0x0212u; // word: 0..143 per Super stock
 constexpr u32 kOffSuperLevel   = 0x0214u; // byte: 0..3
 constexpr u32 kOffFighterRedHp = 0x021Au; // word: red recoverable health cap (0..144)
-constexpr u32 kOffTaggedOut    = 0x0220u; // byte: 0 = active on-screen, !=0 = tagged out
 
 constexpr u16 kMaxHp           = 0x0090u; // 144
 constexpr u16 kSuperLevelCap   = 0x0090u; // 144
 constexpr u8  kMaxSuperStock   = 3u;
 constexpr u16 kParryMeterBonus = 14u;     // +14 Super meter per Parry (~10% of a stock)
-
-[[nodiscard]] int find_active_fighter_slot(const MemoryBus& bus, int team) noexcept {
-    const int s0 = team & 1;
-    const int s1 = 2 + (team & 1);
-    if (bus.read8(kAddrFighterBase[static_cast<std::size_t>(s0)] + kOffTaggedOut) == 0u) return s0;
-    if (bus.read8(kAddrFighterBase[static_cast<std::size_t>(s1)] + kOffTaggedOut) == 0u) return s1;
-    return s0;
-}
 
 /// Finds the hardware slot that actually produced the hit on `defender_slot`.
 /// Capcom's character routines register every attack against `$B0(A6)` (their target pointer,
@@ -260,7 +252,7 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
 
     for (int p = 0; p < 2; ++p) {
         const std::size_t pi = static_cast<std::size_t>(p);
-        const int fslot = find_active_fighter_slot(bus, p);
+        const int fslot = ram::point_slot(p);
         const u32 fbase = kAddrFighterBase[static_cast<std::size_t>(fslot)];
 
         // Clear any previously armed slot if partner tagged in
@@ -347,7 +339,7 @@ u8 ParrySystem::post_frame(MemoryBus& bus) noexcept {
 
     for (int p = 0; p < 2; ++p) {
         const std::size_t pi = static_cast<std::size_t>(p);
-        const int fslot = find_active_fighter_slot(bus, p);
+        const int fslot = ram::point_slot(p);
         const u32 fbase = kAddrFighterBase[static_cast<std::size_t>(fslot)];
 
         // Crisp post-freeze guard exit: once 12-frame Parry Freeze finishes ($85 == 0),
@@ -421,7 +413,7 @@ u8 ParrySystem::post_frame(MemoryBus& bus) noexcept {
         // Freeze the fighter that actually landed the blow — the opponent Point, or their MvC2
         // Assist when the Assist is the attacker (so parrying Assists gives real frame advantage).
         const int atk_slot = find_attacking_slot(bus, fslot);
-        const int opp_slot = (atk_slot >= 0) ? atk_slot : find_active_fighter_slot(bus, 1 - p);
+        const int opp_slot = (atk_slot >= 0) ? atk_slot : ram::point_slot(1 - p);
         const u32 opp_base = kAddrFighterBase[static_cast<std::size_t>(opp_slot)];
         const u8  opp_hs   = bus.read8(opp_base + kOffHitstop);
         if (opp_hs < 16u) {
@@ -506,7 +498,7 @@ void ParrySystem::apply_palette_overrides(
         const u8 ft = state_.flash_timer[pi];
         if (ft == 0u) continue;
 
-        const int fslot = find_active_fighter_slot(bus, p);
+        const int fslot = ram::point_slot(p);
         const u32 pal_idx = kFighterObjPalStart[static_cast<std::size_t>(fslot)];
         const u32 base = pal_idx * 16u;
         if (base + 16u > live_pal.size()) continue;

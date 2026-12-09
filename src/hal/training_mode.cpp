@@ -1,5 +1,6 @@
 #include "xmvsf/hal/training_mode.hpp"
 #include "xmvsf/hal/ppu_regs.hpp"
+#include "xmvsf/hal/xmvsf_ram_map.hpp"
 
 #include <algorithm>
 #include <array>
@@ -42,21 +43,12 @@ constexpr u32 kOffFighterHp    = 0x0210u; // word: real green HP (0..144)
 constexpr u32 kOffSuperGauge   = 0x0212u; // word: 0..143
 constexpr u32 kOffSuperLevel   = 0x0214u; // byte: 0..3
 constexpr u32 kOffFighterRedHp = 0x021Au; // word: red recoverable HP cap (0..144)
-constexpr u32 kOffTaggedOut    = 0x0220u; // byte: 0 = active on-screen, !=0 = tagged out
 
 constexpr u16 kMaxHp           = 0x0090u; // 144
 constexpr u16 kSafetyFloorHp   = 56u;     // Refill before step_frame if below this so no hit can KO
 constexpr u16 kRegenDelayFrames = 45u;    // ~0.75s out of hitstun before smoothly regenerating HP
 constexpr u16 kRegenRatePerFrame = 6u;    // +6 HP/frame smooth refill (~0.3s to 100%)
 constexpr u8  kMaxSuperStock   = 3u;
-
-[[nodiscard]] int find_active_fighter_slot(const MemoryBus& bus, int team) noexcept {
-    const int s0 = team & 1;
-    const int s1 = 2 + (team & 1);
-    if (bus.read8(kAddrFighterBase[static_cast<std::size_t>(s0)] + kOffTaggedOut) == 0u) return s0;
-    if (bus.read8(kAddrFighterBase[static_cast<std::size_t>(s1)] + kOffTaggedOut) == 0u) return s1;
-    return s0;
-}
 
 [[nodiscard]] bool is_fighter_busy(const MemoryBus& bus, u32 fbase) noexcept {
     if (bus.read8(fbase + kOffHitstun) != 0u) return true;
@@ -332,8 +324,8 @@ void TrainingSystem::apply_dummy_pre(MemoryBus& bus) noexcept {
 void TrainingSystem::update_frame_data(const MemoryBus& bus) noexcept {
     if (fd_.display_timer > 0u) --fd_.display_timer;
 
-    const u32 p1_base = kAddrFighterBase[static_cast<std::size_t>(find_active_fighter_slot(bus, 0))];
-    const u32 p2_base = kAddrFighterBase[static_cast<std::size_t>(find_active_fighter_slot(bus, 1))];
+    const u32 p1_base = kAddrFighterBase[static_cast<std::size_t>(ram::point_slot(0))];
+    const u32 p2_base = kAddrFighterBase[static_cast<std::size_t>(ram::point_slot(1))];
 
     const bool p1_atk = (bus.read8(p1_base + kOffActionState) != 0u);
     const bool p1_box = ((bus.read16(p1_base + kOffBoxHitIdx) & 0x03FFu) != 0u) ||
@@ -512,8 +504,8 @@ void TrainingSystem::pre_frame(MemoryBus& bus) noexcept {
     for (int team = 0; team < 2; ++team) {
         const std::size_t ti = static_cast<std::size_t>(team);
         const bool protected_team = (team == 1) || (mode_ == TrainingMode::Full);
-        const int active_slot = find_active_fighter_slot(bus, team);
-        const int partner_slot = (active_slot < 2) ? (active_slot + 2) : (active_slot - 2);
+        const int active_slot = ram::point_slot(team);
+        const int partner_slot = ram::partner_slot(team);
         const u32 active_base = kAddrFighterBase[static_cast<std::size_t>(active_slot)];
         const u32 partner_base = kAddrFighterBase[static_cast<std::size_t>(partner_slot)];
         const bool assist_live = (teams_ != nullptr) && teams_->assist_on_screen(team);
@@ -577,8 +569,8 @@ void TrainingSystem::post_frame(MemoryBus& bus) noexcept {
         const bool protected_team = (team == 1) || (mode_ == TrainingMode::Full);
         if (!protected_team) continue;
 
-        const int active_slot = find_active_fighter_slot(bus, team);
-        const int partner_slot = (active_slot < 2) ? (active_slot + 2) : (active_slot - 2);
+        const int active_slot = ram::point_slot(team);
+        const int partner_slot = ram::partner_slot(team);
         const u32 fbase = kAddrFighterBase[static_cast<std::size_t>(active_slot)];
         const u32 pbase = kAddrFighterBase[static_cast<std::size_t>(partner_slot)];
         const bool assist_live = (teams_ != nullptr) && teams_->assist_on_screen(team);

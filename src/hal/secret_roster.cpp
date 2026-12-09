@@ -1,4 +1,5 @@
 #include "xmvsf/hal/secret_roster.hpp"
+#include "xmvsf/hal/xmvsf_ram_map.hpp"
 
 #include <algorithm>
 #include <array>
@@ -33,7 +34,6 @@ constexpr u32 kOffFighterHp    = 0x0210u; // word: REAL current green HP (0..144
 constexpr u32 kOffSuperGauge   = 0x0212u; // word: 0x00..0x8F per level (0x90 = level up)
 constexpr u32 kOffSuperLevel   = 0x0214u; // byte: 0..3
 constexpr u32 kOffFighterRedHp = 0x021Au; // word: red recoverable health cap (0..144, >= $210)
-constexpr u32 kOffTaggedOut    = 0x0220u; // byte: 0=on-screen active, !=0=tagged out/off-screen
 
 // Mirror team char ID words (-$2F50(A5)..-$2F4A(A5))
 constexpr std::array<u32, 4> kAddrTeamCharMirror = {0xFF50B0u, 0xFF50B4u, 0xFF50B2u, 0xFF50B6u};
@@ -551,16 +551,8 @@ void SecretRoster::post_frame(MemoryBus& bus) noexcept {
 
     ++state_.battle_ticks;
 
-    // Identify currently on-screen fighter per team (tagged_out == 0)
-    auto find_active_slot = [&](int team) noexcept -> int {
-        const int s0 = team & 1;       // Point (0 or 1)
-        const int s1 = 2 + (team & 1); // Partner (2 or 3)
-        if (bus.read8(kAddrFighterBase[static_cast<std::size_t>(s0)] + kOffTaggedOut) == 0u) return s0;
-        if (bus.read8(kAddrFighterBase[static_cast<std::size_t>(s1)] + kOffTaggedOut) == 0u) return s1;
-        return s0;
-    };
-
-    const std::array<int, 2> active_slot = {find_active_slot(0), find_active_slot(1)};
+    // On-screen fighter per team: the Point struct (tag-in swaps whole structs)
+    const std::array<int, 2> active_slot = {ram::point_slot(0), ram::point_slot(1)};
     const bool round_live = (bus.read8(kAddrRoundState) == 0x08u);
 
     // 2a. Movement & Attack Speed Boost (only during live fighting, never during hitstun/freeze/intros!)
@@ -653,11 +645,10 @@ void SecretRoster::post_frame(MemoryBus& bus) noexcept {
     // 2c. Zero Chun-Li passive bonus: faster green HP recovery toward red-health cap ($21A) when tagged out
     if (round_live && (state_.battle_ticks % 36u) == 0u) {
         for (int team = 0; team < 2; ++team) {
-            const int partner_slot = (active_slot[static_cast<std::size_t>(team)] < 2)
-                ? (2 + team) : team;
+            const int partner_slot = ram::partner_slot(team);
             const u32 pbase = kAddrFighterBase[static_cast<std::size_t>(partner_slot)];
             if (bus.read16(pbase + kOffCharId2) == kCharZeroChunLi &&
-                bus.read8(pbase + kOffTaggedOut) != 0u) {
+                bus.read8(pbase + ram::kOffActive) == 0u) {
                 const u16 hp     = bus.read16(pbase + kOffFighterHp);
                 const u16 red_hp = bus.read16(pbase + kOffFighterRedHp);
                 if (hp > 0u && hp < red_hp && red_hp <= kMaxHp) {

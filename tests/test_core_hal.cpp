@@ -16,6 +16,7 @@
 #include "xmvsf/hal/secret_roster.hpp"
 #include "xmvsf/hal/training_mode.hpp"
 #include "xmvsf/hal/video_gl.hpp"
+#include "xmvsf/hal/xmvsf_ram_map.hpp"
 #include "xmvsf/m68k/cfg_analyzer.hpp"
 #include "xmvsf/m68k/cpu_context.hpp"
 #include "xmvsf/m68k/decoder.hpp"
@@ -3024,6 +3025,19 @@ int test_air_dash_phase2() {
     return 0;
 }
 
+int test_tag_swap_active_slots() {
+    hal::MemoryBus bus;
+    // After a tag-in the structs are swapped: Point pick index = 1, Partner pick index = 0
+    bus.write8(0xFF4000u + hal::ram::kOffPickIndex, 1u);
+    bus.write8(0xFF4800u + hal::ram::kOffPickIndex, 0u);
+    CHECK(hal::ram::point_slot(0) == 0);
+    CHECK(hal::ram::point_slot(1) == 1);
+    CHECK(hal::ram::partner_slot(0) == 2);
+    CHECK(hal::ram::partner_slot(1) == 3);
+    CHECK(bus.read8(hal::ram::kFighterBase[0] + hal::ram::kOffPickIndex) == 1u);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -3036,6 +3050,7 @@ int main() {
     if (test_rollback_manager() != 0) return 1;
     if (test_gamepad_and_2p_input() != 0) return 1;
     if (test_secret_roster() != 0) return 1;
+    if (test_tag_swap_active_slots() != 0) return 1;
     if (test_parry_system() != 0) return 1;
     if (test_training_mode() != 0) return 1;
     if (test_mvc2_3v3_system() != 0) return 1;
