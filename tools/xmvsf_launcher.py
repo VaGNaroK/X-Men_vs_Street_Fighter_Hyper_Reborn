@@ -562,10 +562,17 @@ def launch_gui() -> int:
                 # Step 3 & 4: Static C++20 Recompilation (when source tree + CMake are present)
                 if can_compile_natively(paths) and paths.recomp_bin.is_file():
                     emit("log", "[3/4] Executando Recompilacao Estatica M68k -> C++20 (xmvsf_recomp)...")
+                    # Clean any stale recomp_part_*.cpp from prior runs so CMake GLOB never mixes old/new TUs
+                    if paths.recomp_dir.is_dir():
+                        for old_tu in paths.recomp_dir.glob("recomp_part_*.cpp"):
+                            try:
+                                old_tu.unlink()
+                            except OSError:
+                                pass
                     recomp_cmd = [str(paths.recomp_bin), "--assets", str(paths.assets_dir), "--out-dir", str(paths.recomp_dir)]
-                    seeds = paths.assets_dir / "runtime_new_seeds.txt"
-                    if seeds.is_file():
-                        recomp_cmd.extend(["--seeds-file", str(seeds)])
+                    for seed_file in sorted(paths.assets_dir.glob("*seed*.txt")):
+                        if seed_file.is_file():
+                            recomp_cmd.extend(["--seeds-file", str(seed_file)])
                     rc = run_streaming_command(recomp_cmd, cwd=paths.root_dir, on_line=lambda s: emit("log", s))
                     if rc != 0:
                         emit("error", f"Falha no xmvsf_recomp (codigo {rc}).")

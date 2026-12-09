@@ -871,7 +871,20 @@ RecompileResult emit_cpp20_recompilation(
         res.files_written++;
     }
 
-    // 2. Emit chunked translation units (recomp_part_XX.cpp)
+    // 2. Remove stale recomp_part_XX.cpp from previous runs before emitting new translation units
+    {
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator(options.output_dir, ec)) {
+            if (!entry.is_regular_file(ec)) continue;
+            const std::string name = entry.path().filename().string();
+            if (name.rfind("recomp_part_", 0) == 0 && name.size() > 4 &&
+                name.compare(name.size() - 4, 4, ".cpp") == 0) {
+                std::filesystem::remove(entry.path(), ec);
+            }
+        }
+    }
+
+    // 3. Emit chunked translation units (recomp_part_XX.cpp)
     std::vector<const FunctionCfg*> fn_list;
     fn_list.reserve(cfg.functions.size());
     for (const auto& [addr, fn] : cfg.functions) {
