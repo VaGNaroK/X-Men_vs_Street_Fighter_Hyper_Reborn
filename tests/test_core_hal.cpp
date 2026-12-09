@@ -2262,7 +2262,7 @@ int test_native_3v3_hud() {
     // P1 A2 3rd parallelogram life bar at y=52 (below name + drop shadow): right-to-left fill -> green (6), red (9), empty (1)
     CHECK(fb[52u * 384u + 155u] == static_cast<u16>((244u << 8u) | 6u));
     CHECK(fb[52u * 384u + 85u]  == static_cast<u16>((244u << 8u) | 9u));
-    CHECK(fb[52u * 384u + 42u]  == static_cast<u16>((244u << 8u) | 1u));
+    CHECK(fb[52u * 384u + 42u]  == static_cast<u16>((244u << 8u) | 10u));
     // Capcom gray measurement ruler directly below Bar #3 at y=54
     CHECK(fb[54u * 384u + 100u] == static_cast<u16>((244u << 8u) | 10u));
 
@@ -2287,7 +2287,7 @@ int test_native_3v3_hud() {
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
     const auto ko_col = live_pal[241u * 16u + 5u];
     CHECK(ko_col.r == ko_col.g && ko_col.g == ko_col.b && ko_col.r < 120u);
-    CHECK(fb[51u * 384u + 155u] == static_cast<u16>((244u << 8u) | 1u));
+    CHECK(fb[51u * 384u + 155u] == static_cast<u16>((244u << 8u) | 10u));
 
     // 5. Capcom OBJ layer priority: fighters/hitsparks/combo numbers (obj_mask bit 7) pass IN FRONT of 3v3 HUD!
     std::vector<u16> fb_prio(384u * 224u, 0x000Fu);

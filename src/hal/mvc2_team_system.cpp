@@ -2908,7 +2908,8 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 const int green_w = is_ko ? 0 : static_cast<int>((static_cast<u32>(clamped_green) * static_cast<u32>(kBarSpan)) / kMaxHp);
                 const int red_w   = is_ko ? 0 : static_cast<int>((static_cast<u32>(clamped_red)   * static_cast<u32>(kBarSpan)) / kMaxHp);
 
-                // 6px vibrant green/red parallelogram matching Capcom's native Bar #2 slant
+                // 6px vibrant green/red parallelogram matching Capcom's native Bar #2 slant.
+                // Empty/KO portion uses Capcom's segmented gray (#889088 + diagonal ticks) just like Bar #2!
                 for (int dy = 0; dy < kBarH; ++dy) {
                     const int xl = (t == 0) ? (x_base - dy) : (x_base + dy);
                     const int xr = xl + kBarSpan - 1;
@@ -2921,7 +2922,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                     for (int ix = 0; ix < kBarSpan; ++ix) {
                         // P1 fills right-to-left toward center timer; P2 fills left-to-right from center timer
                         const int dist = (t == 0) ? (kBarSpan - 1 - ix) : ix;
-                        u8 cidx = 1u;
+                        u8 cidx = ((ix % 16) == 0 && ix > 0) ? 2u : 10u; // Capcom segmented gray empty/KO track
                         if (dist < green_w) {
                             cidx = g_col;
                         } else if (dist < red_w) {
@@ -2939,14 +2940,10 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                     put_fb(xl - 1, by + dy, kPalHudBar, 0u);
                     put_fb(xr + 1, by + dy, kPalHudBar, 0u);
                     for (int ix = 0; ix < kBarSpan; ++ix) {
-                        const bool tick = (((ix + ry) % 14) == 0);
+                        const bool tick = (((ix + ry) % 16) == 0);
                         u8 cidx = tick ? 2u : 10u;
-                        if (ry == 1) {
-                            if (is_ko) {
-                                cidx = 14u;
-                            } else if (is_active_assist) {
-                                cidx = 11u;
-                            }
+                        if (ry == 1 && is_active_assist) {
+                            cidx = 11u;
                         }
                         put_fb(xl + ix, by + dy, kPalHudBar, cidx);
                     }
