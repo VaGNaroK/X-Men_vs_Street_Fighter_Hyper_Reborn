@@ -1,0 +1,112 @@
+name: Release Portable Builds (Linux AppImage + Windows Portable)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux-appimage:
+    name: Linux x86_64 AppImage
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build & GUI dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential cmake ninja-build pkg-config \
+            libsdl2-dev libgl-dev python3 python3-tk python3-pip \
+            file wget
+
+      - name: Install CustomTkinter & PyInstaller
+        run: |
+          python3 -m pip install --user --break-system-packages -r tools/requirements-launcher.txt pyinstaller
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Download appimagetool
+        run: |
+          wget -q -O appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool-x86_64.AppImage
+
+      - name: Build Clean-Room AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          APPIMAGETOOL="$PWD/appimagetool-x86_64.AppImage" ./packaging/build_appimage.sh
+
+      - name: Upload Linux AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XMVSF-Hyper-Reborn-Linux-AppImage
+          path: dist/XMVSF-Hyper-Reborn-x86_64.AppImage
+
+  windows-portable:
+    name: Windows x64 Portable (.exe)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2 MinGW64 C++20 + SDL2 toolchain
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-SDL2
+
+      - name: Setup Windows Python (for CustomTkinter + PyInstaller)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install CustomTkinter & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r tools/requirements-launcher.txt pyinstaller
+
+      - name: Build Clean-Room Windows Portable .exe bundle
+        run: |
+          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
+          .\packaging\build_windows_portable.ps1
+
+      - name: Upload Windows Portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XMVSF-Hyper-Reborn-Windows-Portable
+          path: dist/XMVSF-Hyper-Reborn-win64-portable.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux-appimage, windows-portable]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release_assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release_assets/XMVSF-Hyper-Reborn-x86_64.AppImage
+            release_assets/XMVSF-Hyper-Reborn-win64-portable.zip

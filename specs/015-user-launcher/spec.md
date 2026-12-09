@@ -2,7 +2,7 @@
 
 **Feature Branch**: `015-user-launcher`
 **Created**: 2026-12-09
-**Status**: Draft
+**Status**: Implemented
 
 ---
 
