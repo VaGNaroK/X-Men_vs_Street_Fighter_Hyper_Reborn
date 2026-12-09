@@ -113,11 +113,12 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
         if (ps.tap_timer > 0u) --ps.tap_timer;
 
         const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
-        const auto& inp = (p == 0) ? bus.input().p1 : bus.input().p2;
+        auto& inp = (p == 0) ? bus.input().p1 : bus.input().p2;
 
         const i8 cur_dir_x = static_cast<i8>((inp.right ? 1 : 0) - (inp.left ? 1 : 0));
         const i8 cur_dir_y = static_cast<i8>((inp.up ? 1 : 0) - (inp.down ? 1 : 0));
         const u8 cur_atk   = attack_mask_for(inp);
+        const bool is_3p_macro = (inp.lp && inp.mp && inp.hp);
         // Authentic MvC2/XMVSF Air Dash button chord: any 2 punches (PP) OR LB (3P/assist1 without assist2)
         const bool cur_dash_btn = has_two_punches(inp) || (inp.assist1 && !inp.assist2);
         const bool rising_dash_btn = cur_dash_btn && (ps.prev_3p == 0u);
@@ -183,6 +184,12 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 restore_gravity(bus, slot_base, ps);
                 ps.active_frames = 0u;
                 ps.elapsed = 0u;
+            } else if (is_3p_macro || (ps.elapsed < kCancelMinFrame && has_two_punches(inp))) {
+                // Swallow LB's 3P release macro pulse (from Mvc2TeamSystem) & launch-window PP hold
+                // so LB air-dash NEVER throws an accidental jumping Heavy Punch!
+                inp.lp = false;
+                inp.mp = false;
+                inp.hp = false;
             } else if (ps.elapsed >= kCancelMinFrame && rising_atk != 0u) {
                 // Cancel cleanly into air normal/special, retaining 50% horizontal momentum & restoring gravity!
                 const i32 cur_vx = static_cast<i32>(bus.read32(slot_base + kOffVelX));
@@ -194,7 +201,7 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
             ps.prev_dir_x = cur_dir_x;
             ps.prev_dir_y = cur_dir_y;
             ps.prev_3p = cur_dash_btn ? 1u : 0u;
-            ps.prev_atk_mask = cur_atk;
+            ps.prev_atk_mask = attack_mask_for(inp);
             continue;
         }
 
@@ -269,6 +276,13 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 ps.vfx_y         = bus.read16(slot_base + kOffPosY);
                 ps.vfx_dir_x     = trig_x;
                 ps.vfx_dir_y     = trig_y;
+                // Swallow punch inputs on the launch frame when triggered via LB/3P/PP so the
+                // fighter performs a pure air dash without throwing an accidental j.HP!
+                if (rising_dash_btn) {
+                    inp.lp = false;
+                    inp.mp = false;
+                    inp.hp = false;
+                }
                 apply_burst_velocity(bus, slot_base, ps);
             }
         }
@@ -276,7 +290,7 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
         ps.prev_dir_x = cur_dir_x;
         ps.prev_dir_y = cur_dir_y;
         ps.prev_3p = cur_dash_btn ? 1u : 0u;
-        ps.prev_atk_mask = cur_atk;
+        ps.prev_atk_mask = attack_mask_for(inp);
     }
 }
 

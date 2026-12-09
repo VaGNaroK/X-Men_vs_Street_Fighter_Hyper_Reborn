@@ -2884,8 +2884,16 @@ int test_air_dash_phase1() {
     bus.input().p1.mp = true;
     ad.pre_frame(bus);
     CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
+    CHECK(!bus.input().p1.lp && !bus.input().p1.mp && !bus.input().p1.hp); // Launch punches swallowed (no accidental j.HP!)
     CHECK(ad.player(0).dir_x == 1 && ad.player(0).dir_y == -1);
     CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x1Cu)) > 0); // Downward velocity in CPS-2 is positive!
+    // Simulate Mvc2TeamSystem's 3P release macro pulse mid-dash -> must be swallowed without cancelling!
+    ad.post_frame(bus);
+    ad.pre_frame(bus); ad.post_frame(bus); // elapsed = 2
+    bus.input().p1.lp = true; bus.input().p1.mp = true; bus.input().p1.hp = true;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames > 0u); // Still dashing!
+    CHECK(!bus.input().p1.lp && !bus.input().p1.mp && !bus.input().p1.hp); // 3P macro pulse swallowed!
     for (int f = 0; f < static_cast<int>(hal::AirDashSystem::kForwardFrames); ++f) {
         ad.post_frame(bus);
         ad.pre_frame(bus);
