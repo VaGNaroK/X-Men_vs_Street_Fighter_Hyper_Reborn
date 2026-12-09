@@ -34,6 +34,7 @@ xmvsf_set_warnings(cps2_core)
 # HAL library: M68k CPS-2 memory bus, CPS-A/B PPU regs, EEPROM, Input, SDL2+GL3
 # ==============================================================================
 add_library(cps2_hal STATIC
+    src/hal/air_dash.cpp
     src/hal/eeprom.cpp
     src/hal/input_manager.cpp
     src/hal/memory_bus.cpp

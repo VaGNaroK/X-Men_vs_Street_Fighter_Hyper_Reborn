@@ -4,6 +4,7 @@
 #include "xmvsf/core/cps2_crypt.hpp"
 #include "xmvsf/core/cps2_gfx.hpp"
 #include "xmvsf/core/rom_manifest.hpp"
+#include "xmvsf/hal/air_dash.hpp"
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
 #include "xmvsf/hal/mvc2_team_system.hpp"
@@ -2775,6 +2776,136 @@ int test_tile_and_palette_viewers() {
     return 0;
 }
 
+int test_air_dash_phase1() {
+    hal::MemoryBus bus;
+    hal::AirDashSystem ad;
+
+    auto setup_p1 = [&](u16 char_id, u8 air_state, u8 facing = 0u) {
+        bus.write16(0x00FFFA9Cu, 1u); // Battle HUD active
+        bus.write8(0x00FF500Au, 0u);  // No Super Freeze
+        bus.write8(0x00FF4000u + 0x00u, 1u);      // Active
+        bus.write16(0x00FF4000u + 0x0Cu, 180u);   // X
+        bus.write16(0x00FF4000u + 0x10u, 60u);    // Y
+        bus.write32(0x00FF4000u + 0x14u, 0u);     // VelX
+        bus.write32(0x00FF4000u + 0x1Cu, 0u);     // VelY
+        bus.write8(0x00FF4000u + 0x4Bu, facing);  // Facing
+        bus.write16(0x00FF4000u + 0x52u, char_id);
+        bus.write8(0x00FF4000u + 0xA0u, 0u);      // Normal action
+        bus.write8(0x00FF4000u + 0xA4u, air_state);
+        bus.write16(0x00FF4000u + 0x100u, 0u);    // No hurt
+        bus.write8(0x00FF4000u + 0x148u, 0u);     // No hitstun
+        bus.input().p1 = {};
+    };
+
+    // 1. Off by default -> no-op
+    setup_p1(0x0012u /* Ryu */, 4u);
+    bus.input().p1.right = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    ad.post_frame(bus);
+    CHECK(ad.player(0).active_frames == 0u);
+    CHECK(bus.read32(0x00FF4000u + 0x14u) == 0u);
+
+    // 2. Native Air-Dash exclusion list: Storm (0x04), Rogue (0x06), Magneto (0x0E), M. Bison (0x1C)
+    CHECK(hal::AirDashSystem::has_native_air_dash(0x0004u));
+    CHECK(hal::AirDashSystem::has_native_air_dash(0x0006u));
+    CHECK(hal::AirDashSystem::has_native_air_dash(0x000Eu));
+    CHECK(hal::AirDashSystem::has_native_air_dash(0x001Cu));
+    CHECK(!hal::AirDashSystem::has_native_air_dash(0x0000u)); // Wolverine
+    CHECK(!hal::AirDashSystem::has_native_air_dash(0x0012u)); // Ryu
+    CHECK(!hal::AirDashSystem::has_native_air_dash(0x001Eu)); // Akuma
+
+    ad.set_mode(hal::AirDashMode::EightWay);
+    setup_p1(0x000Eu /* Magneto */, 4u);
+    bus.input().p1.right = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    ad.post_frame(bus);
+    CHECK(ad.player(0).active_frames == 0u); // Excluded!
+
+    // 3. 2-Way double-tap Forward (F -> neutral -> F) on Ryu
+    ad.reset();
+    ad.set_mode(hal::AirDashMode::TwoWay);
+    setup_p1(0x0012u /* Ryu */, 4u);
+    bus.input().p1.right = true;
+    ad.pre_frame(bus); ad.post_frame(bus);
+    CHECK(ad.player(0).active_frames == 0u);
+    bus.input().p1.right = false;
+    ad.pre_frame(bus); ad.post_frame(bus);
+    bus.input().p1.right = true;
+    bus.input().p1.up = true; // Ignored in 2-Way!
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
+    CHECK(ad.player(0).used == 1u);
+    CHECK(ad.player(0).dir_x == 1 && ad.player(0).dir_y == 0); // Strictly horizontal in 2-Way
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) > 0);
+    CHECK(bus.read32(0x00FF4000u + 0x1Cu) == 0u);
+
+    // 4. Attack cancel after kCancelMinFrame retains 50% forward velocity and ends burst early
+    ad.post_frame(bus); // elapsed=1
+    ad.pre_frame(bus); ad.post_frame(bus); // elapsed=2
+    const i32 full_vx = static_cast<i32>(bus.read32(0x00FF4000u + 0x14u));
+    bus.input().p1.hp = true; // j.HP cancel!
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames == 0u);
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == full_vx / 2);
+
+    // 5. 1-per-jump limit: cannot air dash again until landing ($A4 == 0)
+    bus.input().p1.hp = false;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames == 0u);
+    bus.write8(0x00FF4000u + 0xA4u, 0u); // Land!
+    bus.input().p1.assist1 = false;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).used == 0u);
+
+    // 6. 8-Way 3P + Up-Forward diagonal on Wolverine (0x0000) + Snapshot capture/restore
+    ad.set_mode(hal::AirDashMode::EightWay);
+    setup_p1(0x0000u /* Wolverine */, 6u /* Super Jump */);
+    bus.input().p1.right = true;
+    bus.input().p1.up = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
+    CHECK(ad.player(0).dir_x == 1 && ad.player(0).dir_y == 1);
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x1Cu)) > 0); // Upward velocity!
+
+    const auto snap = ad.capture();
+    ad.reset();
+    CHECK(ad.player(0).active_frames == 0u);
+    ad.restore(snap);
+    CHECK(ad.mode() == hal::AirDashMode::EightWay);
+    CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
+    CHECK(ad.player(0).used == 1u);
+
+    // 7. Hitstun / Special lockout
+    ad.reset();
+    setup_p1(0x0014u /* Ken */, 4u);
+    bus.write8(0x00FF4000u + 0x148u, 12u); // Hitstun
+    bus.input().p1.right = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames == 0u);
+
+    // 8. Output-only VFX renders non-zero RGBA pixels when active
+    ad.reset();
+    setup_p1(0x0012u, 4u);
+    bus.input().p1.right = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(ad.needs_overlay());
+    std::vector<u8> vfx_rgba;
+    ad.render_overlay_rgba(bus, 384, 224, vfx_rgba, true);
+    CHECK(vfx_rgba.size() == 384u * 224u * 4u);
+    bool saw_vfx = false;
+    for (std::size_t i = 3u; i < vfx_rgba.size(); i += 4u) {
+        if (vfx_rgba[i] > 0u) { saw_vfx = true; break; }
+    }
+    CHECK(saw_vfx);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -2802,6 +2933,7 @@ int main() {
     if (test_ppu_layers_and_json_capture() != 0) return 1;
     if (test_obj_sprite_inspector_and_suppress() != 0) return 1;
     if (test_tile_and_palette_viewers() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, Team Hyper, Machine Trace & Rollback tests passed!\n");
+    if (test_air_dash_phase1() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, AirDash, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }
