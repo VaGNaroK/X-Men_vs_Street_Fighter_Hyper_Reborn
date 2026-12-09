@@ -218,5 +218,7 @@ if(BUILD_TESTING)
     if(Python3_Interpreter_FOUND)
         add_test(NAME xmvsf_launcher_tests
                  COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p test_launcher.py)
+        add_test(NAME xmvsf_verify_addresses_tests
+                 COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -p test_verify_rom_addresses.py)
     endif()
 endif()
