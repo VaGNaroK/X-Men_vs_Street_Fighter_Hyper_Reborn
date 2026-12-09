@@ -17,10 +17,18 @@ recomp_out/
 /xvs.*
 /xvse.*
 /xmvsf*
+!/xmvsf-launcher
 *.key
 *.xor
 *.zip
 *.7z
+
+# Python & Packaging build artifacts
+__pycache__/
+*.pyc
+dist/
+AppDir/
+*.AppImage
 
 # Editor / OS artifacts
 .vscode/
