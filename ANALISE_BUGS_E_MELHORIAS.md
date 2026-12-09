@@ -66,6 +66,8 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
 ---
 
 ### BUG-02 — Polaridade invertida de `+0x4B` (`kOffFacing`) e offsets em `air_dash.cpp`
+
+> **Status: bloqueado — verificar na 961004.** Endereços e polaridade vieram do `cps2recomp` (revisão 961023) e há conflito interno com `parry_system.cpp`. Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
 - **Arquivo afetado:** `src/hal/air_dash.cpp` (linhas 16, 25, 29–30, 91–95, 257–268, 379)
 - **Causa raiz:**
   1. `air_dash.cpp` declara `kOffFacing = 0x004Bu // byte (0=right, 1=left)` e testa `(facing == 0u)`. Porém, no XMvSF (`training_mode.cpp:29` e `xmvsf.h` do `cps2recomp`), **`+0x4B` tem `bit 0 == 1` para direita e `bit 0 == 0` para esquerda** (e `bit 1 == 1` para inversão vertical).
@@ -85,6 +87,8 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
 ---
 
 ### BUG-03 — Visualizador de Hitboxes incompleto/incorreto em `training_mode.cpp`
+
+> **Status: bloqueado — verificar na 961004.** A tabela de pushbox (`0x08B022`) e a geometria de caixas vieram do `cps2recomp`. Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
 - **Arquivo afetado:** `src/hal/training_mode.cpp` (linhas 30–38, 387–451, 709–728)
 - **Problemas identificados:**
   1. **`0x7C` é `kThrowableBox`, não Pushbox:** hoje desenhamos `0x7C` como Pushbox. A Pushbox real é o byte **`0xA4`** (`kPushBox`), consultado via tabela na ROM em **`0x08B022`**: `box_addr = read32(0x08B022 + push_id * 2) + char_id2 * 4` (8 bytes: `cx, hw, cy, hh`).
@@ -107,6 +111,8 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
 ---
 
 ### BUG-04 — Cálculo de Frame Data com falsos positivos em `training_mode.cpp`
+
+> **Status: bloqueado — verificar na 961004.** Valores de `0xA0`, `0x64` e `can_act` vieram do `cps2recomp`. Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
 - **Arquivo afetado:** `src/hal/training_mode.cpp` (linhas 37, 332–385)
 - **Causa raiz:**
   - `kOffActionState (0xA0)` assume valores diferentes de zero para **andar (`0x02`)**, **pular (`0x06`)**, **agachar (`0x0C`)**, **defender (`0x24`/`0x26`)** e **apanhar (`0x36`)**. Portanto, `bus.read8(p1_base + 0xA0) != 0u` dispara medições de startup/advantage em movimentação comum!
@@ -126,6 +132,8 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
 ---
 
 ### BUG-06 — Dessincronização de RNG no `divs` em `0x001614` (Recompilado vs Interpretador)
+
+> **Status: bloqueado — verificar na 961004.** O frame de referência (5227) e os endereços são do `cps2recomp` (revisão 961023). Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
 - **Arquivos afetados:** `src/m68k/recompiler.cpp`, `src/m68k/hybrid_runner.cpp`
 - **Causa raiz:** A rotina de RNG do XMvSF (`0x001608`) executa um `divs` longo em `0x001614` (~150 ciclos) antes de salvar o resultado em `0x00161A`. Como o VBlank (`0x00069A`) também pede números aleatórios, se a interrupção só for verificada em fronteiras de função/bloco no código recompilado, o VBlank ocorre após o store (diferente do hardware/interpretador), fazendo o RNG divergir em execuções longas (~frame 5.227 no `ladder.txt` do `cps2recomp`).
 - **Correção:** Emitir ponto de verificação de ciclo/IRQ imediatamente após `0x001614` (em `0x001618`) — ou após instruções `DIVS`/`DIVU` no recompilador — garantindo paridade 100% bit-exact entre Nativo C++20 e Interpretador.
@@ -194,6 +202,8 @@ Os bugs **BUG-01**, **BUG-02**, **BUG-03**, **BUG-04** e **BUG-05** têm uma cau
 
 ## 5. Melhorias Inspiradas em `games/xmvsf/src/`
 
+> **Status: bloqueado — verificar na 961004.** Todos os hooks, tabelas de paleta e música citados nesta seção vêm do `cps2recomp` (revisão 961023). Não implementar sem verificação. Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
+
 ### 5.1. Widescreen 16:9 Profissional + Modo "Paredes Invisíveis"
 - **Estado atual:** `PpuRenderer::render_frame()` amplia o framebuffer para `480×224` apenas alterando `origin_x`, expondo áreas não pintadas nas extremidades dos estágios e mantendo o culling em 384 px.
 - **Melhorias propostas:**
@@ -228,6 +238,8 @@ Hoje `M68kContext` já intercepta endereços específicos em `src/m68k/cpu_conte
 
 ## 6. Melhorias no Pipeline de Testes (`games/xmvsf/movies/` e `check_widescreen.sh`)
 
+> **Status: bloqueado — verificar na 961004.** Os filmes do `cps2recomp` foram gravados na revisão 961023. Regravar para a 961004 antes de usar como regressão. Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
+
 Atualmente `xmvsf_trace` e `xmvsf_diff` só aceitam inputs inline (`--input f0:f1:btns`) e rodam 900 frames por padrão. A infraestrutura de filmes de `cps2recomp` traz ganhos imediatos de qualidade:
 
 1. **Suporte a `--movie <arquivo.txt>`** (formato simples `frame p1_hex p2_hex [p3_hex p4_hex]`) em `xmvsf_trace`, `xmvsf_diff`, `xmvsf_rollback_bench` e `xmvsf_runtime --headless`.
@@ -247,23 +259,29 @@ Atualmente `xmvsf_trace` e `xmvsf_diff` só aceitam inputs inline (`--input f0:f
 ### Fase P0 — Correções Críticas de Bugs (Imediato)
 - [x] Criar `include/xmvsf/hal/xmvsf_ram_map.hpp` centralizando os endereços verificados.
 - [x] Corrigir **BUG-01** (`+0x220` / `find_active_fighter_slot`) em `parry_system.cpp`, `training_mode.cpp` e `secret_roster.cpp`.
-- [ ] Corrigir **BUG-02** (`+0x4B` invertido, `$06`/`$D5` e câmera fallback) em `air_dash.cpp`.
-- [ ] Corrigir **BUG-03** e **BUG-04** (Hitboxes + Pushbox `0xA4`/`0x08B022` + gates `0x82`/`0x83` + projéteis + Frame Data `0x64`/`0x85`/`CanAct`) em `training_mode.cpp`.
+- [ ] Corrigir **BUG-02** (`+0x4B` invertido, `$06`/`$D5` e câmera fallback) em `air_dash.cpp`. *(bloqueado: verificar na 961004)*
+- [ ] Corrigir **BUG-03** e **BUG-04** (Hitboxes + Pushbox `0xA4`/`0x08B022` + gates `0x82`/`0x83` + projéteis + Frame Data `0x64`/`0x85`/`CanAct`) em `training_mode.cpp`. *(bloqueado: verificar na 961004)*
 - [x] Corrigir **BUG-05** (`kOffHitstop = 0x85`) em `secret_roster.cpp`.
 - [ ] Adicionar testes unitários cobrindo todos os cenários acima em `tests/test_core_hal.cpp`.
 
 ### Fase P1 — Determinismo de Longa Duração e Infraestrutura de Filmes
-- [ ] Corrigir **BUG-06** (quebra/check de IRQ em `0x001618` após `divs` do RNG) em `recompiler.cpp`.
+
+> **Status:** BUG-06 e filmes **bloqueados — verificar na 961004**. BUG-08 (rótulo `Euro 961004`) **pendente**: confirmado que a ROM é 961004, mas a renomeação espera a decisão sobre identificadores de API, constituição e histórico de specs.
+- [ ] Corrigir **BUG-06** (quebra/check de IRQ em `0x001618` após `divs` do RNG) em `recompiler.cpp`. *(bloqueado: verificar na 961004)*
 - [ ] Implementar leitor `--movie <arquivo.txt>` em `xmvsf_trace`, `xmvsf_diff` e `xmvsf_rollback_bench`.
 - [ ] Criar filmes de regressão (`ladder`, `versus`, `corners`, `tag_parry_3v3`) e expandir cobertura de seeds nativos para ~100%.
 - [ ] Corrigir rótulo `Euro 961004` (`BUG-08`) e auditar `addon_ram_` no `SaveState`.
 
 ### Fase P2 — Widescreen 16:9 Real e Qualidade de Vida
+
+> **Status: bloqueado — verificar na 961004.** Hooks, `kWideStages` e opções de placa dependem de endereços do `cps2recomp`.
 - [ ] Implementar `ViewShift` + `FarPlanes` (`kWideStages[11]`) + filtro `ThePanel` + modo Paredes Invisíveis no `PpuRenderer` (e script de validação dos 11 estágios).
 - [ ] Adicionar `Free Play`, `Straight to Title`, `Board Settings` e `Stage Select (Training)` no `OverlayMenu` e `xmvsf_launcher.py`.
 - [ ] Implementar opção experimental `One Frame Less` (`-16,77 ms` input lag).
 
 ### Fase P3 — Recursos Avançados
+
+> **Status: bloqueado — verificar na 961004.** Tabelas de música (`0x9006`) e paletas (`0x1145A8`) e os CRCs das outras revisões não foram verificados.
 - [ ] Extração multi-região (`xmvsfur1`, `xmvsfjr2`, `xmvsfar1`, `xmvsfh`) em `xmvsf_extract`.
 - [ ] Suporte a Custom Soundtrack (tabela QSound `0x9006`) e Sound Test.
 - [ ] Suporte a Custom Palettes / PalMod (`0x1145A8`).

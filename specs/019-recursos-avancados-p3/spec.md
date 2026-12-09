@@ -4,6 +4,7 @@
 - **Criado em:** `2026-12-09`
 - **Constituição Aplicável:** `.specify/memory/constitution.md`
 - **Origem:** `ANALISE_BUGS_E_MELHORIAS.md` (Fase P3 e seção 5.5)
+- **Bloqueios (verificar na 961004):** RF-03 (tabela `0x1145A8`) e RF-02 (tabela `0x9006`) dependem de endereços da análise. RF-01 depende de CRCs de outras revisões, ainda não verificados. Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
 
 ---
 

@@ -4,6 +4,7 @@
 - **Criado em:** `2026-12-09`
 - **Constituição Aplicável:** `.specify/memory/constitution.md`
 - **Origem:** `ANALISE_BUGS_E_MELHORIAS.md` (Fase P0)
+- **Bloqueios (verificar na 961004):** RF-02 (BUG-02), RF-03 e RF-04 (BUG-03/04). Endereços de ROM vieram do `cps2recomp` (revisão 961023). Ver `docs/VERIFICACAO_ENDERECOS_961004.md`. RF-01 e RF-05 já estão implementados (ver `edb3deb` e `ce36b17`), mas a premissa do BUG-01 também deve ser confirmada na 961004.
 
 ---
 

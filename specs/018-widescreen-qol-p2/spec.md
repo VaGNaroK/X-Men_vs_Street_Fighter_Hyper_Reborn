@@ -4,6 +4,7 @@
 - **Criado em:** `2026-12-09`
 - **Constituição Aplicável:** `.specify/memory/constitution.md`
 - **Origem:** `ANALISE_BUGS_E_MELHORIAS.md` (Fase P2, BUG-07 e seção 5)
+- **Bloqueios (verificar na 961004):** RF-02, RF-05 e RF-06 (hooks de código e opções de placa, todos do `cps2recomp`). RF-01, RF-03 e RF-04 dependem de `kWideStages` e de `FarPlanes`, que também vieram da análise. Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
 
 ---
 

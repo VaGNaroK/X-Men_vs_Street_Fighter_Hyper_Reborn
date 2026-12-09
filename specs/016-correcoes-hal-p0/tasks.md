@@ -32,6 +32,8 @@
 - [x] Commit: `fix(hal): usa slot fixo do ponto após tag-in/KO (BUG-01)`
 
 ## Etapa 4 — BUG-02 (polaridade de `+0x4B` em `air_dash.cpp`)
+
+> **Bloqueado: verificar na 961004.** Não iniciar sem o resultado do `tools/verify_rom_addresses.py` e do `--find`.
 - [ ] Provar a polaridade de `+0x4B` e `+0xA3` com `xmvsf_diff` / `recomp_out/`
 - [ ] Alinhar `kOffFacing`, `kOffHurtState` (`0x0006`) e `kOffHitstun` (`0x00D5`)
 - [ ] Usar helper de câmera por estágio
@@ -39,6 +41,8 @@
 - [ ] Validação e commit: `fix(air-dash): corrige polaridade de facing e offsets`
 
 ## Etapa 5 — BUG-03 e BUG-04 (`training_mode.cpp`)
+
+> **Bloqueado: verificar na 961004.** Não iniciar sem o resultado do `tools/verify_rom_addresses.py` e do `--find`.
 - [ ] Hitboxes: gates `0x82`/`0x83`, máscara `0x1FFF`, pushbox `0xA4`, flip e projéteis
 - [ ] Frame Data: detecção por `0x64`, congelar com `0x85`, `can_act`
 - [ ] Testes e validação

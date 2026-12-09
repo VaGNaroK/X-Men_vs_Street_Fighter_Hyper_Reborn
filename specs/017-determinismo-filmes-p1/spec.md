@@ -4,6 +4,7 @@
 - **Criado em:** `2026-12-09`
 - **Constituição Aplicável:** `.specify/memory/constitution.md`
 - **Origem:** `ANALISE_BUGS_E_MELHORIAS.md` (Fase P1, BUG-06 e BUG-08)
+- **Bloqueios (verificar na 961004):** RF-01 (BUG-06) e RF-03 (filmes gravados no `cps2recomp`). RF-02 (`--movie`) e RF-04 (`addon_ram_`) não dependem da ROM, mas o rótulo de RF-04 segue pendente. Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
 
 ---
 

@@ -2,6 +2,7 @@
 
 - **Spec:** `specs/017-determinismo-filmes-p1/spec.md`
 - **Plano:** `specs/017-determinismo-filmes-p1/plan.md`
+- **Bloqueio:** BUG-06 e filmes de regressão só depois da verificação na 961004 (`docs/VERIFICACAO_ENDERECOS_961004.md`).
 
 ---
 

@@ -2,6 +2,7 @@
 
 - **Spec:** `specs/018-widescreen-qol-p2/spec.md`
 - **Plano:** `specs/018-widescreen-qol-p2/plan.md`
+- **Bloqueio:** toda a implementação aguarda a verificação na 961004 (`docs/VERIFICACAO_ENDERECOS_961004.md`).
 
 ---
 

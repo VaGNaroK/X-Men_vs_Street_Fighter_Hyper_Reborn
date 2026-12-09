@@ -2,6 +2,7 @@
 
 - **Spec:** `specs/019-recursos-avancados-p3/spec.md`
 - **Plano:** `specs/019-recursos-avancados-p3/plan.md`
+- **Bloqueio:** toda a implementação aguarda a verificação de endereços e CRCs (`docs/VERIFICACAO_ENDERECOS_961004.md`).
 
 ---
 
