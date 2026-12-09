@@ -148,11 +148,13 @@ xmvsf_set_warnings(xmvsf_trace_view)
 
 # ==============================================================================
 # Optional Static Recompiled Game Library (auto-enabled when recomp_out/ exists)
+# Pass -DXMVSF_ENABLE_RECOMP=OFF for 100% Clean-Room portable distributions!
 # ==============================================================================
+option(XMVSF_ENABLE_RECOMP "Link locally generated recomp_out/ if present" ON)
 file(GLOB XMVSF_RECOMP_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/recomp_out/recomp_*.cpp"
 )
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/recomp_out/recomp_funcs.hpp" AND XMVSF_RECOMP_SOURCES)
+if(XMVSF_ENABLE_RECOMP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/recomp_out/recomp_funcs.hpp" AND XMVSF_RECOMP_SOURCES)
     message(STATUS "Found generated C++20 recompilation in recomp_out/ — enabling Native Hybrid mode & xmvsf_diff")
     add_library(xmvsf_recomp_game STATIC ${XMVSF_RECOMP_SOURCES})
     target_include_directories(xmvsf_recomp_game PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/recomp_out")

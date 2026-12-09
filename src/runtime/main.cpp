@@ -625,16 +625,16 @@ int main(int argc, char** argv) {
             }
         }
         std::vector<u8> overlay_rgba;
-        int test_pulse_frames = 0;
-        bool obj_inspector_on = false;
-        int obj_inspector_hl  = -1;
-        bool tile_viewer_on   = false;
-        u32 tile_viewer_base  = 0x15400u;
-        u8 tile_viewer_pal    = 12u;
-        bool pal_viewer_on    = false;
-        int pal_viewer_page   = 0;
+        [[maybe_unused]] int test_pulse_frames = 0;
+        [[maybe_unused]] bool obj_inspector_on = false;
+        [[maybe_unused]] int obj_inspector_hl  = -1;
+        [[maybe_unused]] bool tile_viewer_on   = false;
+        [[maybe_unused]] u32 tile_viewer_base  = 0x15400u;
+        [[maybe_unused]] u8 tile_viewer_pal    = 12u;
+        [[maybe_unused]] bool pal_viewer_on    = false;
+        [[maybe_unused]] int pal_viewer_page   = 0;
 
-        auto apply_and_save_cfg = [&]() {
+        [[maybe_unused]] auto apply_and_save_cfg = [&]() {
             const int new_w = rt_cfg.widescreen ? 480 : hal::kCps2NativeWidth;
             if (new_w != logical_w) {
                 logical_w = new_w;

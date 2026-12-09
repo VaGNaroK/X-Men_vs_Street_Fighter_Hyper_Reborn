@@ -1,5 +1,7 @@
 # Build outputs
 build/
+build-appimage/
+build-win64/
 cmake-build-*/
 out/
 

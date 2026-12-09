@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=X-Men vs. Street Fighter: Hyper Reborn
+Comment=Clean-Room Native C++20 PC Port & Launcher (CPS-2 Euro 961023)
+Exec=xmvsf_launcher
+Icon=xmvsf
+Categories=Game;ArcadeGame;
+Terminal=false
