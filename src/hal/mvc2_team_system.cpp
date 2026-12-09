@@ -1143,7 +1143,10 @@ void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexce
     bus.write8(point_base + kOffAirState, 0u);
     bus.write8(point_base + kOffPrevAction, bus.read8(point_base + kOffActionState));
     bus.write8(point_base + kOffActionState, 0x2Au);
-    bus.write8(point_base + kOffSpecialFlag, 0x0Cu);
+    // Use normal Point Hyper flag ($259 = 0x00, NOT 0x0C) so Point's ROM Hyper routine calls
+    // Capcom's authentic sub_01140C -> 44-frame global Super Freeze ($257=1 -> 0xFF500A=1) +
+    // giant Point orange-bar portrait (sub_0669D4, charbar.png) + Super Flash sound!
+    bus.write8(point_base + kOffSpecialFlag, 0x00u);
     bus.write8(point_base + kOffSpecialId, point_move.action_d6);
     bus.write8(point_base + kOffMoveStr, point_move.strength_4d);
     bus.write8(point_base + kOffMoveSub, 0u);
@@ -1159,12 +1162,6 @@ void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexce
                                  kAddrExtPartnerCram[static_cast<std::size_t>(t)]);
         tm.team_hyper_p2_active = 1u;
     }
-
-    // 008/012: Authentic Capcom Global Super Freeze (44 frames = 0x2C2C at 0xFF53EA, verified at
-    // sub_01140C @ 0x011414). Freezes all fighters, beams, and projectiles cleanly while Capcom's
-    // giant Point orange-bar portrait (sub_0669D4) + our 2 smaller partner orange-bar portraits display!
-    constexpr u32 kAddrSuperFreeze = 0x00FF53EAu;
-    bus.write16(kAddrSuperFreeze, 0x2C2Cu);
 
     tm.team_hyper_active       = 1u;
     tm.team_hyper_flash_timer  = kTeamHyperFlashFrames;
@@ -1535,11 +1532,25 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
     const u32 ext_base     = kAddrExtPartnerBase[static_cast<std::size_t>(t)];
     const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
 
-    if (tm.team_hyper_flash_timer > 0u) --tm.team_hyper_flash_timer;
+    const bool in_super_freeze = (bus.read8(0x00FF500Au) != 0u);
+    if (tm.team_hyper_flash_timer > 0u) {
+        --tm.team_hyper_flash_timer;
+        // When Capcom's 44-frame Super Freeze ends (0xFF500A returns to 0), restore Partner 1's
+        // CRAM palette (0x914240/0x9142A0) which sub_0669D4 borrowed for Point's giant portrait!
+        if (!in_super_freeze && tm.team_hyper_flash_timer < (kTeamHyperFlashFrames - 4u)) {
+            tm.team_hyper_flash_timer = 0u;
+            const u8 p1_idx = tm.slot_member[1];
+            if (p1_idx < 3u) {
+                const auto& p1m = tm.members[p1_idx];
+                load_char_cram_palettes(bus, kAddrPartnerCram[static_cast<std::size_t>(t)],
+                                        p1m.char_id, p1m.alt_color);
+            }
+        }
+    }
 
-    // While Capcom's global Super Freeze timer (0xFF53EA) is active, hold all Team Hyper
+    // While Capcom's global Super Freeze (0xFF500A) is active, hold all Team Hyper
     // attack/exit timers frozen so all 3 fighters unleash together the instant the freeze ends!
-    if (bus.read16(0x00FF53EAu) != 0u) return;
+    if (in_super_freeze) return;
 
     // Safety cap for Point: guarantees no combo-cancelled Hyper (e.g. Wolverine Berserker Barrage X)
     // can ever loop infinitely if a character's internal phase counter stalls.

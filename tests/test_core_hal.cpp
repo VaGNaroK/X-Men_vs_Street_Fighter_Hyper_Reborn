@@ -1444,8 +1444,7 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read16(0xFE0044u) == 0x0080u);
     CHECK(bus.read32(0xFE00B0u) == 0xFF4400u); // opponent = P2 Point so hitboxes/projectiles land!
     CHECK(bus.read32(0xFE0224u) == 0xFF4000u); // $224 partner (Point) pointer
-    CHECK(bus.read16(0xFF53EAu) == 0x2C2Cu);   // Capcom global 44-frame Super Freeze armed!
-    bus.write16(0xFF53EAu, 0u);                // Simulate Super Freeze completing before attack ticks
+    CHECK(bus.read8(0xFF4259u) == 0x00u);      // Point uses normal Hyper flag so Capcom's sub_01140C triggers 44f Super Freeze + giant charbar!
     mvc.post_frame(bus);
     bus.input().p1 = hal::PlayerInput{};
 
@@ -1561,16 +1560,17 @@ int test_mvc2_team_hyper_combo() {
     CHECK(runner.ctx().mvc2_team_hyper_p2_mask == 1u);
     CHECK(runner.ctx().mvc2_assist_shield_mask == 3u);
 
-    // 6. Authentic Capcom Global Super Freeze (0xFF53EA = 0x2C2C, 44 frames) + Orange-Bar Partner Cut-In!
+    // 6. Authentic Capcom Global Super Freeze (0xFF500A == 1) + Orange-Bar Partner Cut-In!
     setup_battle();
     bus.write8(0xFF5101u, 0x01u); // P1 active
     bus.write8(0xFF4214u, 3u);
     bus.input().p1.assist1 = true;
     bus.input().p1.assist2 = true;
     mvc.pre_frame(bus);
-    CHECK(bus.read16(0xFF53EAu) == 0x2C2Cu); // Capcom's exact 44-frame global Super Freeze!
+    CHECK(bus.read8(0xFF4259u) == 0x00u); // Point triggers Capcom's native sub_01140C Super Freeze!
+    bus.write8(0xFF500Au, 1u);            // Simulate Capcom's active 44f Super Freeze (0xFF500A)
     mvc.post_frame(bus);
-    // Advance past the 2-frame cascade delay so A1 orange bar is visible
+    // Advance past the 2-frame cascade delay so A1 orange bar is visible while frozen
     for (int f = 0; f < 8; ++f) mvc.post_frame(bus);
     std::vector<u16> fb_flash(384u * 224u, 0x000Fu);
     std::vector<u8> dummy_gfx(128u, 0x55u);
@@ -1582,6 +1582,7 @@ int test_mvc2_team_hyper_combo() {
         if (px != 0x000Fu) { banner_pixel = true; break; }
     }
     CHECK(banner_pixel);
+    bus.write8(0xFF500Au, 0u);
 
     // 7. Wolverine 2-bar regression: $D6=08 Berserker Barrage used to re-fire its hitbox forever
     //    and freeze the window. The partner now runs the hyper, but the re-fire guard must cap
@@ -1602,7 +1603,6 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFF4A59u) == 0x0Cu); // native VarCombo Hyper state
     CHECK(bus.read8(0xFF48A0u) == 0x2Au); // native action state advances the hyper
     CHECK(bus.read8(0xFF4800u) == 1u);
-    bus.write16(0xFF53EAu, 0u); // Super Freeze finished before attack loop
     for (int f = 0; f < 110; ++f) {
         mvc.pre_frame(bus);
         mvc.post_frame(bus);

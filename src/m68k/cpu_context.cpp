@@ -247,6 +247,11 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
         if (bus->read8(vbase) == 0u) continue;
 
         if (!is_draw) {
+            // Freeze virtual Partner 2 cleanly during Capcom's global Super Freeze (0xFF500A != 0)
+            // so all 3 fighters unleash simultaneously the instant the 44-frame Pause Time ends!
+            if (bus->read8(0x00FF500Au) != 0u) {
+                continue;
+            }
             // Only execute Capcom's native fighter tick while virtual Partner 2 is actively
             // performing its Hyper Combo ($A0 == 0x2A, $4 == 2 = live combat at L_00C1C4).
             // Once it leaves $A0 == 0x2A (or is frozen at $4 == 4 = bare RTS at L_00E46A),
