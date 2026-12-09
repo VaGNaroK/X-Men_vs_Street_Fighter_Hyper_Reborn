@@ -162,9 +162,9 @@ public:
     static constexpr u8  kTeamHyperInvulnFrames  = 28u;  ///< Startup invulnerability for all Hyper participants
     static constexpr u8  kTeamHyperChordWindow   = 4u;   ///< LB+LT chord tolerance (digital LB vs analog LT trigger)
     static constexpr u8  kTeamHyperExitTimeout   = 240u; ///< Safety timeout before hardware partner leaps off-screen
-    static constexpr u8  kTeamHyperVirtualExitFrames = 96u; ///< Virtual Partner 2 fixed lifetime
-    static constexpr u8  kTeamHyperPartnerAttackFrames = 80u; ///< Max frames partners may hold $A0=0x2A
-    static constexpr u8  kTeamHyperPointMaxFrames = 110u;   ///< Safety cap for Point $A0=0x2A (prevents infinite Hyper)
+    static constexpr u8  kTeamHyperVirtualExitFrames = 136u; ///< Partner 1 & 2 on-screen lifetime (~2.28s @ 59.64Hz)
+    static constexpr u8  kTeamHyperPartnerAttackFrames = 120u; ///< Max frames partners may hold $A0=0x2A (~2.01s)
+    static constexpr u8  kTeamHyperPointMaxFrames = 135u;   ///< Safety cap for Point $A0=0x2A (~2.26s, prevents infinite Hyper)
 
     [[nodiscard]] const TeamState& team(int t) const noexcept {
         return state_.teams[static_cast<std::size_t>(t & 1)];

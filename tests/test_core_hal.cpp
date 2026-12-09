@@ -1605,7 +1605,7 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFF4A59u) == 0x0Cu); // native VarCombo Hyper state
     CHECK(bus.read8(0xFF48A0u) == 0x2Au); // native action state advances the hyper
     CHECK(bus.read8(0xFF4800u) == 1u);
-    for (int f = 0; f < 110; ++f) {
+    for (int f = 0; f < static_cast<int>(hal::Mvc2TeamSystem::kTeamHyperVirtualExitFrames) + 12; ++f) {
         mvc.pre_frame(bus);
         mvc.post_frame(bus);
         if (f == static_cast<int>(hal::Mvc2TeamSystem::kTeamHyperPartnerAttackFrames) + 2) {
