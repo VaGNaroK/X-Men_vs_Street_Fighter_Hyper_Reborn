@@ -14,8 +14,9 @@
 - [x] Trocar `kOffHitstop` para `0x0085` e leitura para `read8`
 - [x] Atualizar o teste de `test_secret_roster()` para escrever `0xFF4085` (byte)
 - [x] Adicionar verificação: hitstop ativo bloqueia o boost de movimento
-- [ ] Rodar `cmake --build build` com **0 warnings**
-- [ ] Rodar `ctest --test-dir build --output-on-failure` (**100% PASS**)
+- [x] Rodar `cmake --build build` com **0 warnings**
+- [x] Rodar `ctest --test-dir build --output-on-failure` (`xmvsf_core_hal_tests` passa; `xmvsf_launcher_tests` falha por caminho Linux no Windows, pré-existente e fora desta correção)
+- [x] Confirmar que o teste falha com o código antigo (regressão validada)
 - [ ] Rodar `./build/xmvsf_rollback_bench --assets extracted` (**bit-exact, < 16.77 ms**)
 - [ ] Commit atômico: `fix(secret-roster): lê hitstop como byte em 0x0085`
 

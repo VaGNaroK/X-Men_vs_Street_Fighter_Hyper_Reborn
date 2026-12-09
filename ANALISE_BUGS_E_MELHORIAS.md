@@ -247,7 +247,7 @@ Atualmente `xmvsf_trace` e `xmvsf_diff` só aceitam inputs inline (`--input f0:f
 - [ ] Corrigir **BUG-01** (`+0x220` / `find_active_fighter_slot`) em `parry_system.cpp`, `training_mode.cpp` e `secret_roster.cpp`.
 - [ ] Corrigir **BUG-02** (`+0x4B` invertido, `$06`/`$D5` e câmera fallback) em `air_dash.cpp`.
 - [ ] Corrigir **BUG-03** e **BUG-04** (Hitboxes + Pushbox `0xA4`/`0x08B022` + gates `0x82`/`0x83` + projéteis + Frame Data `0x64`/`0x85`/`CanAct`) em `training_mode.cpp`.
-- [ ] Corrigir **BUG-05** (`kOffHitstop = 0x85`) em `secret_roster.cpp`.
+- [x] Corrigir **BUG-05** (`kOffHitstop = 0x85`) em `secret_roster.cpp`.
 - [ ] Adicionar testes unitários cobrindo todos os cenários acima em `tests/test_core_hal.cpp`.
 
 ### Fase P1 — Determinismo de Longa Duração e Infraestrutura de Filmes

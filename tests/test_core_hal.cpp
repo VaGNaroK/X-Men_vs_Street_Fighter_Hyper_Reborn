@@ -707,7 +707,7 @@ int test_secret_roster() {
     bus.write16(0xFF4052u, 0x0020u); // P1 Point = Shadow
     bus.write8(0xFF4220u, 0x00u);    // P1 Point active on-screen
     bus.write8(0xFF40D5u, 0x00u);    // Not in hitstun
-    bus.write16(0xFF404Eu, 0x0000u); // Not in hitstop
+    bus.write8(0xFF4085u, 0x00u);    // Not in hitstop
     bus.write32(0xFF400Cu, 0x00800000u); // X = 128.0
     bus.write16(0xFF403Eu, 0x0005u); // Anim frame duration = 5
     bus.write16(0xFF4452u, 0x0012u); // P2 Point = Ryu
@@ -749,6 +749,15 @@ int test_secret_roster() {
     sr.pre_frame(bus);
     sr.post_frame(bus); // battle_ticks = 3
     CHECK(bus.read16(0xFF403Eu) == 0x0004u);
+
+    // Hitstop timer (byte $85) active -> Shadow must not walk with the speed boost
+    const u32 x_before_hitstop = bus.read32(0xFF400Cu);
+    bus.write8(0xFF4085u, 0x05u);
+    bus.write32(0xFF400Cu, x_before_hitstop + 0x00040000u); // +4.0 px
+    sr.pre_frame(bus);
+    sr.post_frame(bus); // battle_ticks = 4
+    CHECK(bus.read32(0xFF400Cu) == x_before_hitstop + 0x00040000u);
+    bus.write8(0xFF4085u, 0x00u);
 
     // Snapshot roundtrip
     const auto snap = sr.capture();

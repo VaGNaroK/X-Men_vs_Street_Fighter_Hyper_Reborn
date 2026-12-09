@@ -26,7 +26,7 @@ constexpr std::array<u32, 2> kAddrCursorBase = {0xFF5180u, 0xFF51A0u}; // A4 = A
 constexpr std::array<u32, 4> kAddrFighterBase = {0xFF4000u, 0xFF4400u, 0xFF4800u, 0xFF4C00u};
 constexpr u32 kOffPosX       = 0x000Cu; // long: 16.16 signed X position
 constexpr u32 kOffAnimTimer  = 0x003Eu; // word: animation frame duration countdown (sub_001AC2)
-constexpr u32 kOffHitstop    = 0x004Eu; // word: hitstop / freeze timer (0 = not frozen)
+constexpr u32 kOffHitstop    = 0x0085u; // byte: hitstop freeze timer (0 = not frozen)
 constexpr u32 kOffCharId2    = 0x0052u; // word: doubled char ID (0x00..0x24)
 constexpr u32 kOffHitState   = 0x00D5u; // byte: 0 = normal/moving/attacking, !=0 = hitstun/thrown/knocked down
 constexpr u32 kOffFighterHp    = 0x0210u; // word: REAL current green HP (0..144)
@@ -574,7 +574,7 @@ void SecretRoster::post_frame(MemoryBus& bus) noexcept {
             if (!is_shadow && !is_zero_chun) continue;
 
             const u8  hit_state = bus.read8(fbase + kOffHitState);
-            const u16 hitstop   = bus.read16(fbase + kOffHitstop);
+            const u8  hitstop   = bus.read8(fbase + kOffHitstop);
             const u16 hp        = bus.read16(fbase + kOffFighterHp);
             if (hit_state != 0u || hitstop != 0u || hp == 0u) continue;
 
