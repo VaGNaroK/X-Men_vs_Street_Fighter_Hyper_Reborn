@@ -2299,23 +2299,71 @@ int test_native_3v3_hud() {
     CHECK(fb_prio[fighter_px] == 0x0C07u);           // Fighter stays IN FRONT!
     CHECK(fb_prio[46u * 384u + 15u] == static_cast<u16>((240u << 8u) | 5u)); // Adjacent background gets portrait!
 
-    // 6. Capcom Orange-Bar Partner Cut-In (leaves y=32..95 untouched for Capcom's giant charbar.png,
-    //    draws smaller A1 @ y=98..129 & A2 @ y=132..163 on fiery orange-gold stripes — zero overlap!)
-    snap.teams[0].members[2].green_hp = 144u;
-    snap.teams[0].members[2].red_hp = 144u;
-    snap.teams[0].members[2].role = static_cast<u8>(hal::FighterRoleState::Inactive);
-    snap.teams[0].team_hyper_active = 1u;
-    snap.teams[0].team_hyper_participants = 3u;
-    snap.teams[0].team_hyper_flash_timer = 24u; // 20 frames elapsed -> both partners slid in!
-    team.restore(snap);
-    bus.write16(0xFFFA9Cu, 0x0000u); // Capcom hides normal HUD during Super Flash
-    std::vector<u16> fb_cutin(384u * 224u, 0x000Fu);
-    team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_cutin, live_pal, obj_mask);
-    CHECK(fb_cutin[40u  * 384u + 40u] == 0x000Fu); // Capcom's giant Point orange bar untouched!
-    CHECK(fb_cutin[95u  * 384u + 30u] == 0x000Fu); // Bottom row y=95 of Capcom's bar untouched (zero overlap)!
-    CHECK(fb_cutin[111u * 384u + 30u] == static_cast<u16>((240u << 8u) | 5u)); // A1 portrait (pal 240, y=98..129)
-    CHECK(fb_cutin[146u * 384u + 40u] == static_cast<u16>((241u << 8u) | 5u)); // A2 portrait (pal 241, y=132..163)
-    CHECK(live_pal[245u * 16u + 5u].r > 220u && live_pal[245u * 16u + 5u].g > 120u && live_pal[245u * 16u + 5u].b < 20u); // Fiery orange!
+    // 6. Single-Bar 3-Character Giant Super Flash Cut-In (y=32..95 ONLY, zero extra bars!):
+    //    Sets up synthetic ROM Giant Portrait macro (0x000FB396) and verifies Point (pal 240),
+    //    A1 (pal 243), A2 (pal 246) render side-by-side inside the single y=32..95 orange bar (pal 249).
+    {
+        std::vector<u8> rom_cutin(0x002C0000u, 0u);
+        auto wr16 = [&](u32 addr, u16 v) {
+            rom_cutin[addr]     = static_cast<u8>(v >> 8u);
+            rom_cutin[addr + 1] = static_cast<u8>(v & 0xFFu);
+        };
+        auto wr32 = [&](u32 addr, u32 v) {
+            wr16(addr, static_cast<u16>(v >> 16u));
+            wr16(addr + 2u, static_cast<u16>(v & 0xFFFFu));
+        };
+        // Point (char 0), A1 (char 2), A2 (char 4) all point to a 1-sprite 64x64 Giant Portrait using tile 0x10000
+        const u32 anim_addr = 0x000FB3C8u;
+        const u32 spr_ptr   = 0x002A7528u;
+        const u32 pos_ptr   = 0x002BFE32u;
+        for (u32 cid = 0u; cid <= 4u; cid += 2u) {
+            wr16(0x000FB396u + cid, static_cast<u16>(anim_addr - 0x000FB396u));
+        }
+        wr32(anim_addr + 4u, spr_ptr);
+        wr16(spr_ptr + 0u, 0x0002u);
+        wr16(spr_ptr + 4u, 0x0000u); // 1 sprite (cnt = 0 + 1)
+        wr32(spr_ptr + 6u, pos_ptr);
+        wr16(spr_ptr + 10u, 0x0000u); // tile16 = 0 -> code = 0x10000
+        rom_cutin[spr_ptr + 12u] = 0x33u; // 64x64 (nx=4, ny=4)
+        rom_cutin[spr_ptr + 13u] = 0x00u; // pal_off = 0
+        wr16(pos_ptr + 0u, 0x0000u); // pos_hdr = 0 (16-bit deltas)
+        wr16(pos_ptr + 2u, 0x0000u); // dx = 0
+        wr16(pos_ptr + 4u, 0x0000u); // dy = 0
+        bus.load_program_rom(rom_cutin, rom_cutin);
+
+        // Fill tile 0x10000..0x1003F in gfx_4bpp with solid pixel 5
+        std::vector<u8> gfx_giant((0x10040u) * 128u, 0x55u);
+
+        snap.teams[0].members[0].char_id = 0x0000u;
+        snap.teams[0].members[1].char_id = 0x0002u;
+        snap.teams[0].members[2].char_id = 0x0004u;
+        snap.teams[0].members[2].green_hp = 144u;
+        snap.teams[0].members[2].red_hp = 144u;
+        snap.teams[0].members[2].role = static_cast<u8>(hal::FighterRoleState::Inactive);
+        snap.teams[0].team_hyper_active = 1u;
+        snap.teams[0].team_hyper_participants = 3u;
+        snap.teams[0].team_hyper_flash_timer = 24u; // 20 frames elapsed -> all 3 slid in!
+        team.restore(snap);
+        bus.write16(0xFFFA9Cu, 0x0000u); // Capcom hides normal HUD during Super Flash
+        bus.write8(0xFF4000u + 0x4Bu, 0u); // Facing left -> Front=78, Mid=196, Back=314
+
+        // While 0xFF500A == 0 (Super Freeze not yet active), Cut-In stays hidden
+        bus.write8(0x00FF500Au, 0u);
+        std::vector<u16> fb_pre(384u * 224u, 0x000Fu);
+        team.render_native_3v3_hud(bus, gfx_giant, 384, 224, fb_pre, live_pal, obj_mask);
+        CHECK(fb_pre[60u * 384u + 78u] == 0x000Fu);
+
+        // Once 0xFF500A == 1 (Super Freeze active), all 3 Giant Portraits appear in ONE y=32..95 bar!
+        bus.write8(0x00FF500Au, 1u);
+        std::vector<u16> fb_cutin(384u * 224u, 0x000Fu);
+        team.render_native_3v3_hud(bus, gfx_giant, 384, 224, fb_cutin, live_pal, obj_mask);
+        CHECK(fb_cutin[31u * 384u + 192u] == 0x000Fu); // Above single bar untouched!
+        CHECK(fb_cutin[96u * 384u + 192u] == 0x000Fu); // Below single bar untouched (no extra bars!)
+        CHECK(fb_cutin[60u * 384u + 78u]  == static_cast<u16>((240u << 8u) | 5u)); // Point (pal 240, Front)
+        CHECK(fb_cutin[60u * 384u + 196u] == static_cast<u16>((243u << 8u) | 5u)); // A1 (pal 243, Mid)
+        CHECK(fb_cutin[60u * 384u + 314u] == static_cast<u16>((246u << 8u) | 5u)); // A2 (pal 246, Back)
+        CHECK(live_pal[249u * 16u + 3u].r > 220u && live_pal[249u * 16u + 3u].g > 120u && live_pal[249u * 16u + 3u].b < 20u); // Fiery orange bar!
+    }
     return 0;
 }
 

@@ -1534,10 +1534,14 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
 
     const bool in_super_freeze = (bus.read8(0x00FF500Au) != 0u);
     if (tm.team_hyper_flash_timer > 0u) {
-        --tm.team_hyper_flash_timer;
-        // When Capcom's 44-frame Super Freeze ends (0xFF500A returns to 0), restore Partner 1's
-        // CRAM palette (0x914240/0x9142A0) which sub_0669D4 borrowed for Point's giant portrait!
-        if (!in_super_freeze && tm.team_hyper_flash_timer < (kTeamHyperFlashFrames - 4u)) {
+        if (in_super_freeze) {
+            // Count down while Capcom's 44-frame Super Freeze is active (clamped at 1 until freeze ends)
+            if (tm.team_hyper_flash_timer > 1u) {
+                --tm.team_hyper_flash_timer;
+            }
+        } else if (tm.team_hyper_flash_timer < kTeamHyperFlashFrames) {
+            // Super Freeze was active and just ended (0xFF500A returned to 0): clear timer & restore
+            // Partner 1's CRAM palette (0x914240/0x9142A0) borrowed by sub_0669D4!
             tm.team_hyper_flash_timer = 0u;
             const u8 p1_idx = tm.slot_member[1];
             if (p1_idx < 3u) {
@@ -1545,6 +1549,9 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
                 load_char_cram_palettes(bus, kAddrPartnerCram[static_cast<std::size_t>(t)],
                                         p1m.char_id, p1m.alt_color);
             }
+        } else if (tm.team_hyper_point_frames >= 24u) {
+            // Safety fallback: if Point was interrupted before ever entering sub_01140C Super Freeze
+            tm.team_hyper_flash_timer = 0u;
         }
     }
 
@@ -2475,103 +2482,223 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     const int ox = (width - kCps2NativeWidth) / 2;
 
     // ------------------------------------------------------------------------
-    // Authentic Capcom Super Flash Partner Cut-In (matches charbar.png!):
-    // - Top band (y=32..95, pal=24, 32x 16x64 sprites, code=0x1D008, verified via F12 JSON captures):
-    //   100% untouched Capcom native Giant Point portrait + orange bar (sub_0669D4)!
-    // - Below it: 1 or 2 smaller partner strips (A1 @ y=98..129, A2 @ y=132..163) with zero overlap,
-    //   using Capcom's exact fiery orange-gold horizontal gradient stripes (ROM 0x0011BA9C) + real 48x32 ROM portraits!
+    // Authentic Single-Bar 3-Character Giant Super Flash Cut-In (y=32..95, 64px):
+    // Replaces Capcom's single-character portrait inside the exact same y=32..95
+    // fiery orange bar with ALL 2 or 3 participating fighters' REAL 64px Giant
+    // Super Portraits from ROM (table 0x000FB396, 3-palette banks 0x0011A27C/
+    // 0x0011AE9C), arranged Front (Point) -> Middle (A1) -> Back (A2) in ONE bar!
+    // Uses live_pal[240..248] (3 palettes x 3 chars) + live_pal[249] (orange bar),
+    // with ZERO CPS-2 CRAM collision.
     // ------------------------------------------------------------------------
+    const bool super_freeze_live = (bus.read8(0x00FF500Au) != 0u);
     const int flash_team = (state_.teams[0].team_hyper_flash_timer > 0u) ? 0
                          : ((state_.teams[1].team_hyper_flash_timer > 0u) ? 1 : -1);
-    if (flash_team >= 0) {
+    if (flash_team >= 0 && super_freeze_live) {
         const auto& tm = state_.teams[static_cast<std::size_t>(flash_team)];
-        const int timer = static_cast<int>(tm.team_hyper_flash_timer);
-        const int elapsed = static_cast<int>(kTeamHyperFlashFrames) - timer;
-        const int max_partners = (tm.team_hyper_participants >= 3u) ? 2 : 1;
+        const int timer   = static_cast<int>(tm.team_hyper_flash_timer);
+        const int elapsed = std::max(0, static_cast<int>(kTeamHyperFlashFrames) - timer);
+        const int max_chars = (tm.team_hyper_participants >= 3u) ? 3 : 2;
+        const bool facing_right = (bus.read8(kAddrPointBase[static_cast<std::size_t>(flash_team)] + kOffFacing) != 0u);
 
-        // Populate live_pal[245][2..8] with Capcom's exact charbar.png orange-gold horizontal gradient
-        // (verified in sub_0669D4 @ 0x0011BA9C: 0xF60 -> 0xF70 -> 0xF80 -> 0xF90 -> 0xFA0 -> 0xFB0 -> 0xFC0).
+        constexpr int kBarY = 32;
+        constexpr int kBarH = 64;
+        constexpr u8  kPalBarOrange = 249u;
+        constexpr u32 kRomSuperPortAnim  = 0x000FB396u;
+        constexpr u32 kRomSuperPortPalP1 = 0x0011A27Cu;
+        constexpr u32 kRomSuperPortPalP2 = 0x0011AE9Cu;
         constexpr std::array<u16, 7> kCapcomOrangeWords = {
             0xFF60u, 0xFF70u, 0xFF80u, 0xFF90u, 0xFFA0u, 0xFFB0u, 0xFFC0u
         };
+
+        // Load Capcom's authentic fiery orange-gold gradient into live_pal[249]
         for (std::size_t i = 0u; i < kCapcomOrangeWords.size(); ++i) {
-            live_pal[static_cast<std::size_t>(kPalHudBg) * 16u + 2u + i] =
+            live_pal[static_cast<std::size_t>(kPalBarOrange) * 16u + i] =
                 decode_cps2_color(kCapcomOrangeWords[i], false);
         }
 
-        // Gather the 1 or 2 participating partners (A1, A2) in order
-        std::array<u8, 2> partners = {0xFFu, 0xFFu};
-        int found = 0;
-        for (u8 k = 1u; k <= 2u && found < max_partners; ++k) {
-            const u8 idx = static_cast<u8>((tm.point_index + k) % 3u);
-            if (tm.members[idx].role != static_cast<u8>(FighterRoleState::Ko) && tm.members[idx].green_hp > 0u) {
-                partners[static_cast<std::size_t>(found++)] = idx;
+        // Cleanly repaint Capcom's single y=32..95 orange bar so all 3 Giant Portraits compose cleanly
+        for (int ry = 0; ry < kBarH; ++ry) {
+            const int y = kBarY + ry;
+            // Smooth top-to-bottom fiery orange -> bright yellow-gold horizontal bands (matching charbar.png)
+            const int band = (ry * 7) / kBarH;
+            const int stripe = ((ry >> 3) & 1) ? std::min(6, band + 1) : band;
+            const u8 bg_c = static_cast<u8>(std::clamp(stripe, 0, 6));
+            for (int x = 0; x < width; ++x) {
+                put_fb_raw(x, y, kPalBarOrange, bg_c);
             }
         }
 
-        for (int s = 0; s < found; ++s) {
-            const int delay = 2 + s * 4; // Crisp cascade right beneath Capcom's giant Point orange bar
-            if (elapsed < delay) continue;
-            const int local_t = elapsed - delay;
+        // Gather participating fighters in order: [0] = Point (Front), [1] = A1 (Mid), [2] = A2 (Back)
+        std::array<u8, 3> order = {0xFFu, 0xFFu, 0xFFu};
+        int count = 0;
+        if (tm.point_index < 3u) {
+            order[static_cast<std::size_t>(count++)] = tm.point_index;
+        }
+        for (u8 k = 1u; k <= 2u && count < max_chars; ++k) {
+            const u8 idx = static_cast<u8>((tm.point_index + k) % 3u);
+            if (tm.members[idx].role != static_cast<u8>(FighterRoleState::Ko) && tm.members[idx].green_hp > 0u) {
+                order[static_cast<std::size_t>(count++)] = idx;
+            }
+        }
 
-            const u8 mi = partners[static_cast<std::size_t>(s)];
-            const auto& mem = tm.members[mi];
-            const u8 port_pal = static_cast<u8>(kPalPortBase + static_cast<u8>(s));
-            load_portrait_pal(mem, port_pal, false);
-
-            // Smaller partner orange bands cleanly below Capcom's giant Point bar (y=32..95):
-            // A1 @ y=98..129 (32px), A2 @ y=132..163 (32px) — zero overlap!
-            const int band_y = (s == 0) ? 98 : 132;
-            constexpr int kBandH = 32;
-            constexpr int kPortW = 48;
-            constexpr int kPortH = 32;
-
-            // Smooth Capcom-style ease-out slide-in over the first 6 frames
-            const int slide_rem = std::max(0, 6 - local_t);
-            const int slide_px  = slide_rem * slide_rem * 3; // 108 -> 75 -> 48 -> 27 -> 12 -> 3 -> 0
-
-            // Fiery orange-gold horizontal striped bar matching charbar.png!
-            for (int ry = 0; ry < kBandH; ++ry) {
-                const int y = band_y + ry;
-                // Smooth top-to-bottom orange->gold gradient with subtle 4px Capcom horizontal bands
-                const int grad = std::min(6, (ry * 7) / kBandH);
-                const int stripe = ((ry >> 2) & 1) ? std::max(0, grad - 1) : grad;
-                const u8 bg_c = static_cast<u8>(2 + stripe);
-                for (int x = 0; x < width; ++x) {
-                    put_fb_raw(x, y, kPalHudBg, bg_c);
+        // Helper to load a character's 3-palette Giant Super Portrait bank (48 colors) into live_pal[base..base+2]
+        const auto load_super_port_pals = [&](const TeamMember& mem, u8 base_pal) noexcept {
+            const u32 pal_tbl = (mem.alt_color != 0u) ? kRomSuperPortPalP2 : kRomSuperPortPalP1;
+            const u32 char_off = (static_cast<u32>(mem.char_id) << 4u) * 5u;
+            const bool has_rom = (mem.char_id <= 0x0024u && (mem.char_id & 1u) == 0u &&
+                                  bus.read16(pal_tbl + char_off) != 0u);
+            for (u32 p = 0u; p < 3u; ++p) {
+                const std::size_t dst_off = static_cast<std::size_t>(base_pal + p) * 16u;
+                for (u32 c = 0u; c < 16u; ++c) {
+                    if (c == 15u) {
+                        live_pal[dst_off + c] = Rgba8{0, 0, 0, 0};
+                        continue;
+                    }
+                    Rgba8 col{};
+                    if (has_rom) {
+                        const u16 w = bus.read16(pal_tbl + char_off + (p * 16u + c) * 2u);
+                        col = decode_cps2_color(static_cast<u16>(0xF000u | (w & 0x0FFFu)), false);
+                    } else {
+                        const u8 v = static_cast<u8>(32u + c * 14u);
+                        col = Rgba8{v, v, v, 255u};
+                    }
+                    if (mem.is_shadow != 0u) {
+                        const int lum = (static_cast<int>(col.r) * 77 + static_cast<int>(col.g) * 150 + static_cast<int>(col.b) * 29) >> 8;
+                        if (col.r >= 210u && col.g >= 210u && col.b >= 190u) {
+                            col = Rgba8{255, 224, 64, 255};
+                        } else if (lum >= 150) {
+                            col = Rgba8{static_cast<u8>(lum / 5), static_cast<u8>(lum / 4),
+                                        static_cast<u8>(std::min(255, (lum * 3) / 5 + 16)), 255};
+                        } else {
+                            col = Rgba8{static_cast<u8>(lum / 7), static_cast<u8>(lum / 6),
+                                        static_cast<u8>(std::min(255, lum / 3 + 8)), 255};
+                        }
+                    }
+                    live_pal[dst_off + c] = col;
                 }
             }
+        };
 
-            // Read 3 column tile bases from ROM table 0x0073F6
-            std::array<u32, 3> col_tiles = {0u, 0u, 0u};
-            if (mem.char_id <= 0x0024u && (mem.char_id & 1u) == 0u) {
-                const u32 tbl_addr = kRomTblHudPortraits + (static_cast<u32>(mem.char_id) << 3u);
-                for (u32 col = 0u; col < 3u; ++col) {
-                    col_tiles[col] = kHudPortTileBase + static_cast<u32>(bus.read16(tbl_addr + col * 2u));
+        // Helper to draw a character's authentic 64px Giant Super Portrait from ROM table 0x000FB396
+        const auto draw_giant_portrait = [&](const TeamMember& mem, u8 base_pal, int target_cx, bool flip_x) noexcept {
+            if (mem.char_id > 0x0024u || (mem.char_id & 1u) != 0u) return;
+            const i16 rel = static_cast<i16>(bus.read16(kRomSuperPortAnim + mem.char_id));
+            const u32 anim_addr = static_cast<u32>(static_cast<i32>(kRomSuperPortAnim) + static_cast<i32>(rel));
+            const u32 spr_ptr = bus.read32(anim_addr + 4u);
+            if (spr_ptr == 0u || spr_ptr >= 0x00380000u) return;
+
+            const int cnt = std::min<int>(40, static_cast<int>(bus.read16(spr_ptr + 4u)) + 1);
+            const u32 pos_ptr = bus.read32(spr_ptr + 6u);
+            if (pos_ptr == 0u || pos_ptr >= 0x00380000u) return;
+            const u16 pos_hdr = bus.read16(pos_ptr);
+
+            // Pass 1: compute exact horizontal bounding box [min_x, max_x] for clean 3-slot centering
+            int cx = 0;
+            int cy = 0;
+            int min_x = 9999;
+            int max_x = -9999;
+            u32 p_off = pos_ptr + 2u;
+            for (int i = 0; i < cnt; ++i) {
+                const u8 sz = bus.read8(spr_ptr + 10u + static_cast<u32>(i) * 4u + 2u);
+                const int w = (static_cast<int>(sz & 0x0Fu) + 1) * 16;
+                int dx = 0;
+                int dy = 0;
+                if (pos_hdr == 0u || i == 0) {
+                    dx = static_cast<int>(static_cast<i16>(bus.read16(p_off)));
+                    dy = static_cast<int>(static_cast<i16>(bus.read16(p_off + 2u)));
+                    p_off += 4u;
+                } else {
+                    dx = static_cast<int>(static_cast<i8>(bus.read8(p_off)));
+                    dy = static_cast<int>(static_cast<i8>(bus.read8(p_off + 1u)));
+                    p_off += 2u;
                 }
+                cx += dx;
+                cy += dy;
+                min_x = std::min(min_x, cx);
+                max_x = std::max(max_x, cx + w);
             }
-            const auto sample_cutin_px = [&](int sx, int sy) noexcept -> u8 {
-                if (sx < 0 || sx >= 48 || sy < 0 || sy >= 32) return 15u;
-                const u32 col = static_cast<u32>(sx >> 4);
-                const u32 row = static_cast<u32>(sy >> 4);
-                const u32 base = col_tiles[col];
-                if (base == 0u) return 15u;
-                return sample_tile_px(base + row * 0x10u, sx & 15, sy & 15);
-            };
+            if (min_x >= max_x) return;
+            const int port_w = max_x - min_x;
+            const int origin_x = target_cx - port_w / 2;
 
-            const int base_x = (flash_team == 0)
-                ? (ox + (s == 0 ? 12 : 24) - slide_px)
-                : (ox + kCps2NativeWidth - kPortW - (s == 0 ? 12 : 24) + slide_px);
+            // Pass 2: render every multi-tile sprite piece clipped strictly to the single y=32..95 bar!
+            cx = 0;
+            cy = 0;
+            p_off = pos_ptr + 2u;
+            for (int i = 0; i < cnt; ++i) {
+                const u32 ent = spr_ptr + 10u + static_cast<u32>(i) * 4u;
+                const u32 code = 0x10000u + static_cast<u32>(bus.read16(ent));
+                const u8 sz = bus.read8(ent + 2u);
+                const u8 pal_off = bus.read8(ent + 3u) & 0x03u;
+                const int nx = static_cast<int>(sz & 0x0Fu) + 1;
+                const int ny = static_cast<int>((sz >> 4u) & 0x0Fu) + 1;
+                const u8 pal = static_cast<u8>(base_pal + (pal_off < 3u ? pal_off : 0u));
 
-            for (int py = 0; py < kPortH; ++py) {
-                for (int px = 0; px < kPortW; ++px) {
-                    const int mx = (flash_team == 0) ? px : (kPortW - 1 - px);
-                    const u8 cidx = sample_cutin_px(mx, py);
-                    if (cidx != 15u) {
-                        put_fb_raw(base_x + px, band_y + py, port_pal, cidx);
+                int dx = 0;
+                int dy = 0;
+                if (pos_hdr == 0u || i == 0) {
+                    dx = static_cast<int>(static_cast<i16>(bus.read16(p_off)));
+                    dy = static_cast<int>(static_cast<i16>(bus.read16(p_off + 2u)));
+                    p_off += 4u;
+                } else {
+                    dx = static_cast<int>(static_cast<i8>(bus.read8(p_off)));
+                    dy = static_cast<int>(static_cast<i8>(bus.read8(p_off + 1u)));
+                    p_off += 2u;
+                }
+                cx += dx;
+                cy += dy;
+
+                for (int ty = 0; ty < ny; ++ty) {
+                    const int base_y = kBarY + cy + ty * 16;
+                    if (base_y >= kBarY + kBarH || base_y + 16 <= kBarY) continue;
+                    for (int tx = 0; tx < nx; ++tx) {
+                        const u32 tile_code = (code & ~0x0Fu) + ((code + static_cast<u32>(tx)) & 0x0Fu) +
+                                              static_cast<u32>(ty) * 0x10u;
+                        for (int py = 0; py < 16; ++py) {
+                            const int dst_y = base_y + py;
+                            if (dst_y < kBarY || dst_y >= kBarY + kBarH) continue;
+                            for (int px = 0; px < 16; ++px) {
+                                const u8 cidx = sample_tile_px(tile_code, px, py);
+                                if (cidx == 15u) continue;
+                                const int local_x = (cx - min_x) + tx * 16 + px;
+                                const int dst_x = flip_x
+                                    ? (origin_x + (port_w - 1 - local_x))
+                                    : (origin_x + local_x);
+                                put_fb_raw(dst_x, dst_y, pal, cidx);
+                            }
+                        }
                     }
                 }
             }
+        };
+
+        // Draw in Painter's Order: Back (A2) -> Middle (A1) -> Front (Point) on top!
+        // Point shifts forward toward the leading side so A1 & A2 fit cleanly behind in ONE single bar!
+        for (int s = count - 1; s >= 0; --s) {
+            const int delay = s * 3; // Crisp 3-frame cascade: Point -> A1 -> A2
+            if (elapsed < delay) continue;
+            const int local_t = elapsed - delay;
+            const int slide_rem = std::max(0, 6 - local_t);
+            const int slide_px  = slide_rem * slide_rem * 3; // Ease-out: 108 -> 75 -> 48 -> 27 -> 12 -> 3 -> 0
+
+            int slot_cx = ox + 192;
+            if (count >= 3) {
+                // 3 characters inside 384px bar: Front=78, Mid=196, Back=314 (mirrored when facing right)
+                const int offset_from_front = (s == 0) ? 78 : ((s == 1) ? 196 : 314);
+                slot_cx = facing_right ? (ox + kCps2NativeWidth - offset_from_front) : (ox + offset_from_front);
+            } else {
+                // 2 characters inside 384px bar: Front=116, Back=272 (mirrored when facing right)
+                const int offset_from_front = (s == 0) ? 116 : 272;
+                slot_cx = facing_right ? (ox + kCps2NativeWidth - offset_from_front) : (ox + offset_from_front);
+            }
+            // Slide in from the trailing edge toward the leading edge
+            const int anim_cx = facing_right ? (slot_cx - slide_px) : (slot_cx + slide_px);
+
+            const u8 mi = order[static_cast<std::size_t>(s)];
+            const auto& mem = tm.members[mi];
+            const u8 base_pal = static_cast<u8>(kPalPortBase + static_cast<u8>(s * 3)); // 240, 243, 246
+            load_super_port_pals(mem, base_pal);
+            draw_giant_portrait(mem, base_pal, anim_cx, facing_right);
         }
         return;
     }
