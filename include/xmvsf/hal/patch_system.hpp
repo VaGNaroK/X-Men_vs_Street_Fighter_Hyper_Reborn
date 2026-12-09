@@ -50,11 +50,38 @@ struct PatchEntry {
     std::size_t line_number = 0u;
 };
 
-/// Named group (`[section]`) of patch entries toggleable independently (`RF-03`).
+/// One declarative address watch entry parsed from `extracted/xmvsf_patches.ini` (`RF-04`/`RF-05`).
+/// Watches are strictly read-only and never mutate simulation state.
+struct WatchEntry {
+    u32 address = 0u;
+    PatchValueType type = PatchValueType::U8;
+    std::string label;
+    std::size_t line_number = 0u;
+    // Host-only change tracking (never serialized into FullMachineState)
+    bool initialized = false;
+    u32 last_value = 0u;
+    u32 last_write_pc = 0u;
+    bool has_write_pc = false;
+};
+
+/// One recorded per-frame watch delta event (`RF-04`/`RF-05`).
+struct WatchChangeEvent {
+    u64 frame = 0u;
+    u32 address = 0u;
+    PatchValueType type = PatchValueType::U8;
+    u32 old_value = 0u;
+    u32 new_value = 0u;
+    u32 write_pc = 0u;       ///< Writing M68k PC in interpreter mode; 0 in static recompiled mode
+    bool has_write_pc = false;
+    std::string label;
+};
+
+/// Named group (`[section]`) of patch and/or watch entries toggleable independently (`RF-03`).
 struct PatchSection {
     std::string name;
     bool enabled = false; ///< Always off by default (preserves pure Arcade mode)
     std::vector<PatchEntry> entries;
+    std::vector<WatchEntry> watches;
 };
 
 /// Result of parsing a patches INI file or string (`RF-01`).
@@ -96,8 +123,26 @@ public:
     [[nodiscard]] std::vector<std::string> enabled_section_names() const;
     [[nodiscard]] std::size_t active_section_count() const noexcept;
 
-    /// True if at least one section is enabled and contains at least one patch entry.
+    /// True if at least one section is enabled and contains at least one simulation patch entry.
     [[nodiscard]] bool any_active() const noexcept;
+
+    /// True if at least one section is enabled and contains at least one read-only watch entry (`RF-04`).
+    [[nodiscard]] bool any_watch_active() const noexcept;
+
+    /// Sets the output log file path for watch change events (e.g. `extracted/xmvsf_watches.log`).
+    void set_watch_log_path(const std::filesystem::path& path);
+
+    /// Records the writing M68k PC from `M68kInterpreter` for any active watch overlapping `[addr, addr + width_bytes)`.
+    /// Note: only fires in interpreter mode; static recompiled code leaves `has_write_pc == false` (`RF-05`).
+    void notify_interpreter_write(u32 pc, u32 addr, u8 width_bytes, u32 val) noexcept;
+
+    /// Samples all enabled watches after a frame step, logging any value changes without mutating `bus` (`RF-04`).
+    void sample_watches_post_frame(u64 frame, const MemoryBus& bus);
+
+    [[nodiscard]] const std::vector<WatchChangeEvent>& recent_watch_events() const noexcept {
+        return watch_events_;
+    }
+    void clear_watch_events() noexcept { watch_events_.clear(); }
 
     /// Output-only visual indicator badge (`PATCH:N`) rendered into an RGBA8 overlay buffer
     /// whenever at least one patch section is active (never touches VRAM/CRAM/Work RAM).
@@ -119,6 +164,8 @@ public:
 private:
     std::vector<PatchSection> sections_;
     Snapshot state_{};
+    std::filesystem::path watch_log_path_;
+    std::vector<WatchChangeEvent> watch_events_;
 };
 
 } // namespace xmvsf::hal

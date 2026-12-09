@@ -47,6 +47,14 @@ public:
     /// Executes up to `cycle_budget` M68k cycles (one CPS-2 frame is ~150,000 effective cycles).
     u64 run_cycles(u64 cycle_budget, TraceCollector* trace = nullptr);
 
+    /// Optional read-only write observer for Spec 013 (`RF-05`) watch PC attribution in interpreter mode.
+    /// Zero overhead when null; does not apply to static recompiled code in `recomp_out/`.
+    using WriteWatchFn = void (*)(void* user, u32 pc, u32 addr, u8 width_bytes, u32 val) noexcept;
+    void set_write_watch(WriteWatchFn fn, void* user) noexcept {
+        write_watch_fn_   = fn;
+        write_watch_user_ = user;
+    }
+
 private:
     u32 eval_ea_addr(const EffectiveAddress& ea, OpSize sz) noexcept;
     u32 read_ea(const EffectiveAddress& ea, OpSize sz) noexcept;
@@ -57,6 +65,9 @@ private:
     M68kContext& ctx_;
     std::span<const u8> rom_opcodes_;
     u8 pending_irq_mask_ = 0; ///< Bitmask of asserted IRQ levels 1..7
+    u32 last_step_pc_ = 0u;
+    WriteWatchFn write_watch_fn_ = nullptr;
+    void* write_watch_user_ = nullptr;
 };
 
 } // namespace xmvsf::m68k

@@ -2502,6 +2502,81 @@ patch = 0xFF5210, u16, write_once, 0xBEEF
     return 0;
 }
 
+int test_patch_system_phase3_watches() {
+    hal::MemoryBus bus;
+    hal::PatchSystem ps;
+
+    const char* ini = R"(
+[watch_test]
+watch = 0xFF4214, u8, p1_meter
+watch = 0xFF5200, u16, hp_word
+watch = 0xFF5201, u16, unaligned_err
+watch = 0xFF4214, u99, bad_type
+)";
+    const auto parsed = ps.load_from_string(ini);
+    CHECK(!parsed.ok && parsed.errors.size() == 2u);
+    CHECK(!ps.any_active());       // Watch-only section must NOT count as a simulation patch!
+    CHECK(!ps.any_watch_active()); // Off by default!
+
+    const std::filesystem::path log_path = std::filesystem::temp_directory_path() / "xmvsf_test_watches.log";
+    std::error_code ec;
+    std::filesystem::remove(log_path, ec);
+    ps.set_watch_log_path(log_path);
+
+    CHECK(ps.set_section_enabled("watch_test", true));
+    CHECK(ps.any_watch_active());
+    CHECK(!ps.any_active()); // Still zero simulation patches!
+
+    // 1. Frame 1 initializes baseline without logging a spurious delta
+    bus.write8(0xFF4214u, 0u);
+    bus.write16(0xFF5200u, 0x0090u);
+    ps.sample_watches_post_frame(1u, bus);
+    CHECK(ps.recent_watch_events().empty());
+
+    // 2. Direct RAM change (recompiled mode -> has_write_pc == false, pc=recomp in log)
+    bus.write8(0xFF4214u, 2u);
+    ps.sample_watches_post_frame(2u, bus);
+    CHECK(ps.recent_watch_events().size() == 1u);
+    CHECK(ps.recent_watch_events()[0].frame == 2u);
+    CHECK(ps.recent_watch_events()[0].old_value == 0u);
+    CHECK(ps.recent_watch_events()[0].new_value == 2u);
+    CHECK(!ps.recent_watch_events()[0].has_write_pc);
+    CHECK(ps.recent_watch_events()[0].label == "p1_meter");
+
+    // 3. Interpreter write-PC attribution (RF-05): execute MOVE.W D0, (A0) at PC=0x000100!
+    //    Opcode 0x3080 = MOVE.W D0, (A0)
+    std::vector<u8> rom(0x200u, 0u);
+    rom[0x0100u] = 0x30u;
+    rom[0x0101u] = 0x80u;
+    bus.load_program_rom(rom, rom);
+    m68k::M68kContext ctx{};
+    ctx.reset(bus);
+    ctx.pc   = 0x000100u;
+    ctx.d[0] = 0x0055u;
+    ctx.a[0] = 0x00FF5200u;
+    m68k::M68kInterpreter interp(ctx, rom);
+    interp.set_write_watch(
+        [](void* user, u32 pc, u32 addr, u8 width, u32 val) noexcept {
+            static_cast<hal::PatchSystem*>(user)->notify_interpreter_write(pc, addr, width, val);
+        },
+        &ps);
+    (void)interp.step();
+    ps.sample_watches_post_frame(3u, bus);
+    CHECK(bus.read16(0xFF5200u) == 0x0055u);
+    CHECK(ps.recent_watch_events().size() == 2u);
+    const auto& ev2 = ps.recent_watch_events()[1];
+    CHECK(ev2.frame == 3u && ev2.old_value == 0x0090u && ev2.new_value == 0x0055u);
+    CHECK(ev2.has_write_pc && ev2.write_pc == 0x000100u);
+
+    // 4. Verify log file contains both `pc=recomp` and `pc=0x000100`
+    std::ifstream ifs(log_path);
+    std::string log_text((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    std::filesystem::remove(log_path, ec);
+    CHECK(log_text.find("pc=recomp") != std::string::npos);
+    CHECK(log_text.find("pc=0x000100") != std::string::npos);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -2525,6 +2600,7 @@ int main() {
     if (test_native_3v3_hud() != 0) return 1;
     if (test_patch_system_phase1() != 0) return 1;
     if (test_patch_system_phase2() != 0) return 1;
+    if (test_patch_system_phase3_watches() != 0) return 1;
     std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }

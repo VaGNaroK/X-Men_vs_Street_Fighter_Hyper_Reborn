@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 
@@ -165,10 +166,19 @@ void fnv1a_mix(u32& h, u32 v) noexcept {
 void PatchSystem::clear() noexcept {
     sections_.clear();
     state_ = Snapshot{};
+    watch_events_.clear();
 }
 
 void PatchSystem::reset_runtime_state() noexcept {
     state_ = Snapshot{};
+    for (auto& sec : sections_) {
+        for (auto& w : sec.watches) {
+            w.initialized = false;
+            w.last_value = 0u;
+            w.last_write_pc = 0u;
+            w.has_write_pc = false;
+        }
+    }
 }
 
 PatchParseResult PatchSystem::load_from_string(std::string_view ini_text) {
@@ -207,7 +217,7 @@ PatchParseResult PatchSystem::load_from_string(std::string_view ini_text) {
                         if (it != sections_.end()) {
                             current_sec = static_cast<std::size_t>(it - sections_.begin());
                         } else {
-                            sections_.push_back(PatchSection{std::string(sec_name), false, {}});
+                            sections_.push_back(PatchSection{std::string(sec_name), false, {}, {}});
                             current_sec = sections_.size() - 1u;
                         }
                     }
@@ -220,12 +230,38 @@ PatchParseResult PatchSystem::load_from_string(std::string_view ini_text) {
                 } else {
                     const std::string key = to_lower_copy(trim_sv(line.substr(0, eq)));
                     const std::string_view rhs = trim_sv(line.substr(eq + 1u));
-                    if (key != "patch") {
+                    if (key != "patch" && key != "watch") {
                         res.ok = false;
                         res.errors.push_back("line " + std::to_string(line_no) + ": unknown key '" + key + "'");
                     } else if (current_sec >= sections_.size()) {
                         res.ok = false;
-                        res.errors.push_back("line " + std::to_string(line_no) + ": 'patch' entry outside any [section]");
+                        res.errors.push_back("line " + std::to_string(line_no) + ": '" + key + "' entry outside any [section]");
+                    } else if (key == "watch") {
+                        const auto parts = split_csv(rhs);
+                        if (parts.size() < 2u || parts.size() > 3u) {
+                            res.ok = false;
+                            res.errors.push_back("line " + std::to_string(line_no) + ": watch requires 2 or 3 fields (address, type [, label])");
+                        } else {
+                            u64 addr64 = 0u;
+                            PatchValueType wtype = PatchValueType::U8;
+                            if (!parse_u64_token(parts[0], addr64) || addr64 > 0x00FFFFFFu) {
+                                res.ok = false;
+                                res.errors.push_back("line " + std::to_string(line_no) + ": invalid 24-bit watch address '" + std::string(parts[0]) + "'");
+                            } else if (!parse_value_type(parts[1], wtype)) {
+                                res.ok = false;
+                                res.errors.push_back("line " + std::to_string(line_no) + ": invalid watch type '" + std::string(parts[1]) + "'");
+                            } else if (wtype != PatchValueType::U8 && (addr64 & 1u) != 0u) {
+                                res.ok = false;
+                                res.errors.push_back("line " + std::to_string(line_no) + ": unaligned watch address '" + std::string(parts[0]) + "'");
+                            } else {
+                                WatchEntry we{};
+                                we.address = static_cast<u32>(addr64);
+                                we.type = wtype;
+                                we.label = (parts.size() == 3u) ? std::string(parts[2]) : std::string();
+                                we.line_number = line_no;
+                                sections_[current_sec].watches.push_back(std::move(we));
+                            }
+                        }
                     } else {
                         const auto parts = split_csv(rhs);
                         if (parts.size() != 4u && parts.size() != 8u) {
@@ -414,6 +450,101 @@ std::size_t PatchSystem::active_section_count() const noexcept {
 
 bool PatchSystem::any_active() const noexcept {
     return active_section_count() > 0u;
+}
+
+bool PatchSystem::any_watch_active() const noexcept {
+    for (const auto& sec : sections_) {
+        if (sec.enabled && !sec.watches.empty()) return true;
+    }
+    return false;
+}
+
+void PatchSystem::set_watch_log_path(const std::filesystem::path& path) {
+    watch_log_path_ = path;
+}
+
+void PatchSystem::notify_interpreter_write(u32 pc, u32 addr, u8 width_bytes, u32 /*val*/) noexcept {
+    const u32 w_start = addr & 0x00FFFFFFu;
+    const u32 w_end   = w_start + static_cast<u32>(width_bytes);
+    for (auto& sec : sections_) {
+        if (!sec.enabled) continue;
+        for (auto& w : sec.watches) {
+            const u32 sz = (w.type == PatchValueType::U8) ? 1u : ((w.type == PatchValueType::U16) ? 2u : 4u);
+            const u32 a_start = w.address;
+            const u32 a_end   = a_start + sz;
+            if (w_start < a_end && a_start < w_end) {
+                w.last_write_pc = pc & 0x00FFFFFFu;
+                w.has_write_pc  = true;
+            }
+        }
+    }
+}
+
+void PatchSystem::sample_watches_post_frame(u64 frame, const MemoryBus& bus) {
+    std::ofstream ofs;
+    auto ensure_log_open = [&]() -> bool {
+        if (watch_log_path_.empty()) return false;
+        if (!ofs.is_open()) {
+            if (watch_log_path_.has_parent_path()) {
+                std::error_code ec;
+                std::filesystem::create_directories(watch_log_path_.parent_path(), ec);
+            }
+            ofs.open(watch_log_path_, std::ios::app);
+        }
+        return ofs.is_open();
+    };
+
+    for (auto& sec : sections_) {
+        if (!sec.enabled) continue;
+        for (auto& w : sec.watches) {
+            const u32 cur = read_bus_typed(bus, w.address, w.type);
+            if (!w.initialized) {
+                w.initialized  = true;
+                w.last_value   = cur;
+                w.has_write_pc = false;
+                continue;
+            }
+            if (cur != w.last_value) {
+                WatchChangeEvent ev{};
+                ev.frame        = frame;
+                ev.address      = w.address;
+                ev.type         = w.type;
+                ev.old_value    = w.last_value;
+                ev.new_value    = cur;
+                ev.write_pc     = w.last_write_pc;
+                ev.has_write_pc = w.has_write_pc;
+                ev.label        = w.label;
+
+                if (watch_events_.size() >= 256u) {
+                    watch_events_.erase(watch_events_.begin());
+                }
+                watch_events_.push_back(ev);
+
+                if (ensure_log_open()) {
+                    const char* tstr = (w.type == PatchValueType::U8) ? "u8"
+                                     : ((w.type == PatchValueType::U16) ? "u16" : "u32");
+                    char line_buf[192]{};
+                    if (ev.has_write_pc) {
+                        std::snprintf(line_buf, sizeof(line_buf),
+                                      "frame=%llu addr=0x%06X type=%s old=0x%X new=0x%X pc=0x%06X%s%s\n",
+                                      static_cast<unsigned long long>(ev.frame), ev.address, tstr,
+                                      ev.old_value, ev.new_value, ev.write_pc,
+                                      ev.label.empty() ? "" : " label=", ev.label.c_str());
+                    } else {
+                        std::snprintf(line_buf, sizeof(line_buf),
+                                      "frame=%llu addr=0x%06X type=%s old=0x%X new=0x%X pc=recomp%s%s\n",
+                                      static_cast<unsigned long long>(ev.frame), ev.address, tstr,
+                                      ev.old_value, ev.new_value,
+                                      ev.label.empty() ? "" : " label=", ev.label.c_str());
+                    }
+                    ofs << line_buf;
+                }
+
+                w.last_value = cur;
+            }
+            w.has_write_pc = false;
+        }
+    }
 }
 
 void PatchSystem::render_badge_rgba(

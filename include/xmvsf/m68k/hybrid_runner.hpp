@@ -71,6 +71,7 @@ public:
 
     [[nodiscard]] M68kContext& ctx() noexcept { return ctx_; }
     [[nodiscard]] const M68kContext& ctx() const noexcept { return ctx_; }
+    [[nodiscard]] M68kInterpreter& interpreter() noexcept { return interp_; }
     [[nodiscard]] const HybridStats& stats() const noexcept { return stats_; }
 
 private:

@@ -96,9 +96,15 @@ void M68kInterpreter::write_ea(const EffectiveAddress& ea, OpSize sz, u32 val) n
         case EaKind::Usp:
             ctx_.usp = val;
             break;
-        default:
-            ctx_.mem_write(eval_ea_addr(ea, sz), sz, val);
+        default: {
+            const u32 addr = eval_ea_addr(ea, sz);
+            ctx_.mem_write(addr, sz, val);
+            if (write_watch_fn_) [[unlikely]] {
+                const u8 width = (sz == OpSize::Byte) ? 1u : ((sz == OpSize::Word) ? 2u : 4u);
+                write_watch_fn_(write_watch_user_, last_step_pc_, addr, width, val);
+            }
             break;
+        }
     }
 }
 
@@ -235,6 +241,7 @@ u32 M68kInterpreter::step(TraceCollector* trace) {
     }
 
     const u32 cur_pc = ctx_.pc & 0x00FFFFFFu;
+    last_step_pc_ = cur_pc;
     if (trace && trace->enabled) {
         trace->total_insns++;
         trace->pc_hits[cur_pc]++;

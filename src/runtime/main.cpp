@@ -593,7 +593,7 @@ int main(int argc, char** argv) {
         // 3v3 synergy: Training Mode must protect all 3 team members and report Assist damage.
         training_sys.bind_team_system(&mvc2_team);
 
-        // Spec 013: Declarative RAM Patch System (off by default; loaded from extracted/xmvsf_patches.ini)
+        // Spec 013: Declarative RAM Patch & Watch System (off by default; loaded from extracted/xmvsf_patches.ini)
         hal::PatchSystem patch_sys;
         {
             const fs::path patches_path = assets_dir / "xmvsf_patches.ini";
@@ -601,6 +601,7 @@ int main(int argc, char** argv) {
             for (const auto& perr : pres.errors) {
                 std::fprintf(stderr, "[Patches] %s: %s\n", patches_path.string().c_str(), perr.c_str());
             }
+            patch_sys.set_watch_log_path(assets_dir / "xmvsf_watches.log");
             patch_sys.sync_enabled_sections(rt_cfg.enabled_patch_sections);
             std::vector<std::string> sec_names;
             sec_names.reserve(patch_sys.section_count());
@@ -832,6 +833,15 @@ int main(int argc, char** argv) {
                         if (patch_sys.any_active()) {
                             patch_sys.apply_pre_frame(bus);
                         }
+                        if (patch_sys.any_watch_active()) {
+                            runner.interpreter().set_write_watch(
+                                [](void* user, u32 pc, u32 addr, u8 width, u32 val) noexcept {
+                                    static_cast<hal::PatchSystem*>(user)->notify_interpreter_write(pc, addr, width, val);
+                                },
+                                &patch_sys);
+                        } else {
+                            runner.interpreter().set_write_watch(nullptr, nullptr);
+                        }
                         runner.step_frame();
                         // Virtual Partner 2 is outside Capcom's 4 hardware fighter slots, so the
                         // native per-frame loops never tick it. The draw half runs inside the frame
@@ -847,6 +857,9 @@ int main(int argc, char** argv) {
                         secret_roster.post_frame(bus);
                         training_sys.post_frame(bus);
                         mvc2_team.post_frame(bus);
+                        if (patch_sys.any_watch_active()) {
+                            patch_sys.sample_watches_post_frame(frame + 1u, bus);
+                        }
                         if (audio_active) audio_sys.step_frame();
                         ++frame;
 
