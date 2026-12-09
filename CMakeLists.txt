@@ -40,6 +40,7 @@ add_library(cps2_hal STATIC
     src/hal/mvc2_team_system.cpp
     src/hal/overlay_menu.cpp
     src/hal/parry_system.cpp
+    src/hal/patch_system.cpp
     src/hal/ppu_regs.cpp
     src/hal/ppu_renderer.cpp
     src/hal/secret_roster.cpp

@@ -9,6 +9,7 @@
 #include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/overlay_menu.hpp"
 #include "xmvsf/hal/parry_system.hpp"
+#include "xmvsf/hal/patch_system.hpp"
 #include "xmvsf/hal/ppu_regs.hpp"
 #include "xmvsf/hal/ppu_renderer.hpp"
 #include "xmvsf/hal/secret_roster.hpp"
@@ -25,6 +26,7 @@
 #include <cassert>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -2316,6 +2318,95 @@ int test_native_3v3_hud() {
     return 0;
 }
 
+int test_patch_system_phase1() {
+    hal::MemoryBus bus;
+    hal::PatchSystem ps;
+
+    // 1. Missing file is clean & inactive (off by default, preserves pure Arcade)
+    const auto missing = ps.load_from_file(std::filesystem::temp_directory_path() / "xmvsf_no_such_patches.ini");
+    CHECK(missing.ok && missing.errors.empty());
+    CHECK(ps.section_count() == 0u && !ps.any_active());
+
+    // 2. Parse valid sections + invalid lines -> readable errors without crashing, valid entries still load!
+    const char* ini = R"(
+# Comment line
+patch = 0xFF4214, u8, freeze, 3 ; outside section -> error
+
+[bad_header
+[infinite_meter]
+patch = 0xFF4214, u8, freeze, 3
+patch = $FF4210, u16, freeze, 0x0090
+patch = 0xFF5200, u32, freeze, 0x12345678
+patch = 0xFF4215, u16, freeze, 1 ; unaligned u16 -> error
+patch = 0x001000, u8, freeze, 1  ; ROM address (non-writable) -> error
+patch = 0xFF4214, u8, freeze, 300 ; overflow u8 -> error
+patch = 0xFF4214, u64, freeze, 1 ; unknown type -> error
+patch = 0xFF4214, u8, bogus, 1   ; unknown mode -> error
+
+[one_shot]
+patch = 0xFF5102, u16, write_once, 42
+)";
+    const auto parsed = ps.load_from_string(ini);
+    CHECK(!parsed.ok);
+    CHECK(parsed.errors.size() == 7u);
+    CHECK(ps.section_count() == 2u);
+    CHECK(!ps.any_active()); // All sections start OFF by default!
+
+    // Disabled sections must never touch RAM
+    bus.write8(0xFF4214u, 0u);
+    bus.write16(0xFF5102u, 0u);
+    ps.apply_pre_frame(bus);
+    CHECK(bus.read8(0xFF4214u) == 0u);
+    CHECK(bus.read16(0xFF5102u) == 0u);
+
+    // 3. Freeze mode (u8, u16, u32): re-applies every frame even after game overwrites RAM
+    const u32 hash_off = ps.config_hash();
+    CHECK(ps.set_section_enabled("infinite_meter", true));
+    CHECK(ps.any_active());
+    CHECK(ps.config_hash() != hash_off);
+
+    ps.apply_pre_frame(bus);
+    CHECK(bus.read8(0xFF4214u) == 3u);
+    CHECK(bus.read16(0xFF4210u) == 0x0090u);
+    CHECK(bus.read32(0xFF5200u) == 0x12345678u);
+
+    // Game mutates RAM -> next apply_pre_frame freezes it back
+    bus.write8(0xFF4214u, 1u);
+    bus.write16(0xFF4210u, 0x0020u);
+    bus.write32(0xFF5200u, 0u);
+    ps.apply_pre_frame(bus);
+    CHECK(bus.read8(0xFF4214u) == 3u);
+    CHECK(bus.read16(0xFF4210u) == 0x0090u);
+    CHECK(bus.read32(0xFF5200u) == 0x12345678u);
+
+    // 4. WriteOnce mode: writes exactly once, respects subsequent game writes, and round-trips via Snapshot!
+    CHECK(ps.set_section_enabled("one_shot", true));
+    const auto snap_before = ps.capture();
+    ps.apply_pre_frame(bus);
+    CHECK(bus.read16(0xFF5102u) == 42u);
+    bus.write16(0xFF5102u, 99u);
+    ps.apply_pre_frame(bus);
+    CHECK(bus.read16(0xFF5102u) == 99u); // Must NOT overwrite again!
+
+    // Restore pre-write snapshot (simulating GGPO rollback) -> write_once fires again deterministically!
+    ps.restore(snap_before);
+    ps.apply_pre_frame(bus);
+    CHECK(bus.read16(0xFF5102u) == 42u);
+
+    // 5. File round-trip test
+    const std::filesystem::path pfile = std::filesystem::temp_directory_path() / "xmvsf_test_patches.ini";
+    {
+        std::ofstream ofs(pfile);
+        ofs << "[demo]\npatch = 0xFF4214, u8, freeze, 2\n";
+    }
+    const auto from_disk = ps.load_from_file(pfile);
+    std::error_code ec;
+    std::filesystem::remove(pfile, ec);
+    CHECK(from_disk.ok && from_disk.errors.empty());
+    CHECK(ps.section_count() == 1u && !ps.is_section_enabled("demo"));
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -2337,6 +2428,7 @@ int main() {
     if (test_button_config_menu() != 0) return 1;
     if (test_training_mode_pro() != 0) return 1;
     if (test_native_3v3_hud() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, Team Hyper, Machine Trace & Rollback tests passed!\n");
+    if (test_patch_system_phase1() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }
