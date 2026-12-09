@@ -2289,28 +2289,25 @@ void Mvc2TeamSystem::render_overlay_rgba(
             const auto& tm = state_.teams[static_cast<std::size_t>(p)];
             if (tm.pick3_stage == 0u) continue;
 
-            const int bx = (p == 0) ? (ox + 6) : (ox + kCps2NativeWidth - 150);
-            const int by = 198;
-            fill_rect(out_rgba, canvas_w, canvas_h, bx, by, 144, 22, Col4{10, 18, 44, 228});
-            const Col4 brd = (tm.pick3_stage == 2u) ? Col4{255, 212, 56, 255} : Col4{84, 228, 255, 230};
-            stroke_rect(out_rgba, canvas_w, canvas_h, bx, by, 144, 22, brd);
+            // Compact status pill directly beneath the 3 native ROM portrait cards (y=14..37)
+            // so the bottom row of the 16-character grid stays 100% unobstructed!
+            const int bx = (p == 0) ? (ox + 6) : (ox + kCps2NativeWidth - 120);
+            const int by = 40;
+            constexpr int kBw = 114;
+            constexpr int kBh = 11;
+            fill_rect(out_rgba, canvas_w, canvas_h, bx, by, kBw, kBh, Col4{10, 18, 44, 224});
+            const Col4 brd = (tm.dup_warn_timer > 0u)
+                ? Col4{255, 96, 96, 255}
+                : ((tm.pick3_stage == 2u) ? Col4{255, 212, 56, 255} : Col4{118, 255, 176, 240});
+            stroke_rect(out_rgba, canvas_w, canvas_h, bx, by, kBw, kBh, brd);
 
             if (tm.dup_warn_timer > 0u) {
-                draw_str5(out_rgba, canvas_w, canvas_h, bx + 6, by + 3, "PICK DIFFERENT 3RD!", Col4{255, 96, 96, 255});
+                draw_str5(out_rgba, canvas_w, canvas_h, bx + 6, by + 2, "PICK OTHER 3RD!", Col4{255, 96, 96, 255});
             } else if (tm.pick3_stage == 2u) {
-                draw_str5(out_rgba, canvas_w, canvas_h, bx + 6, by + 3, "PICK 3RD FIGHTER!", Col4{255, 236, 92, 255});
+                draw_str5(out_rgba, canvas_w, canvas_h, bx + 6, by + 2, "PICK 3RD FIGHTER!", Col4{255, 236, 92, 255});
             } else {
-                draw_str5(out_rgba, canvas_w, canvas_h, bx + 6, by + 3, "3V3 TEAM READY!", Col4{118, 255, 176, 255});
+                draw_str5(out_rgba, canvas_w, canvas_h, bx + 12, by + 2, "3V3 TEAM READY!", Col4{118, 255, 176, 255});
             }
-
-            char strip[48]{};
-            const char* n0 = char_short_name(tm.members[0].char_id, tm.members[0].is_shadow != 0u);
-            const char* n1 = char_short_name(tm.members[1].char_id, tm.members[1].is_shadow != 0u);
-            const char* n2 = (tm.pick3_stage >= 3u)
-                ? char_short_name(tm.members[2].char_id, tm.members[2].is_shadow != 0u)
-                : "???";
-            std::snprintf(strip, sizeof(strip), "1:%s 2:%s 3:%s", n0, n1, n2);
-            draw_str5(out_rgba, canvas_w, canvas_h, bx + 4, by + 13, strip, Col4{180, 238, 255, 255});
         }
         return;
     }
@@ -2327,13 +2324,14 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     std::vector<u16>& fb,
     std::span<Rgba8, kCps2PaletteColors> live_pal,
     std::span<const u8> obj_mask) const noexcept {
-    if (mode_ != TeamMode::Mvc2_3v3 || state_.in_battle == 0u || gfx_4bpp.empty()) return;
+    if (mode_ != TeamMode::Mvc2_3v3 || (state_.in_battle == 0u && state_.in_char_select == 0u) || gfx_4bpp.empty()) return;
     if (width < kCps2NativeWidth || height < kCps2NativeHeight) return;
     const std::size_t expected_px = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
     if (fb.size() < expected_px) return;
 
     // Auto-hide during Attract Mode / Opening Demo / Story (no active player joined).
-    if (bus.read8(kAddrActivePlayers) == 0u) return;
+    const u8 active_players = bus.read8(kAddrActivePlayers);
+    if (active_players == 0u) return;
 
     // ROM-verified Battle HUD portrait tile table (sub_00532C @ 0x00532C):
     // 3 horizontal 16x32 strips per char_id2 (0x00..0x24 even), base = 0x15400 + word[col], row stride = +0x10.
@@ -2480,6 +2478,141 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     };
 
     const int ox = (width - kCps2NativeWidth) / 2;
+
+    // ------------------------------------------------------------------------
+    // Character Select 3-Slot Visual Team Strip (Option 1 — MvC2 style!):
+    // Renders 3 crisp ROM portrait cards (36x24 each, y=14..37) in the upper
+    // P1/P2 panels showing Pick 1, Pick 2, and Pick 3 side-by-side without
+    // colliding with the central 16-character grid or SecretRoster (pal 248..251).
+    // ------------------------------------------------------------------------
+    if (state_.in_char_select != 0u) {
+        constexpr u8 kPalSelectFrame = 246u;
+        constexpr std::array<Rgba8, 8> kSelectFramePal = {{
+            Rgba8{ 17, 102, 255, 255}, // 0: Capcom royal-blue portrait backdrop
+            Rgba8{ 16,  30,  68, 255}, // 1: Dark navy empty slot backdrop
+            Rgba8{  0,   0,   0, 255}, // 2: Crisp black outer outline / shadow
+            Rgba8{ 72, 224, 255, 255}, // 3: Locked pick cyan border
+            Rgba8{255, 216,  56, 255}, // 4: Active Pick #3 gold border
+            Rgba8{118, 255, 176, 255}, // 5: 3v3 Team Ready green border
+            Rgba8{255, 255, 255, 255}, // 6: Bright white slot number / '?'
+            Rgba8{ 48,  84, 152, 255}  // 7: Subtle blue idle slot border
+        }};
+        for (std::size_t i = 0u; i < kSelectFramePal.size(); ++i) {
+            live_pal[static_cast<std::size_t>(kPalSelectFrame) * 16u + i] = kSelectFramePal[i];
+        }
+
+        const auto draw_card_glyph = [&](int gx, int gy, char ch, u8 fg_c) noexcept {
+            const auto& rows = glyph5(ch);
+            for (int ry = 0; ry < 7; ++ry) {
+                const u8 bits = rows[static_cast<std::size_t>(ry)];
+                for (int rx = 0; rx < 5; ++rx) {
+                    if ((bits & (0x10u >> rx)) != 0u) {
+                        put_fb_raw(gx + rx + 1, gy + ry + 1, kPalSelectFrame, 2u);
+                        put_fb_raw(gx + rx,     gy + ry,     kPalSelectFrame, fg_c);
+                    }
+                }
+            }
+        };
+
+        constexpr int kCardW = 36;
+        constexpr int kCardH = 24;
+        constexpr int kCardGap = 3;
+        constexpr int kCardY = 14;
+
+        for (int p = 0; p < 2; ++p) {
+            const u8 pbit = static_cast<u8>(1u << p);
+            if ((active_players & pbit) == 0u) continue;
+
+            const auto& tm = state_.teams[static_cast<std::size_t>(p)];
+            const u32 cur_base = kAddrCursorBase[static_cast<std::size_t>(p)];
+            const u8 locked_count = bus.read8(cur_base + 0x03u);
+
+            const int strip_x0 = (p == 0) ? (ox + 6) : (ox + kCps2NativeWidth - (kCardW * 3 + kCardGap * 2) - 6);
+
+            for (int slot = 0; slot < 3; ++slot) {
+                bool filled = false;
+                TeamMember slot_mem{};
+                if (slot == 0) {
+                    if (tm.pick3_stage >= 1u) {
+                        filled = true;
+                        slot_mem = tm.members[0];
+                    } else if (locked_count >= 1u) {
+                        filled = true;
+                        slot_mem.char_id = bus.read16(kAddrPointBase[static_cast<std::size_t>(p)] + kOffCharId2);
+                        slot_mem.alt_color = bus.read8(kAddrPointBase[static_cast<std::size_t>(p)] + kOffAltColor);
+                    }
+                } else if (slot == 1) {
+                    if (tm.pick3_stage >= 1u) {
+                        filled = true;
+                        slot_mem = tm.members[1];
+                    }
+                } else {
+                    if (tm.pick3_stage >= 3u) {
+                        filled = true;
+                        slot_mem = tm.members[2];
+                    }
+                }
+
+                const int cx0 = strip_x0 + slot * (kCardW + kCardGap);
+                const u8 bg_c = filled ? 0u : 1u;
+                u8 brd_c = 7u;
+                if (tm.pick3_stage >= 3u) {
+                    brd_c = 5u; // All 3 locked -> green!
+                } else if (slot == 2 && tm.pick3_stage == 2u) {
+                    brd_c = 4u; // Active Pick #3 prompt -> gold!
+                } else if (filled) {
+                    brd_c = 3u; // Locked pick -> cyan!
+                }
+
+                // Fill card backdrop + 1px black outer shadow + 1px accent border
+                for (int dy = 0; dy < kCardH; ++dy) {
+                    for (int dx = 0; dx < kCardW; ++dx) {
+                        const bool is_outer = (dx == 0 || dx == kCardW - 1 || dy == 0 || dy == kCardH - 1);
+                        const bool is_inner = (dx == 1 || dx == kCardW - 2 || dy == 1 || dy == kCardH - 2);
+                        const u8 c = is_outer ? 2u : (is_inner ? brd_c : bg_c);
+                        put_fb_raw(cx0 + dx, kCardY + dy, kPalSelectFrame, c);
+                    }
+                }
+
+                if (filled && slot_mem.char_id <= 0x0024u && (slot_mem.char_id & 1u) == 0u) {
+                    const u8 port_pal = static_cast<u8>(kPalPortBase + static_cast<u8>(p * 3 + slot)); // 240..245
+                    load_portrait_pal(slot_mem, port_pal, false);
+
+                    std::array<u32, 3> col_tiles = {0u, 0u, 0u};
+                    const u32 tbl_addr = kRomTblHudPortraits + (static_cast<u32>(slot_mem.char_id) << 3u);
+                    for (u32 col = 0u; col < 3u; ++col) {
+                        col_tiles[col] = kHudPortTileBase + static_cast<u32>(bus.read16(tbl_addr + col * 2u));
+                    }
+
+                    // Blit 48x32 ROM portrait cleanly scaled into the 32x20 interior of the card!
+                    constexpr int kInW = kCardW - 4; // 32px
+                    constexpr int kInH = kCardH - 4; // 20px
+                    for (int fy = 0; fy < kInH; ++fy) {
+                        const int sy = std::min(31, 2 + (fy * 28) / kInH);
+                        const u32 row = static_cast<u32>(sy >> 4);
+                        for (int fx = 0; fx < kInW; ++fx) {
+                            const int sx_raw = std::min(47, 2 + (fx * 44) / kInW);
+                            const int sx = (p == 0) ? sx_raw : (47 - sx_raw);
+                            const u32 col = static_cast<u32>(sx >> 4);
+                            const u32 base = col_tiles[col];
+                            if (base == 0u) continue;
+                            const u8 cidx = sample_tile_px(base + row * 0x10u, sx & 15, sy & 15);
+                            if (cidx != 15u) {
+                                put_fb_raw(cx0 + 2 + fx, kCardY + 2 + fy, port_pal, cidx);
+                            }
+                        }
+                    }
+                } else {
+                    // Empty slot: crisp centered '?'
+                    draw_card_glyph(cx0 + (kCardW - 5) / 2, kCardY + (kCardH - 7) / 2, '?', (slot == 2 && tm.pick3_stage == 2u) ? 4u : 6u);
+                }
+
+                // Crisp slot number badge ('1', '2', '3') in top-left corner of each card
+                draw_card_glyph(cx0 + 3, kCardY + 3, static_cast<char>('1' + slot), (slot == 2 && tm.pick3_stage == 2u) ? 4u : 6u);
+            }
+        }
+        return;
+    }
 
     // ------------------------------------------------------------------------
     // Authentic Single-Bar 3-Character Giant Super Flash Cut-In (y=32..95, 64px):
