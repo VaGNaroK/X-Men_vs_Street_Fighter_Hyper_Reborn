@@ -2583,15 +2583,15 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         };
 
         // Helper to draw a character's authentic Giant Super Portrait from ROM table 0x000FB396
-        // downscaled proportionally to 75% (48px tall, bottom-aligned at y=48..95 inside the 64px bar)
-        // and clipped cleanly to its own diagonal comic-book panel [clip_l(ry) .. clip_r(ry))!
+        // at full 64px vertical height (y=32..95, filling top-to-bottom with zero flat cut-off!)
+        // and 80% horizontal width, clipped cleanly to its own diagonal comic-book panel!
         // Because each panel aligns the character's FACE (front edge), excess capes/shoulders never
         // cover the neighboring teammates!
         constexpr int kSrcStride = 256;
-        constexpr int kScaleNum  = 3; // 75% proportional scale (64px -> 48px tall)
-        constexpr int kScaleDen  = 4;
-        constexpr int kDstH      = (kBarH * kScaleNum) / kScaleDen; // 48px
-        constexpr int kDstTopY   = kBarY + (kBarH - kDstH);         // y=48..95 (bottom-aligned)
+        constexpr int kScaleNumX = 4; // 80% horizontal width -> all 3 faces fit cleanly in 128px panels
+        constexpr int kScaleDenX = 5;
+        constexpr int kDstH      = kBarH; // Full 64px vertical height (y=32..95, 1:1 vertical pixels!)
+        constexpr int kDstTopY   = kBarY; // Touches exact top & bottom edges of Capcom's orange bar!
 
         const auto seam_slant = [&](int ry) noexcept -> int {
             // Subtle 16px comic-book diagonal slash across the 64px bar height
@@ -2695,8 +2695,8 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 }
             }
 
-            // Pass 3: crisp inverse-mapped 75% proportional blit clipped to this diagonal comic panel!
-            const int scaled_w = std::max(1, (port_w * kScaleNum) / kScaleDen);
+            // Pass 3: crisp inverse-mapped 80% H x 100% V blit clipped to this diagonal comic panel!
+            const int scaled_w = std::max(1, (port_w * kScaleNumX) / kScaleDenX);
             const int panel_w  = panel_base_r - panel_base_l;
             int draw_x0 = panel_base_l + (panel_w - scaled_w) / 2;
             if (scaled_w > panel_w) {
@@ -2711,14 +2711,13 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 const int slant = seam_slant(ry);
                 const int clip_l = has_left_seam  ? (panel_base_l + slant) : panel_base_l;
                 const int clip_r = has_right_seam ? (panel_base_r + slant) : panel_base_r;
-                const int sy = std::min(kBarH - 1, (dy * kScaleDen) / kScaleNum);
-                const std::size_t row_off = static_cast<std::size_t>(sy * kSrcStride);
+                const std::size_t row_off = static_cast<std::size_t>(dy * kSrcStride);
 
                 const int x_start = std::max(clip_l, draw_x0);
                 const int x_end   = std::min(clip_r, draw_x0 + scaled_w);
                 for (int dst_x = x_start; dst_x < x_end; ++dst_x) {
                     const int dx_local = dst_x - draw_x0;
-                    int sx = std::min(port_w - 1, (dx_local * kScaleDen) / kScaleNum);
+                    int sx = std::min(port_w - 1, (dx_local * kScaleDenX) / kScaleNumX);
                     if (flip_x) sx = (port_w - 1) - sx;
                     const u16 px_val = src_buf[row_off + static_cast<std::size_t>(sx)];
                     if (px_val != 0xFFFFu) {
