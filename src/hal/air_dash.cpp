@@ -9,32 +9,34 @@ namespace xmvsf::hal {
 
 namespace {
 
-// Verified CPS-2 M68k fighter RAM offsets (Spec 014 Section 4)
+// Verified CPS-2 M68k fighter RAM offsets (Spec 014 Section 4 & recomp_part_02.cpp:16780..16815)
 constexpr std::array<u32, 2> kAddrPointBase = {0x00FF4000u, 0x00FF4400u};
 constexpr u32 kAddrSuperFreeze  = 0x00FF500Au; // byte != 0 during global Super Freeze
 constexpr u32 kAddrBattleHudOn  = 0x00FFFA9Cu; // word != 0 when battle HUD is active
-constexpr u32 kAddrCameraX      = 0x00FF5124u; // word camera world X (fallback if 0)
+constexpr u32 kAddrCameraX      = 0x00FF5124u; // word camera world X
 
 constexpr u32 kOffActive        = 0x0000u; // byte
 constexpr u32 kOffPosX          = 0x000Cu; // word
-constexpr u32 kOffPosY          = 0x0010u; // word
+constexpr u32 kOffPosY          = 0x0010u; // word (CPS-2 screen-like Y: smaller = higher, larger = ground!)
 constexpr u32 kOffVelX          = 0x0014u; // long (16.16 fixed-point)
 constexpr u32 kOffAccX          = 0x0018u; // long (16.16 fixed-point)
-constexpr u32 kOffVelY          = 0x001Cu; // long (16.16 fixed-point)
-constexpr u32 kOffAccY          = 0x0020u; // long (16.16 fixed-point)
+constexpr u32 kOffVelY          = 0x001Cu; // long (16.16 fixed-point: NEGATIVE = UP, POSITIVE = DOWN!)
+constexpr u32 kOffAccY          = 0x0020u; // long (16.16 fixed-point: POSITIVE = downward gravity, e.g. +0xC000!)
 constexpr u32 kOffFacing        = 0x004Bu; // byte (0=right, 1=left)
 constexpr u32 kOffCharId2       = 0x0052u; // word (0x00..0x24 even)
 constexpr u32 kOffActionState   = 0x00A0u; // byte (0x2A=special/hyper, 0x1E=air recovery)
 constexpr u32 kOffAirState      = 0x00A4u; // byte (0=ground, 2=crouch, 4/6=airborne)
 constexpr u32 kOffHurtState     = 0x0100u; // word (!=0 when hurt/thrown)
 constexpr u32 kOffHitstun       = 0x0148u; // byte (!=0 in hitstun/blockstun)
+constexpr u32 kOffGroundY       = 0x0254u; // word fighter ground Y (00F08C: MOVE.W $254(A6), D0)
 
-// Spec 014 Section 5 physics constants (16.16 fixed-point px/frame)
+// Spec 014 physics constants (16.16 fixed-point px/frame, verified polarity from 00F060..00F082)
 constexpr i32 kFwdSpeedX        = 0x00088000; // +8.5 px/frame
 constexpr i32 kBackSpeedX       = 0x00078000; // +7.5 px/frame
 constexpr i32 kDiagSpeedX       = 0x00068000; // +6.5 px/frame
-constexpr i32 kDiagSpeedY       = 0x00050000; // +5.0 px/frame (upward positive in CPS-2)
-constexpr i32 kVertSpeedY       = 0x00068000; // +6.5 px/frame (pure up/down 8-way)
+constexpr i32 kDiagSpeedY       = 0x00058000; // 5.5 px/frame (negated for UP, positive for DOWN)
+constexpr i32 kVertSpeedY       = 0x00068000; // 6.5 px/frame (pure UP/DOWN 8-way)
+constexpr u32 kFallbackGravity  = 0x0000C000u; // Authentic Capcom +0.75 px/frame^2 downward gravity (00F064)
 
 [[nodiscard]] u8 attack_mask_for(const PlayerInput& inp) noexcept {
     u8 m = 0u;
@@ -47,8 +49,19 @@ constexpr i32 kVertSpeedY       = 0x00068000; // +6.5 px/frame (pure up/down 8-w
     return m;
 }
 
+[[nodiscard]] bool has_two_punches(const PlayerInput& inp) noexcept {
+    const int cnt = (inp.lp ? 1 : 0) + (inp.mp ? 1 : 0) + (inp.hp ? 1 : 0);
+    return cnt >= 2;
+}
+
 [[nodiscard]] bool is_airborne_state(u8 air_state) noexcept {
     return air_state == 4u || air_state == 6u;
+}
+
+void restore_gravity(MemoryBus& bus, u32 slot_base, AirDashSystem::PlayerState& ps) noexcept {
+    const u32 grav = (ps.saved_acc_y != 0u) ? ps.saved_acc_y : kFallbackGravity;
+    bus.write32(slot_base + kOffAccY, grav);
+    ps.saved_acc_y = 0u;
 }
 
 } // namespace
@@ -67,16 +80,19 @@ void AirDashSystem::apply_burst_velocity(MemoryBus& bus, u32 slot_base, const Pl
     i32 vx = 0;
     i32 vy = 0;
     const bool diagonal = (ps.dir_x != 0 && ps.dir_y != 0);
+    // In CPS-2 XMVSF (00F060..00F082), Y increases DOWNWARD:
+    //   dir_y > 0 (UP)   -> NEGATIVE vel_y
+    //   dir_y < 0 (DOWN) -> POSITIVE vel_y
     if (diagonal) {
         vx = (ps.dir_x > 0) ? kDiagSpeedX : -kDiagSpeedX;
-        vy = (ps.dir_y > 0) ? kDiagSpeedY : -kDiagSpeedY;
+        vy = (ps.dir_y > 0) ? -kDiagSpeedY : kDiagSpeedY;
     } else if (ps.dir_x != 0) {
         const u8 facing = bus.read8(slot_base + kOffFacing);
         const bool is_fwd = (facing == 0u) ? (ps.dir_x > 0) : (ps.dir_x < 0);
         const i32 spd = is_fwd ? kFwdSpeedX : kBackSpeedX;
         vx = (ps.dir_x > 0) ? spd : -spd;
     } else if (ps.dir_y != 0) {
-        vy = (ps.dir_y > 0) ? kVertSpeedY : -kVertSpeedY;
+        vy = (ps.dir_y > 0) ? -kVertSpeedY : kVertSpeedY;
     }
 
     bus.write32(slot_base + kOffVelX, static_cast<u32>(vx));
@@ -102,16 +118,19 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
         const i8 cur_dir_x = static_cast<i8>((inp.right ? 1 : 0) - (inp.left ? 1 : 0));
         const i8 cur_dir_y = static_cast<i8>((inp.up ? 1 : 0) - (inp.down ? 1 : 0));
         const u8 cur_atk   = attack_mask_for(inp);
-        const bool cur_3p  = ((inp.lp && inp.mp && inp.hp) || (inp.assist1 && !inp.assist2));
-        const bool rising_3p = cur_3p && (ps.prev_3p == 0u);
+        // Authentic MvC2/XMVSF Air Dash button chord: any 2 punches (PP) OR LB (3P/assist1 without assist2)
+        const bool cur_dash_btn = has_two_punches(inp) || (inp.assist1 && !inp.assist2);
+        const bool rising_dash_btn = cur_dash_btn && (ps.prev_3p == 0u);
         const u8 rising_atk = static_cast<u8>(cur_atk & ~ps.prev_atk_mask);
 
         if (!battle_live || bus.read8(slot_base + kOffActive) == 0u) {
+            if (ps.active_frames > 0u) restore_gravity(bus, slot_base, ps);
             ps.used = 0u;
             ps.active_frames = 0u;
             ps.elapsed = 0u;
             ps.prev_dir_x = cur_dir_x;
-            ps.prev_3p = cur_3p ? 1u : 0u;
+            ps.prev_dir_y = cur_dir_y;
+            ps.prev_3p = cur_dash_btn ? 1u : 0u;
             ps.prev_atk_mask = cur_atk;
             continue;
         }
@@ -121,7 +140,8 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
             ps.used = 0u;
             ps.active_frames = 0u;
             ps.prev_dir_x = cur_dir_x;
-            ps.prev_3p = cur_3p ? 1u : 0u;
+            ps.prev_dir_y = cur_dir_y;
+            ps.prev_3p = cur_dash_btn ? 1u : 0u;
             ps.prev_atk_mask = cur_atk;
             continue;
         }
@@ -133,20 +153,24 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
 
         // Landing resets the 1-per-jump air dash quota immediately.
         if (air_state == 0u || air_state == 2u) {
+            if (ps.active_frames > 0u) restore_gravity(bus, slot_base, ps);
             ps.used = 0u;
             ps.active_frames = 0u;
             ps.elapsed = 0u;
             ps.last_tap_dir = 0;
+            ps.last_tap_dy = 0;
             ps.tap_timer = 0u;
             ps.prev_dir_x = cur_dir_x;
-            ps.prev_3p = cur_3p ? 1u : 0u;
+            ps.prev_dir_y = cur_dir_y;
+            ps.prev_3p = cur_dash_btn ? 1u : 0u;
             ps.prev_atk_mask = cur_atk;
             continue;
         }
 
         if (super_freeze) {
             ps.prev_dir_x = cur_dir_x;
-            ps.prev_3p = cur_3p ? 1u : 0u;
+            ps.prev_dir_y = cur_dir_y;
+            ps.prev_3p = cur_dash_btn ? 1u : 0u;
             ps.prev_atk_mask = cur_atk;
             continue;
         }
@@ -156,43 +180,58 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
         // Active air dash burst management & attack-cancel check
         if (ps.active_frames > 0u) {
             if (stunned_or_special) {
+                restore_gravity(bus, slot_base, ps);
                 ps.active_frames = 0u;
                 ps.elapsed = 0u;
             } else if (ps.elapsed >= kCancelMinFrame && rising_atk != 0u) {
-                // Cancel cleanly into air normal/special, retaining 50% horizontal momentum
+                // Cancel cleanly into air normal/special, retaining 50% horizontal momentum & restoring gravity!
                 const i32 cur_vx = static_cast<i32>(bus.read32(slot_base + kOffVelX));
                 bus.write32(slot_base + kOffVelX, static_cast<u32>(cur_vx / 2));
+                restore_gravity(bus, slot_base, ps);
                 ps.active_frames = 0u;
                 ps.elapsed = 0u;
             }
             ps.prev_dir_x = cur_dir_x;
-            ps.prev_3p = cur_3p ? 1u : 0u;
+            ps.prev_dir_y = cur_dir_y;
+            ps.prev_3p = cur_dash_btn ? 1u : 0u;
             ps.prev_atk_mask = cur_atk;
             continue;
         }
 
         // Check new air dash trigger when airborne and eligible
         if (is_airborne_state(air_state) && !stunned_or_special && ps.used == 0u) {
-            // 1. Double-tap horizontal detection (F -> neutral -> F or B -> neutral -> B)
             bool triggered = false;
             i8 trig_x = 0;
             i8 trig_y = 0;
 
-            if (cur_dir_x != 0 && ps.prev_dir_x == 0) {
-                if (ps.tap_timer > 0u && ps.last_tap_dir == cur_dir_x) {
+            // 1. Double-tap detection:
+            //    - 2-Way: F -> neutral -> F or B -> neutral -> B
+            //    - 8-Way: any directional tap -> neutral -> same direction (including diagonals UF/DF/U/D!)
+            const bool cur_has_dir  = (mode_ == AirDashMode::EightWay)
+                ? (cur_dir_x != 0 || cur_dir_y != 0)
+                : (cur_dir_x != 0);
+            const bool prev_neutral = (mode_ == AirDashMode::EightWay)
+                ? (ps.prev_dir_x == 0 && ps.prev_dir_y == 0)
+                : (ps.prev_dir_x == 0);
+            const i8 tap_y = (mode_ == AirDashMode::EightWay) ? cur_dir_y : 0;
+
+            if (cur_has_dir && prev_neutral) {
+                if (ps.tap_timer > 0u && ps.last_tap_dir == cur_dir_x && ps.last_tap_dy == tap_y) {
                     triggered = true;
                     trig_x = cur_dir_x;
-                    trig_y = (mode_ == AirDashMode::EightWay) ? cur_dir_y : 0;
+                    trig_y = tap_y;
                     ps.tap_timer = 0u;
                     ps.last_tap_dir = 0;
+                    ps.last_tap_dy = 0;
                 } else {
                     ps.last_tap_dir = cur_dir_x;
+                    ps.last_tap_dy = tap_y;
                     ps.tap_timer = kTapWindow;
                 }
             }
 
-            // 2. 3P (LB) + direction shortcut
-            if (!triggered && rising_3p) {
+            // 2. PP (any 2 punches) or LB (3P) + direction shortcut (exact Magneto/Storm 8-Way feel!)
+            if (!triggered && rising_dash_btn) {
                 if (mode_ == AirDashMode::TwoWay) {
                     if (cur_dir_x != 0) {
                         triggered = true;
@@ -200,7 +239,7 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                         trig_y = 0;
                     }
                 } else {
-                    // 8-Way: any direction, or neutral defaults to forward!
+                    // 8-Way: any of the 8 directions, or neutral defaults to forward!
                     if (cur_dir_x != 0 || cur_dir_y != 0) {
                         triggered = true;
                         trig_x = cur_dir_x;
@@ -218,6 +257,8 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 const u8 facing = bus.read8(slot_base + kOffFacing);
                 const bool is_back_only = (trig_y == 0) &&
                     ((facing == 0u && trig_x < 0) || (facing != 0u && trig_x > 0));
+                ps.saved_acc_y   = bus.read32(slot_base + kOffAccY);
+                if (ps.saved_acc_y == 0u) ps.saved_acc_y = kFallbackGravity;
                 ps.used          = 1u;
                 ps.dir_x         = trig_x;
                 ps.dir_y         = trig_y;
@@ -233,7 +274,8 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
         }
 
         ps.prev_dir_x = cur_dir_x;
-        ps.prev_3p = cur_3p ? 1u : 0u;
+        ps.prev_dir_y = cur_dir_y;
+        ps.prev_3p = cur_dash_btn ? 1u : 0u;
         ps.prev_atk_mask = cur_atk;
     }
 }
@@ -252,8 +294,14 @@ void AirDashSystem::post_frame(MemoryBus& bus) noexcept {
         const u16 hurt      = bus.read16(slot_base + kOffHurtState);
         const u8  hitstun   = bus.read8(slot_base + kOffHitstun);
 
+        // Stop early and restore gravity if landing, stunned, or dashing down into the floor
+        const u16 pos_y    = bus.read16(slot_base + kOffPosY);
+        const u16 ground_y = bus.read16(slot_base + kOffGroundY);
+        const bool hit_floor = (ps.dir_y < 0 && ground_y != 0u && pos_y + 8u >= ground_y);
+
         if (!is_airborne_state(air_state) || hurt != 0u || hitstun != 0u ||
-            action == 0x2Au || action == 0x1Eu) {
+            action == 0x2Au || action == 0x1Eu || hit_floor) {
+            restore_gravity(bus, slot_base, ps);
             ps.active_frames = 0u;
             ps.elapsed = 0u;
             continue;
@@ -265,9 +313,10 @@ void AirDashSystem::post_frame(MemoryBus& bus) noexcept {
         ++ps.elapsed;
         --ps.active_frames;
         if (ps.active_frames == 0u) {
-            // Smooth exit: retain 50% horizontal velocity and let Capcom's native gravity take over
+            // Smooth exit: retain 50% horizontal velocity and RESTORE Capcom's native gravity!
             const i32 cur_vx = static_cast<i32>(bus.read32(slot_base + kOffVelX));
             bus.write32(slot_base + kOffVelX, static_cast<u32>(cur_vx / 2));
+            restore_gravity(bus, slot_base, ps);
         }
     }
 }
@@ -311,9 +360,9 @@ void AirDashSystem::render_overlay_rgba(
         const int radius = 6 + age * 2;
         const u8 alpha = static_cast<u8>(std::max(0, 230 - age * 18));
 
-        // Convert world coordinates to screen coordinates (CPS-2 Y=0 is ground bottom, ~208px)
+        // CPS-2 $10(A6) is top-down Y (ground ~204, air ~60..160); offset -36 centers on torso
         const int sx = ox + (static_cast<int>(ps.vfx_x) - cam_x);
-        const int sy = 180 - static_cast<int>(ps.vfx_y);
+        const int sy = std::clamp(static_cast<int>(ps.vfx_y) - 36, 20, canvas_h - 20);
 
         // Crisp Capcom-style cyan/gold wind-ring oval behind launch point
         for (int dy = -radius; dy <= radius; ++dy) {

@@ -2788,6 +2788,8 @@ int test_air_dash_phase1() {
         bus.write16(0x00FF4000u + 0x10u, 60u);    // Y
         bus.write32(0x00FF4000u + 0x14u, 0u);     // VelX
         bus.write32(0x00FF4000u + 0x1Cu, 0u);     // VelY
+        bus.write32(0x00FF4000u + 0x20u, 0x0000C000u); // Authentic Capcom downward gravity (+0xC000)
+        bus.write16(0x00FF4000u + 0x254u, 204u);  // Ground Y
         bus.write8(0x00FF4000u + 0x4Bu, facing);  // Facing
         bus.write16(0x00FF4000u + 0x52u, char_id);
         bus.write8(0x00FF4000u + 0xA0u, 0u);      // Normal action
@@ -2841,14 +2843,16 @@ int test_air_dash_phase1() {
     CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) > 0);
     CHECK(bus.read32(0x00FF4000u + 0x1Cu) == 0u);
 
-    // 4. Attack cancel after kCancelMinFrame retains 50% forward velocity and ends burst early
+    // 4. Attack cancel after kCancelMinFrame retains 50% forward velocity AND restores gravity!
     ad.post_frame(bus); // elapsed=1
     ad.pre_frame(bus); ad.post_frame(bus); // elapsed=2
+    CHECK(bus.read32(0x00FF4000u + 0x20u) == 0u); // Zero gravity during burst
     const i32 full_vx = static_cast<i32>(bus.read32(0x00FF4000u + 0x14u));
     bus.input().p1.hp = true; // j.HP cancel!
     ad.pre_frame(bus);
     CHECK(ad.player(0).active_frames == 0u);
     CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == full_vx / 2);
+    CHECK(bus.read32(0x00FF4000u + 0x20u) == 0x0000C000u); // Gravity restored (no mid-air float!)
 
     // 5. 1-per-jump limit: cannot air dash again until landing ($A4 == 0)
     bus.input().p1.hp = false;
@@ -2860,7 +2864,7 @@ int test_air_dash_phase1() {
     ad.pre_frame(bus);
     CHECK(ad.player(0).used == 0u);
 
-    // 6. 8-Way 3P + Up-Forward diagonal on Wolverine (0x0000) + Snapshot capture/restore
+    // 6. 8-Way 3P + Up-Forward diagonal on Wolverine (0x0000) -> NEGATIVE vel_y (upward in CPS-2!) + Snapshot
     ad.set_mode(hal::AirDashMode::EightWay);
     setup_p1(0x0000u /* Wolverine */, 6u /* Super Jump */);
     bus.input().p1.right = true;
@@ -2869,7 +2873,33 @@ int test_air_dash_phase1() {
     ad.pre_frame(bus);
     CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
     CHECK(ad.player(0).dir_x == 1 && ad.player(0).dir_y == 1);
-    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x1Cu)) > 0); // Upward velocity!
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x1Cu)) < 0); // Upward velocity in CPS-2 is negative!
+
+    // Also verify PP (LP+MP) + Down-Forward diagonal -> POSITIVE vel_y (downward in CPS-2!) & natural gravity restore
+    ad.reset();
+    setup_p1(0x000Au /* Sabretooth */, 4u);
+    bus.input().p1.right = true;
+    bus.input().p1.down = true;
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
+    CHECK(ad.player(0).dir_x == 1 && ad.player(0).dir_y == -1);
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x1Cu)) > 0); // Downward velocity in CPS-2 is positive!
+    for (int f = 0; f < static_cast<int>(hal::AirDashSystem::kForwardFrames); ++f) {
+        ad.post_frame(bus);
+        ad.pre_frame(bus);
+    }
+    CHECK(ad.player(0).active_frames == 0u);
+    CHECK(bus.read32(0x00FF4000u + 0x20u) == 0x0000C000u); // Gravity restored on natural completion!
+
+    // Re-trigger for Snapshot round-trip check
+    ad.reset();
+    setup_p1(0x0000u, 6u);
+    bus.input().p1.right = true;
+    bus.input().p1.up = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
 
     const auto snap = ad.capture();
     ad.reset();

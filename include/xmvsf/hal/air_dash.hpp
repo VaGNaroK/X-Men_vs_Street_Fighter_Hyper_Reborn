@@ -35,10 +35,13 @@ public:
         i8  dir_x         = 0;  ///< Burst direction X (-1, 0, +1)
         i8  dir_y         = 0;  ///< Burst direction Y (-1=down, 0=horiz, +1=up)
         i8  last_tap_dir  = 0;  ///< Last horizontal tap direction (-1, 0, +1)
+        i8  last_tap_dy   = 0;  ///< Last vertical tap direction (-1, 0, +1) for 8-Way diagonal double-tap
         u8  tap_timer     = 0u; ///< Remaining frames in double-tap window
         i8  prev_dir_x    = 0;  ///< Previous frame horizontal input (-1, 0, +1)
-        u8  prev_3p       = 0u; ///< Previous frame 3P/LB trigger state (for rising-edge detect)
+        i8  prev_dir_y    = 0;  ///< Previous frame vertical input (-1, 0, +1)
+        u8  prev_3p       = 0u; ///< Previous frame PP/3P/LB trigger state (for rising-edge detect)
         u8  prev_atk_mask = 0u; ///< Previous frame 6-button attack bitmask (for cancel detect)
+        u32 saved_acc_y   = 0u; ///< Saved Capcom $20(A6) gravity restored on dash end/cancel!
         u8  vfx_timer     = 0u; ///< Remaining frames of output-only launch VFX
         u16 vfx_x         = 0u; ///< World X at dash launch (for VFX placement)
         u16 vfx_y         = 0u; ///< World Y at dash launch (for VFX placement)

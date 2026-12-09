@@ -232,10 +232,13 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
             append_raw(&p.dir_x, sizeof(p.dir_x));
             append_raw(&p.dir_y, sizeof(p.dir_y));
             append_raw(&p.last_tap_dir, sizeof(p.last_tap_dir));
+            append_raw(&p.last_tap_dy, sizeof(p.last_tap_dy));
             append_raw(&p.tap_timer, sizeof(p.tap_timer));
             append_raw(&p.prev_dir_x, sizeof(p.prev_dir_x));
+            append_raw(&p.prev_dir_y, sizeof(p.prev_dir_y));
             append_raw(&p.prev_3p, sizeof(p.prev_3p));
             append_raw(&p.prev_atk_mask, sizeof(p.prev_atk_mask));
+            append_raw(&p.saved_acc_y, sizeof(p.saved_acc_y));
             append_raw(&p.vfx_timer, sizeof(p.vfx_timer));
             append_raw(&p.vfx_x, sizeof(p.vfx_x));
             append_raw(&p.vfx_y, sizeof(p.vfx_y));
