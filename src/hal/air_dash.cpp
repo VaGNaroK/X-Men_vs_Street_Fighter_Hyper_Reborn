@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 #include "xmvsf/hal/memory_bus.hpp"
 
@@ -18,6 +19,12 @@ constexpr u32 kAddrCameraX      = 0x00FF5124u; // word camera world X
 constexpr u32 kOffActive        = 0x0000u; // byte
 constexpr u32 kOffPosX          = 0x000Cu; // word
 constexpr u32 kOffPosY          = 0x0010u; // word (CPS-2 screen-like Y: smaller = higher, larger = ground!)
+
+// Wind-lane VFX (cosmetic, render only): lanes trail the fighter opposite to the dash direction
+constexpr double kWindTrailPx      = 22.0;
+constexpr double kWindBaseLen      = 12.0;
+constexpr double kWindGrowPerFrame = 2.0;
+constexpr std::array<double, 3> kWindLanes = {-8.0, 0.0, 8.0};
 constexpr u32 kOffVelX          = 0x0014u; // long (16.16 fixed-point)
 constexpr u32 kOffAccX          = 0x0018u; // long (16.16 fixed-point)
 constexpr u32 kOffVelY          = 0x001Cu; // long (16.16 fixed-point: NEGATIVE = UP, POSITIVE = DOWN!)
@@ -388,26 +395,43 @@ void AirDashSystem::render_overlay_rgba(
         }
 
         const int age = static_cast<int>(kVfxFrames - ps.vfx_timer);
-        const int radius = 6 + age * 2;
         const u8 alpha = static_cast<u8>(std::max(0, 230 - age * 18));
 
         // Exact CPS-2 world-to-screen projection matching TrainingSystem::collect_collision_boxes!
-        const int sx = ox + (static_cast<i32>(static_cast<i16>(ps.vfx_x)) - cam_x) + xoffs;
-        const int sy = (static_cast<i32>(static_cast<i16>(ps.vfx_y)) - cam_y) + yoffs - 42;
+        // Anchored on the fighter's CURRENT position, not the launch point.
+        const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
+        const i32 cur_y = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosY)));
+        const int body_x = ox + (cur_x - cam_x) + xoffs;
+        const int body_y = (cur_y - cam_y) + yoffs - 42;
 
-        // Crisp Capcom-style cyan/gold wind-ring oval behind launch point
-        for (int dy = -radius; dy <= radius; ++dy) {
-            for (int dx = -radius / 2; dx <= radius / 2; ++dx) {
-                const int dist2 = dx * dx * 4 + dy * dy;
-                const int r2_out = radius * radius;
-                const int r2_in  = std::max(0, (radius - 2) * (radius - 2));
-                if (dist2 <= r2_out && dist2 >= r2_in) {
-                    const bool core = (dist2 >= ((radius - 1) * (radius - 1)));
-                    if (core) {
+        const double dir_len = std::sqrt(static_cast<double>(ps.vfx_dir_x * ps.vfx_dir_x +
+                                                             ps.vfx_dir_y * ps.vfx_dir_y));
+        if (dir_len == 0.0) continue;
+        const double nx = static_cast<double>(ps.vfx_dir_x) / dir_len;
+        const double ny = static_cast<double>(ps.vfx_dir_y) / dir_len;
+
+        // Trail behind the fighter: opposite to the dash direction (back dash -> lanes in front)
+        const int sx = body_x - static_cast<int>(std::lround(nx * kWindTrailPx));
+        const int sy = body_y - static_cast<int>(std::lround(ny * kWindTrailPx));
+        const double length = kWindBaseLen + static_cast<double>(age) * kWindGrowPerFrame;
+        const int reach = static_cast<int>(length) + 2;
+
+        // Three parallel wind lanes along the dash axis; the leading tip is gold, the rest cyan
+        for (int dy = -reach; dy <= reach; ++dy) {
+            for (int dx = -reach; dx <= reach; ++dx) {
+                const double fx = static_cast<double>(dx);
+                const double fy = static_cast<double>(dy);
+                const double u = fx * nx + fy * ny;
+                const double v = -fx * ny + fy * nx;
+                if (u < -length || u > length) continue;
+                for (const double lane : kWindLanes) {
+                    if (std::abs(v - lane) > 1.0) continue;
+                    if (u >= length - 4.0) {
                         put_px(sx + dx, sy + dy, 255u, 248u, 168u, alpha);
                     } else {
                         put_px(sx + dx, sy + dy, 72u, 232u, 255u, alpha);
                     }
+                    break;
                 }
             }
         }

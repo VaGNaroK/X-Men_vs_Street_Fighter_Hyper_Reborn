@@ -2953,6 +2953,28 @@ int test_air_dash_phase1() {
         if (vfx_rgba[i] > 0u) { saw_vfx = true; break; }
     }
     CHECK(saw_vfx);
+
+    // 9. Wind-lane VFX follows the fighter's CURRENT position (not the launch point)
+    const auto vfx_centroid_x = [&]() {
+        std::vector<u8> rgba;
+        ad.render_overlay_rgba(bus, 384, 224, rgba, true);
+        double sum = 0.0;
+        std::size_t count = 0u;
+        for (int y = 0; y < 224; ++y) {
+            for (int x = 0; x < 384; ++x) {
+                if (rgba[(static_cast<std::size_t>(y) * 384u + static_cast<std::size_t>(x)) * 4u + 3u] > 0u) {
+                    sum += x;
+                    ++count;
+                }
+            }
+        }
+        return count ? sum / static_cast<double>(count) : -1.0;
+    };
+    const double centroid_before = vfx_centroid_x();
+    bus.write16(0x00FF400Cu, static_cast<u16>(bus.read16(0x00FF400Cu) + 40u));
+    const double centroid_after = vfx_centroid_x();
+    CHECK(centroid_before >= 0.0 && centroid_after >= 0.0);
+    CHECK(centroid_after - centroid_before > 20.0);
     return 0;
 }
 
