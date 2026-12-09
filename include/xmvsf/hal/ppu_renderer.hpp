@@ -100,6 +100,28 @@ public:
         bool clear_canvas = true,
         int highlight_index = -1) const;
 
+    /// Renders a decoded `gfx_4bpp` 16x16 CPS-2 tile grid into an RGBA8 overlay (`Spec 013 RF-10`).
+    /// Strictly output-only (zero writes to VRAM/CRAM/Work RAM).
+    static void render_tile_viewer_rgba(
+        std::span<const u8> gfx_4bpp,
+        std::span<const Rgba8, kCps2PaletteColors> live_palette,
+        u32 base_tile,
+        u8 pal_index,
+        int width,
+        int height,
+        std::vector<u8>& out_rgba,
+        bool clear_canvas = true);
+
+    /// Renders a live CRAM / `live_pal` palette viewer (32 subpalettes x 16 colors per page, `Spec 013 RF-11`).
+    /// `page`: 0=OBJ(0..31), 1=SC1(32..63), 2=SC2(64..95), 3=SC3(96..127), 4=HOST(224..255).
+    static void render_palette_viewer_rgba(
+        std::span<const Rgba8, kCps2PaletteColors> live_palette,
+        int page,
+        int width,
+        int height,
+        std::vector<u8>& out_rgba,
+        bool clear_canvas = true);
+
     /// Per-pixel priority & OBJ occupancy buffer from the last `render_frame()` call.
     /// Bit 7 (`0x80`) is set on every pixel claimed by an OBJ sprite (fighters, projectiles, combo numbers, native HUD).
     [[nodiscard]] std::span<const u8> prio_buffer() const noexcept { return prio_buf_; }

@@ -830,4 +830,136 @@ void PpuRenderer::render_sprite_inspector_rgba(
     draw_str3x5(5, 4, hdr, 255u, 236u, 96u);
 }
 
+void PpuRenderer::render_tile_viewer_rgba(
+    std::span<const u8> gfx_4bpp,
+    std::span<const Rgba8, kCps2PaletteColors> live_palette,
+    u32 base_tile,
+    u8 pal_index,
+    int width,
+    int height,
+    std::vector<u8>& out_rgba,
+    bool clear_canvas) {
+    if (width <= 0 || height <= 0) return;
+    const std::size_t needed = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u;
+    if (clear_canvas || out_rgba.size() != needed) {
+        out_rgba.assign(needed, 0u);
+    }
+
+    auto put_px = [&](int x, int y, u8 r, u8 g, u8 b, u8 a) noexcept {
+        if (x < 0 || x >= width || y < 0 || y >= height) return;
+        const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4u;
+        out_rgba[off + 0u] = r;
+        out_rgba[off + 1u] = g;
+        out_rgba[off + 2u] = b;
+        out_rgba[off + 3u] = a;
+    };
+
+    // Centered modal panel (16 cols x 10 rows of 16x16 tiles = 256x160 grid)
+    constexpr int kCols = 16;
+    constexpr int kRows = 10;
+    const int panel_w = kCols * 17 + 12; // 284 px
+    const int panel_h = kRows * 17 + 24; // 194 px
+    const int px0 = std::max(0, (width - panel_w) / 2);
+    const int py0 = std::max(0, (height - panel_h) / 2);
+
+    for (int y = 0; y < panel_h; ++y) {
+        for (int x = 0; x < panel_w; ++x) {
+            const bool brd = (x == 0 || y == 0 || x == panel_w - 1 || y == panel_h - 1);
+            if (brd) put_px(px0 + x, py0 + y, 72u, 208u, 255u, 240u);
+            else     put_px(px0 + x, py0 + y, 10u, 14u, 28u, 232u);
+        }
+    }
+
+    const std::size_t pal_base = static_cast<std::size_t>(pal_index) * 16u;
+    const int gx0 = px0 + 6;
+    const int gy0 = py0 + 18;
+    for (int row = 0; row < kRows; ++row) {
+        for (int col = 0; col < kCols; ++col) {
+            const u32 tile_code = base_tile + static_cast<u32>(row * kCols + col);
+            const int tx0 = gx0 + col * 17;
+            const int ty0 = gy0 + row * 17;
+            for (int py = 0; py < 16; ++py) {
+                for (int px = 0; px < 16; ++px) {
+                    const u8 cidx = sample_sprite_tile16(gfx_4bpp, tile_code, px, py);
+                    if (cidx == 15u) {
+                        put_px(tx0 + px, ty0 + py, 20u, 26u, 44u, 235u);
+                    } else {
+                        const Rgba8 c = live_palette[pal_base + cidx];
+                        put_px(tx0 + px, ty0 + py, c.r, c.g, c.b, 255u);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void PpuRenderer::render_palette_viewer_rgba(
+    std::span<const Rgba8, kCps2PaletteColors> live_palette,
+    int page,
+    int width,
+    int height,
+    std::vector<u8>& out_rgba,
+    bool clear_canvas) {
+    if (width <= 0 || height <= 0) return;
+    const std::size_t needed = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u;
+    if (clear_canvas || out_rgba.size() != needed) {
+        out_rgba.assign(needed, 0u);
+    }
+
+    auto put_px = [&](int x, int y, u8 r, u8 g, u8 b, u8 a) noexcept {
+        if (x < 0 || x >= width || y < 0 || y >= height) return;
+        const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)) * 4u;
+        out_rgba[off + 0u] = r;
+        out_rgba[off + 1u] = g;
+        out_rgba[off + 2u] = b;
+        out_rgba[off + 3u] = a;
+    };
+
+    const int clamped_page = std::clamp(page, 0, 4);
+    const std::size_t start_pal = (clamped_page == 4) ? 224u : static_cast<std::size_t>(clamped_page) * 32u;
+
+    // 32 subpalettes x 16 colors (each swatch 10x5 px, 1px gap -> 176x192 grid)
+    constexpr int kSwW = 10;
+    constexpr int kSwH = 5;
+    const int panel_w = 16 * (kSwW + 1) + 28; // 204 px
+    const int panel_h = 32 * (kSwH + 1) + 18; // 210 px
+    const int px0 = std::max(0, (width - panel_w) / 2);
+    const int py0 = std::max(0, (height - panel_h) / 2);
+
+    for (int y = 0; y < panel_h; ++y) {
+        for (int x = 0; x < panel_w; ++x) {
+            const bool brd = (x == 0 || y == 0 || x == panel_w - 1 || y == panel_h - 1);
+            if (brd) put_px(px0 + x, py0 + y, 255u, 208u, 64u, 240u);
+            else     put_px(px0 + x, py0 + y, 10u, 14u, 28u, 236u);
+        }
+    }
+
+    const int gx0 = px0 + 22;
+    const int gy0 = py0 + 12;
+    for (int row = 0; row < 32; ++row) {
+        const std::size_t pal_off = (start_pal + static_cast<std::size_t>(row)) * 16u;
+        const int ry0 = gy0 + row * (kSwH + 1);
+        // Subtle 4-row group marker on left gutter
+        const u8 g_col = ((row & 3) == 0) ? 220u : 96u;
+        for (int y = 1; y < kSwH - 1; ++y) {
+            put_px(px0 + 6, ry0 + y, g_col, g_col, 255u, 220u);
+            put_px(px0 + 7, ry0 + y, g_col, g_col, 255u, 220u);
+        }
+        for (int col = 0; col < 16; ++col) {
+            const Rgba8 c = live_palette[pal_off + static_cast<std::size_t>(col)];
+            const int rx0 = gx0 + col * (kSwW + 1);
+            for (int y = 0; y < kSwH; ++y) {
+                for (int x = 0; x < kSwW; ++x) {
+                    if (col == 15) {
+                        const bool chk = ((x ^ y) & 2) != 0;
+                        put_px(rx0 + x, ry0 + y, chk ? 60u : 28u, chk ? 60u : 28u, chk ? 72u : 40u, 255u);
+                    } else {
+                        put_px(rx0 + x, ry0 + y, c.r, c.g, c.b, 255u);
+                    }
+                }
+            }
+        }
+    }
+}
+
 } // namespace xmvsf::hal

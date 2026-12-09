@@ -617,6 +617,11 @@ int main(int argc, char** argv) {
         int test_pulse_frames = 0;
         bool obj_inspector_on = false;
         int obj_inspector_hl  = -1;
+        bool tile_viewer_on   = false;
+        u32 tile_viewer_base  = 0x15400u;
+        u8 tile_viewer_pal    = 12u;
+        bool pal_viewer_on    = false;
+        int pal_viewer_page   = 0;
 
         auto apply_and_save_cfg = [&]() {
             const int new_w = rt_cfg.widescreen ? 480 : hal::kCps2NativeWidth;
@@ -742,6 +747,32 @@ int main(int argc, char** argv) {
                                 std::printf("[ObjInspector] %s (highlight=%d, suppressed=%zu)\n",
                                             obj_inspector_on ? "ON" : "OFF", obj_inspector_hl,
                                             renderer.suppressed_sprite_count());
+                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_6) {
+                                tile_viewer_on = !tile_viewer_on;
+                                if (tile_viewer_on) pal_viewer_on = false;
+                                std::printf("[TileViewer] %s (base=0x%05X pal=%u)\n",
+                                            tile_viewer_on ? "ON" : "OFF", tile_viewer_base,
+                                            static_cast<unsigned>(tile_viewer_pal));
+                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_7) {
+                                pal_viewer_on = !pal_viewer_on;
+                                if (pal_viewer_on) tile_viewer_on = false;
+                                std::printf("[PaletteViewer] %s (page=%d)\n",
+                                            pal_viewer_on ? "ON" : "OFF", pal_viewer_page);
+                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && tile_viewer_on &&
+                                       (sym == SDLK_LEFTBRACKET || sym == SDLK_RIGHTBRACKET)) {
+                                if (sym == SDLK_RIGHTBRACKET) tile_viewer_base = (tile_viewer_base + 0x100u) & 0x3FF00u;
+                                else tile_viewer_base = (tile_viewer_base >= 0x100u) ? (tile_viewer_base - 0x100u) : 0u;
+                                std::printf("[TileViewer] base=0x%05X pal=%u\n", tile_viewer_base,
+                                            static_cast<unsigned>(tile_viewer_pal));
+                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && tile_viewer_on &&
+                                       (sym == SDLK_MINUS || sym == SDLK_EQUALS)) {
+                                tile_viewer_pal = static_cast<u8>((static_cast<int>(tile_viewer_pal) + (sym == SDLK_EQUALS ? 1 : 255)) & 0xFF);
+                                std::printf("[TileViewer] base=0x%05X pal=%u\n", tile_viewer_base,
+                                            static_cast<unsigned>(tile_viewer_pal));
+                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && pal_viewer_on &&
+                                       (sym == SDLK_LEFTBRACKET || sym == SDLK_RIGHTBRACKET)) {
+                                pal_viewer_page = (pal_viewer_page + (sym == SDLK_RIGHTBRACKET ? 1 : 4)) % 5;
+                                std::printf("[PaletteViewer] page=%d\n", pal_viewer_page);
                             } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && obj_inspector_on &&
                                        (sym == SDLK_LEFTBRACKET || sym == SDLK_RIGHTBRACKET)) {
                                 const auto sps = renderer.inspect_active_sprites(bus, logical_w, logical_h);
@@ -982,7 +1013,8 @@ int main(int argc, char** argv) {
                     video.upload_overlay_rgba(overlay_rgba, hal::OverlayMenu::kCanvasWidth, hal::OverlayMenu::kCanvasHeight);
                 } else if (secret_roster.needs_overlay() || parry_sys.needs_overlay() ||
                            training_sys.needs_overlay() || mvc2_team.needs_overlay() ||
-                           patch_sys.any_active() || obj_inspector_on) {
+                           patch_sys.any_active() || obj_inspector_on ||
+                           tile_viewer_on || pal_viewer_on) {
                     bool cleared = false;
                     if (secret_roster.needs_overlay()) {
                         secret_roster.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, true);
@@ -1002,6 +1034,16 @@ int main(int argc, char** argv) {
                     }
                     if (obj_inspector_on) {
                         renderer.render_sprite_inspector_rgba(bus, logical_w, logical_h, overlay_rgba, !cleared, obj_inspector_hl);
+                        cleared = true;
+                    }
+                    if (tile_viewer_on) {
+                        hal::PpuRenderer::render_tile_viewer_rgba(
+                            gfx_4bpp, live_pal, tile_viewer_base, tile_viewer_pal,
+                            logical_w, logical_h, overlay_rgba, !cleared);
+                        cleared = true;
+                    } else if (pal_viewer_on) {
+                        hal::PpuRenderer::render_palette_viewer_rgba(
+                            live_pal, pal_viewer_page, logical_w, logical_h, overlay_rgba, !cleared);
                         cleared = true;
                     }
                     if (patch_sys.any_active()) {

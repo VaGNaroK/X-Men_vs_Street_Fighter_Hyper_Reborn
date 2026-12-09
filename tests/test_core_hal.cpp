@@ -2682,6 +2682,50 @@ int test_obj_sprite_inspector_and_suppress() {
     return 0;
 }
 
+int test_tile_and_palette_viewers() {
+    std::vector<u8> gfx_4bpp(256u * 128u, 0x22u);
+    std::array<hal::Rgba8, hal::kCps2PaletteColors> live_pal{};
+    live_pal[12u * 16u + 2u] = hal::Rgba8{240u, 80u, 40u, 255u};
+    live_pal[244u * 16u + 6u] = hal::Rgba8{0u, 240u, 0u, 255u};
+
+    // RF-10: Tile Viewer decodes gfx_4bpp tile with selected subpalette 12
+    std::vector<u8> tv_rgba;
+    hal::PpuRenderer::render_tile_viewer_rgba(gfx_4bpp, live_pal, 0u, 12u, 384, 224, tv_rgba, true);
+    CHECK(tv_rgba.size() == 384u * 224u * 4u);
+    bool saw_tile_color = false;
+    for (std::size_t i = 0u; i < tv_rgba.size(); i += 4u) {
+        if (tv_rgba[i] == 240u && tv_rgba[i + 1u] == 80u && tv_rgba[i + 2u] == 40u) {
+            saw_tile_color = true;
+            break;
+        }
+    }
+    CHECK(saw_tile_color);
+
+    // RF-11: Palette Viewer renders CRAM page 0 (pal 12) and Host LUT page 4 (pal 244)
+    std::vector<u8> pv_rgba;
+    hal::PpuRenderer::render_palette_viewer_rgba(live_pal, 0, 384, 224, pv_rgba, true);
+    CHECK(pv_rgba.size() == 384u * 224u * 4u);
+    bool saw_pal12 = false;
+    for (std::size_t i = 0u; i < pv_rgba.size(); i += 4u) {
+        if (pv_rgba[i] == 240u && pv_rgba[i + 1u] == 80u && pv_rgba[i + 2u] == 40u) {
+            saw_pal12 = true;
+            break;
+        }
+    }
+    CHECK(saw_pal12);
+
+    hal::PpuRenderer::render_palette_viewer_rgba(live_pal, 4, 384, 224, pv_rgba, true);
+    bool saw_pal244 = false;
+    for (std::size_t i = 0u; i < pv_rgba.size(); i += 4u) {
+        if (pv_rgba[i] == 0u && pv_rgba[i + 1u] == 240u && pv_rgba[i + 2u] == 0u) {
+            saw_pal244 = true;
+            break;
+        }
+    }
+    CHECK(saw_pal244);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -2708,6 +2752,7 @@ int main() {
     if (test_patch_system_phase3_watches() != 0) return 1;
     if (test_ppu_layers_and_json_capture() != 0) return 1;
     if (test_obj_sprite_inspector_and_suppress() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, Team Hyper, Machine Trace & Rollback tests passed!\n");
+    if (test_tile_and_palette_viewers() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }
