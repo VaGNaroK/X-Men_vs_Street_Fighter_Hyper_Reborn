@@ -1,112 +1,114 @@
 # X-Men vs. Street Fighter: Hyper Reborn `v0.1.0-alpha.1`
 
-> **Alpha Status (`v0.1.0-alpha.1`):** This project is currently in **Alpha** — fully playable end-to-end, actively evolving, and open for community testing and bug reports! Use the **"Reportar Bug (GitHub)"** button inside the Launcher (or open a [GitHub Issue](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) to report any gameplay, visual, or platform issues.
+**🇧🇷 Português** | [🇺🇸 English](README.en.md)
 
-A **Clean-Room Native C++20 PC Port & Static Recompilation Engine** for *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961023`), expanded with **Marvel vs. Capcom 2–style 3v3 teams**, **Universal Air Dash**, **Street Fighter III: 3rd Strike Parry**, **Training Mode Pro**, **Secret Roster**, **Widescreen & CRT shaders**, **Visual Debug Toolkit**, **Clean-Room GUI Launcher**, and **100% bit-exact GGPO Rollback determinism**.
+> **Status Alpha (`v0.1.0-alpha.1`):** Este projeto está atualmente em fase **Alpha** — 100% jogável de ponta a ponta, em evolução ativa e aberto para testes e relatos de bugs da comunidade! Use o botão **"Reportar Bug (GitHub)"** dentro do Launcher (ou abra uma [Issue no GitHub](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) para reportar qualquer problema de gameplay, visual ou de plataforma.
 
-> **Legal / Clean-Room Notice:** This repository contains **zero** proprietary Capcom ROMs, encryption keys (`.key`), graphics, audio samples, or generated game C++ code (`recomp_out/`). You must supply your own legally owned *X-Men vs. Street Fighter* (`xmvsf` / Euro `961023`) arcade ROM dump to extract assets and generate the local native C++20 build.
+Um **Port Nativo Clean-Room em C++20 e Motor de Recompilação Estática** para *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961023`), expandido com **times 3v3 estilo Marvel vs. Capcom 2**, **Dash Aéreo Universal**, **Parry de Street Fighter III: 3rd Strike**, **Modo Treino Pro**, **Personagens Secretos**, **Widescreen e shaders CRT**, **Toolkit Visual de Depuração**, **Launcher Gráfico Clean-Room** e **determinismo GGPO Rollback 100% bit-exact**.
 
----
-
-## Key Features
-
-### Native CPS-2 Recompilation & Hardware Accuracy
-- **Static M68k → C++20 Recompiler (`xmvsf_recomp`):** Translates thousands of 68000 functions into native C++20 with hybrid interpreter fallback (`99.9%+` native execution at `59.64 Hz`).
-- **Accurate CPS-2 PPU & Raster IRQs:** Scroll 1 (`8×8`), Scroll 2 (`16×16` + rowscroll), Scroll 3 (`32×32`), multi-tile OBJ sprites with hardware priority interleaving, and scanline-accurate Level 4 Raster IRQs.
-- **Real Z80 + Capcom QSound DSP Audio:** Full 16-channel QSound PCM/ADPCM spatial audio driven by the native Z80 sound CPU.
-- **100% Bit-Exact GGPO Rollback (`cps2_net`):** Deterministic full-machine snapshots (`M68k + HAL + EEPROM + Z80 + QSound + 3v3 + Parry + SecretRoster`), verified under 8-frame rollback well within the `16.77 ms` frame budget.
-
-### Hyper Reborn Gameplay Modes
-- **3v3 MvC2 Team Mode (`--3v3`):**
-  - 3-pick team selection, 0-frame reserve multiplexing, off-screen recoverable red-HP regen, and 3-member KO auto-promotion.
-  - **Signature Assists:** `LK+MK` (Assist 1) and `MK+HK` (Assist 2) using Capcom's verified per-character Variable Counter moves.
-  - **Direct Manual Tag-In & Macros:** Quick tap `LB`/`LT` = `3P` Dash / `3K` Super Jump (with 0-frame airborne `LB` Tri-Dash); hold `LB`/`LT` (`≥ 12f`) = Direct Tag-In to `A1`/`A2`.
-  - **2- & 3-Character Team Hyper Combo:** Press `LB+LT` with 2 or 3 Super Stocks to unleash synchronized multi-character Hyper Combos with a **3-in-1 diagonal comic-book Super Flash Cut-In** inside Capcom's single `64px` orange bar.
-  - **Native 3v3 Arcade HUD & Character Select:** Renders the 3rd life bar (matching Capcom's slanted parallelogram + segmented gray KO/empty track), authentic 45° lightning-slash ROM mini-portraits with native OBJ layer priority, and 3-slot visual team cards on Character Select.
-- **Universal Air Dash (`--air-dash off|2way|8way`):** Optional `2-Way (F/B)` or `8-Way MvC2` air dash (double-tap, `PP + dir`, or `LB + dir` with punch suppression, attack-cancel, and camera-projected wind-ring VFX) for fighters without a native air dash, while keeping Storm, Rogue, Magneto, Chun-Li, M. Bison, and Zero Chun-Li 100% untouched.
-- **SF3: 3rd Strike Parry System:** Tap Forward (High/Mid/Air) or Down (Low) for authentic frame-accurate parries with blue spark VFX, hitstop, and meter gain (`Classic`, `Easy`, or `Off`).
-- **Secret Roster:** Access **Zero Chun-Li** (`LEFT` on Akuma) and **Shadow** (`RIGHT` on Akuma, with obsidian silhouette & glowing visor palette overrides) directly on the native character select grid.
-- **Training Mode Pro:** Infinite timer & P2 HP refill, live **Hitbox/Hurtbox/Pushbox Viewer**, **Input History**, **Frame Data HUD** (Startup / Active / Frame Advantage), and **P2 Dummy Record & Loop** (`F9` / `F10`).
-- **Clean-Room GUI Launcher (`./xmvsf-launcher`):** Modern **CustomTkinter** launcher (with automatic Tkinter fallback) — pick a ROM `.zip` or folder (auto-detects `.key`), prepare assets in an isolated user folder, select `3v3`/`2v2`, `Air Dash`, `Fullscreen`, `Training`, launch, and generate sanitized Clean-Room GitHub bug reports.
-- **Memory Patch & Visual Debug Toolkit:** Declarative RAM patches (`extracted/xmvsf_patches.ini`), address watches, PPU layer toggles (`Shift+1..4`), OBJ sprite inspector (`Shift+5`, `Shift+0`), `gfx_4bpp` tile viewer (`Shift+6`), live CRAM palette viewer (`Shift+7`), and paired PPM+JSON frame captures (`F12`).
-- **Modern Frontend & Quality of Life:**
-  - SDL2 + OpenGL 3.3 renderer with **CRT / Scanlines**, **Nearest / Bilinear / Sharp Bilinear** filtering, and **4:3 / Native / Stretch / Widescreen (`480×224`)** aspect options.
-  - **6-Language Pause & Quick Settings Menu** (`EN`, `PT`, `ES`, `FR`, `DE`, `IT`) with interactive **P1/P2 Button Config** and automatic INI persistence (`extracted/xmvsf_config.ini`).
+> **Aviso Legal / Clean-Room:** Este repositório contém **zero** ROMs proprietárias da Capcom, chaves de criptografia (`.key`), gráficos, samples de áudio ou código C++ gerado a partir da ROM (`recomp_out/`). Você deve fornecer seu próprio dump legal da ROM de arcade *X-Men vs. Street Fighter* (`xmvsf` / Euro `961023`) para extrair os assets e jogar.
 
 ---
 
-## Specifications (Spec-Driven Development)
+## Principais Recursos
 
-All major systems are documented under [`specs/`](specs/):
+### Recompilação Nativa CPS-2 e Precisão de Hardware
+- **Recompilador Estático M68k → C++20 (`xmvsf_recomp`):** Traduz milhares de funções do Motorola 68000 para C++20 nativo com fallback híbrido para interpretador (`99,9%+` de execução nativa a `59,64 Hz`).
+- **PPU CPS-2 e IRQs de Raster Precisos:** Scroll 1 (`8×8`), Scroll 2 (`16×16` + rowscroll), Scroll 3 (`32×32`), sprites OBJ multi-tile com intercalação de prioridade por hardware e interrupções Raster Level 4 precisas por scanline.
+- **Áudio Real Z80 + Capcom QSound DSP:** Áudio espacial completo de 16 canais PCM/ADPCM conduzido pela CPU de som Z80 nativa.
+- **GGPO Rollback 100% Bit-Exact (`cps2_net`):** Snapshots determinísticos de máquina inteira (`M68k + HAL + EEPROM + Z80 + QSound + 3v3 + Parry + SecretRoster + AirDash`), validados sob rollback de 8 frames bem abaixo do orçamento de `16,77 ms`.
 
-| Spec | Module |
+### Modos de Jogo Hyper Reborn
+- **Modo 3v3 MvC2 (`--3v3`):**
+  - Seleção de 3 personagens, multiplexação de reservas em 0 frames, regeneração de vida vermelha fora da tela e promoção automática em KO dos 3 membros.
+  - **Assists Assinatura:** `LK+MK` (Assist 1) e `MK+HK` (Assist 2) usando os golpes Variable Counter oficiais de cada personagem.
+  - **Tag Manual Direto e Macros:** Toque rápido em `LB`/`LT` = `3P` Dash / `3K` Super Jump (com Tri-Dash aéreo em 0 frames); segurar `LB`/`LT` (`≥ 12f`) = Tag direto para `A1`/`A2`.
+  - **Especial Triplo / Duplo (Team Hyper Combo):** Pressione `LB+LT` com 2 ou 3 barras de Super para disparar Hyper Combos sincronizados com **Cut-In 3-em-1 em painéis diagonais estilo HQ** dentro da barra laranja única de `64px` da Capcom.
+  - **HUD Arcade 3v3 Nativo e Tela de Seleção:** Renderiza a 3ª barra de vida (paralelogramo inclinado idêntico ao da Capcom + fundo cinza segmentado no vazio/KO), mini-retratos diagonais estilo raio com prioridade de camada OBJ (lutadores e combos aéreos passam na frente do HUD) e 3 cards visuais do time na seleção de personagem.
+- **Dash Aéreo Universal (`--air-dash off|2way|8way`):** Dash aéreo opcional em `2-Way (F/B)` ou `8-Way MvC2` (toque duplo, `PP + direção` ou `LB + direção` sem disparar soco acidental, cancelamento em ataque aéreo e anel de vento projetado pela câmera) para personagens sem dash aéreo nativo, mantendo Storm, Rogue, Magneto, Chun-Li, M. Bison e Zero Chun-Li 100% originais.
+- **Sistema de Parry SF3: 3rd Strike:** Toque para Frente (Alto/Médio/Aéreo) ou Baixo (Baixo) para parries precisos com faísca azul, hitstop e ganho de barra (`Clássico`, `Fácil` ou `Desligado`).
+- **Personagens Secretos:** Acesso a **Zero Chun-Li** (`ESQUERDA` no Akuma) e **Shadow** (`DIREITA` no Akuma, com silhueta escura e visor brilhante) direto na grade de seleção nativa.
+- **Modo Treino Pro:** Tempo infinito e regeneração de vida do P2, **Visualizador de Hitboxes/Hurtboxes/Pushboxes**, **Histórico de Inputs**, **HUD de Frame Data** (Startup / Active / Vantagem) e **Gravação/Loop do Dummy P2** (`F9` / `F10`).
+- **Launcher Gráfico Clean-Room (`./xmvsf-launcher`):** Interface moderna em **CustomTkinter** (com fallback automático para Tkinter) — escolha a ROM `.zip` ou pasta (detecta `.key` automaticamente), extrai em pasta isolada do usuário sem alterar o repositório, seleciona `3v3`/`2v2`, `Dash Aéreo`, `Tela Cheia`, `Treino`, inicia o jogo e gera relatórios Clean-Room para o GitHub Issues.
+- **Toolkit de Patches de RAM e Depuração Visual:** Patches declarativos (`extracted/xmvsf_patches.ini`), watches de endereço, alternância de camadas PPU (`Shift+1..4`), inspetor de sprites OBJ (`Shift+5`, `Shift+0`), visualizador de tiles `gfx_4bpp` (`Shift+6`), visualizador de paletas CRAM (`Shift+7`) e capturas pareadas PPM+JSON (`F12`).
+- **Frontend Moderno e Qualidade de Vida:**
+  - Renderizador SDL2 + OpenGL 3.3 com **CRT / Scanlines**, filtros **Nearest / Bilinear / Sharp Bilinear** e proporções **4:3 / Nativo / Esticado / Widescreen (`480×224`)**.
+  - **Menu de Pausa em 6 Idiomas** (`EN`, `PT`, `ES`, `FR`, `DE`, `IT`) com **Configuração Interativa de Botões P1/P2** e salvamento automático (`extracted/xmvsf_config.ini`).
+
+---
+
+## Especificações (Spec-Driven Development)
+
+Todos os sistemas principais estão documentados em [`specs/`](specs/):
+
+| Spec | Módulo |
 | :--- | :--- |
-| `001-core-cps2-port` | CPS-2 decryption, GFX planar decode, M68k recompiler, PPU, Z80/QSound, SDL2+GL3 runtime |
-| `002-pause-menu-and-config` | Pause menu, 6-language UI localization, INI config persistence |
-| `003-secret-roster` | Native select-screen slots & battle palette overrides for Shadow & Zero Chun-Li |
-| `004-sf3-parry` | Street Fighter III: 3rd Strike Parry mechanics, hitstop, and camera-projected ring VFX |
-| `005-udp-rollback-netplay` | Deterministic `FullMachineState` snapshots, CRC-32 verification, GGPO rollback manager |
-| `006-training-mode` | Training Mode core (infinite timer, P2 HP refill, meter refill) |
-| `007-mvc2-3v3-assists` | 3v3 team multiplexer, 3-pick select, assists, direct hold-tag, 3-member KO promotion |
-| `008-mvc2-team-hyper-combo` | 2- & 3-character simultaneous Team Hyper Combos + virtual 3rd fighter slot |
-| `009-machine-trace` | Deterministic binary machine telemetry & trace viewer (`xmvsf_trace_view`) |
-| `010-button-config-menu` | Interactive keyboard & USB gamepad remapping menu |
-| `011-training-mode-pro` | Hitbox viewer, input history, frame data HUD, P2 dummy record/playback |
-| `012-native-3v3-hud` | Native CPS-2 framebuffer 3rd life bar & 45° lightning-slash ROM mini-portraits |
-| `013-memory-patch-debug` | Declarative RAM patches, watches, PPU layer toggles, OBJ inspector, tile/palette viewers & PPM+JSON capture |
-| `014-universal-air-dash` | Optional 2-Way / 8-Way Universal Air Dash with native exclusion list, gravity restore & GGPO snapshot |
-| `015-user-launcher` | Clean-Room CustomTkinter GUI Launcher + Linux `.AppImage` & Windows Portable `.exe` packaging |
+| `001-core-cps2-port` | Decriptografia CPS-2, decodificação GFX planar, recompilador M68k, PPU, Z80/QSound, runtime SDL2+GL3 |
+| `002-pause-menu-and-config` | Menu de pausa, localização em 6 idiomas e persistência de configuração INI |
+| `003-secret-roster` | Slots nativos na seleção e overrides de paleta em batalha para Shadow e Zero Chun-Li |
+| `004-sf3-parry` | Mecânica de Parry do SF3: 3rd Strike, hitstop e anel visual projetado pela câmera |
+| `005-udp-rollback-netplay` | Snapshots determinísticos `FullMachineState`, verificação CRC-32 e gerenciador GGPO Rollback |
+| `006-training-mode` | Base do Modo Treino (tempo infinito, recarga de vida e barra) |
+| `007-mvc2-3v3-assists` | Multiplexador 3v3, seleção de 3 lutadores, assists, tag manual segurado e promoção por KO |
+| `008-mvc2-team-hyper-combo` | Especiais combinados de 2 e 3 personagens simultâneos + 3º slot virtual |
+| `009-machine-trace` | Telemetria binária determinística e visualizador de trace (`xmvsf_trace_view`) |
+| `010-button-config-menu` | Menu interativo de mapeamento de teclado e controle USB |
+| `011-training-mode-pro` | Visualizador de hitboxes, histórico de inputs, HUD de frame data e gravação/loop do P2 |
+| `012-native-3v3-hud` | 3ª barra de vida nativa no framebuffer CPS-2 e mini-retratos diagonais da ROM |
+| `013-memory-patch-debug` | Patches declarativos de RAM, watches, toggles de camada PPU, inspetor OBJ, viewers de tile/paleta e captura PPM+JSON |
+| `014-universal-air-dash` | Dash Aéreo Universal `2-Way` / `8-Way` com exclusão de nativos, restauração de gravidade e snapshot GGPO |
+| `015-user-launcher` | Launcher Gráfico Clean-Room em CustomTkinter + empacotamento portátil Linux `.AppImage` e Windows `.exe` |
 
 ---
 
-## Building & Running (Linux)
+## Compilando e Executando (Linux)
 
-### 1. Dependencies
-- C++20 compiler (`g++` 12+ or `clang++` 15+)
-- `cmake` (≥ 3.20), `ninja-build` (or `make`), `pkg-config`
-- `SDL2` development libraries (`libsdl2-dev`) and OpenGL (`libgl-dev`)
+### 1. Dependências
+- Compilador C++20 (`g++` 12+ ou `clang++` 15+)
+- `cmake` (≥ 3.20), `ninja-build` (ou `make`), `pkg-config`
+- Bibliotecas de desenvolvimento `SDL2` (`libsdl2-dev`) e OpenGL (`libgl-dev`)
 
-### 2. Configure & Build Tools
+### 2. Configurar e Compilar as Ferramentas
 ```bash
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-### 3. Extract Your Legally Owned ROM Assets
-Place your `xmvsf` (Euro `961023`) ROM files + `xmvsf.key` in a local directory (e.g., `./roms/`), then run:
+### 3. Extrair os Assets da Sua ROM Legal
+Coloque os arquivos da ROM `xmvsf` (Euro `961023`) + `xmvsf.key` em uma pasta local (ex.: `./roms/`) e execute:
 ```bash
 ./build/xmvsf_extract --rom-dir ./roms --out-dir extracted
 ```
 
-### 4. Generate Native C++20 Recompilation & Rebuild Runtime
+### 4. Gerar a Recompilação Estática C++20 e Recompilar o Runtime
 ```bash
 ./build/xmvsf_recomp --assets extracted --out-dir recomp_out
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
-### 5. Run the Game (CLI or GUI Launcher)
+### 5. Executar o Jogo (Launcher Gráfico ou CLI)
 ```bash
-# Modern CustomTkinter GUI Launcher (recommended for testers!)
+# Launcher Gráfico Moderno em CustomTkinter (recomendado para testes!)
 ./xmvsf-launcher
 
-# Or run directly via CLI:
+# Ou executar diretamente via terminal:
 ./build/xmvsf_runtime --assets extracted --3v3 --air-dash 8way
 ```
 
-### 6. Build Clean-Room Portable Distributions (Alpha Releases)
-Portable builds compile with `-DXMVSF_ENABLE_RECOMP=OFF` and contain **zero** Capcom ROMs, keys, or generated C++:
+### 6. Gerar Distribuições Portáteis Clean-Room (Releases Alpha)
+As compilações portáteis usam `-DXMVSF_ENABLE_RECOMP=OFF` e contêm **zero** ROMs, chaves ou código C++ gerado da Capcom:
 ```bash
 # Linux x86_64 AppImage -> dist/XMVSF-Hyper-Reborn-v0.1.0-alpha.1-x86_64.AppImage
 ./packaging/build_appimage.sh
 ```
 ```powershell
-# Windows x64 Portable (.exe) -> dist\XMVSF-Hyper-Reborn-v0.1.0-alpha.1-win64-portable.zip
+# Windows x64 Portátil (.exe) -> dist\XMVSF-Hyper-Reborn-v0.1.0-alpha.1-win64-portable.zip
 .\packaging\build_windows_portable.ps1
 ```
-Automated **GitHub Actions** builds for both **Linux `.AppImage`** and **Windows Portable `.exe`** are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml).
+Os builds automáticos no **GitHub Actions** para **Linux `.AppImage`** e **Windows Portátil `.exe`** estão configurados em [`.github/workflows/release.yml`](.github/workflows/release.yml).
 
-### 7. Run Tests & Rollback Determinism Benchmark
+### 7. Executar Testes e Benchmark de Determinismo Rollback
 ```bash
 ctest --test-dir build --output-on-failure
 ./build/xmvsf_rollback_bench --assets extracted
@@ -114,18 +116,18 @@ ctest --test-dir build --output-on-failure
 
 ---
 
-## Controls & Hotkeys
+## Controles e Atalhos
 
-| Action | P1 Keyboard | USB Gamepad (XInput / X360) |
+| Ação | Teclado P1 | Controle USB (XInput / X360) |
 | :--- | :--- | :--- |
-| Movement | `W` `A` `S` `D` | D-Pad / Left Stick |
-| Punches (`LP` / `MP` / `HP`) | `J` / `K` / `L` | `X` / `Y` / `RB` |
-| Kicks (`LK` / `MK` / `HK`) | `U` / `I` / `O` | `A` / `B` / `RT` |
-| 3P Macro / Hold Tag `A1` | `Q` | `LB` (Tap = `3P`, Hold = Tag `A1`) |
-| 3K Macro / Hold Tag `A2` | `E` | `LT` (Tap = `3K`, Hold = Tag `A2`) |
+| Movimento | `W` `A` `S` `D` | D-Pad / Analógico Esquerdo |
+| Socos (`LP` / `MP` / `HP`) | `J` / `K` / `L` | `X` / `Y` / `RB` |
+| Chutes (`LK` / `MK` / `HK`) | `U` / `I` / `O` | `A` / `B` / `RT` |
+| Macro 3P / Segurar Tag `A1` | `Q` | `LB` (Toque = `3P` / Dash Aéreo, Segurar = Tag `A1`) |
+| Macro 3K / Segurar Tag `A2` | `E` | `LT` (Toque = `3K`, Segurar = Tag `A2`) |
 | Assist 1 / Assist 2 (3v3) | `LK+MK` / `MK+HK` | `LK+MK` / `MK+HK` |
-| Team Hyper Combo (3v3) | `Q+E` | `LB+LT` (requires 2–3 Super Stocks) |
-| Coin / Start | `5` / `1` | `Back` / `Start` |
-| Pause & Settings Menu | `TAB` (or hold `1` 3s) | Hold `Start` 3s |
+| Especial Triplo (3v3) | `Q+E` | `LB+LT` (requer 2–3 barras de Super) |
+| Ficha / Start | `5` / `1` | `Back` / `Start` |
+| Menu de Pausa e Config | `TAB` (ou segurar `1` 3s) | Segurar `Start` 3s |
 
-**Display & Debug Hotkeys:** `F3` CRT/Scanlines · `F4` Aspect Ratio · `F8` Texture Filter · `F9` Record P2 Dummy · `F10` Loop P2 Dummy · `F11` / `Alt+Enter` Fullscreen · `F5` SaveState · `F7` LoadState · `F12` Screenshot · `ESC` Quit.
+**Atalhos de Vídeo e Debug:** `F3` CRT/Scanlines · `F4` Proporção · `F8` Filtro de Textura · `F9` Gravar Dummy P2 · `F10` Loop Dummy P2 · `F11` / `Alt+Enter` Tela Cheia · `F5` SaveState · `F7` LoadState · `F12` Captura (PPM+JSON) · `Shift+1..7` Visualizadores de Debug · `ESC` Sair.
