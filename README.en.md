@@ -25,7 +25,7 @@ A **Clean-Room Native C++20 PC Port & Static Recompilation Engine** for *X-Men v
   - **Direct Manual Tag-In & Macros:** Quick tap `LB`/`LT` = `3P` Dash / `3K` Super Jump (with 0-frame airborne `LB` Tri-Dash); hold `LB`/`LT` (`≥ 12f`) = Direct Tag-In to `A1`/`A2`.
   - **2- & 3-Character Team Hyper Combo:** Press `LB+LT` with 2 or 3 Super Stocks to unleash synchronized multi-character Hyper Combos with a **3-in-1 diagonal comic-book Super Flash Cut-In** inside Capcom's single `64px` orange bar.
   - **Native 3v3 Arcade HUD & Character Select:** Renders the 3rd life bar (matching Capcom's slanted parallelogram + segmented gray KO/empty track), authentic 45° lightning-slash ROM mini-portraits with native OBJ layer priority, and 3-slot visual team cards on Character Select.
-- **Universal Air Dash (`--air-dash off|2way|8way`):** Optional `2-Way (F/B)` or `8-Way MvC2` air dash (double-tap, `PP + dir`, or `LB + dir` with punch suppression, attack-cancel, and camera-projected wind-ring VFX) for fighters without a native air dash, while keeping Storm, Rogue, Magneto, Chun-Li, M. Bison, and Zero Chun-Li 100% untouched.
+- **Universal Air Dash (`--air-dash off|2way|8way`):** Optional air dash for fighters without a native air dash. The **Launcher default is `8-Way MvC2`** (8 directions, MvC2 style: `PP + dir` or `LB + dir` with punch suppression, or a directional tap), with attack-cancel and wind-line VFX trailing the fighter. `2-Way (F/B)` (forward and back only) is the alternative. Without the `--air-dash` flag, the runtime runs in `off` (Arcade). Storm, Rogue, Magneto, Chun-Li, M. Bison, and Zero Chun-Li remain 100% untouched.
 - **SF3: 3rd Strike Parry System:** Tap Forward (High/Mid/Air) or Down (Low) for authentic frame-accurate parries with blue spark VFX, hitstop, and meter gain (`Classic`, `Easy`, or `Off`).
 - **Secret Roster:** Access **Zero Chun-Li** (`LEFT` on Akuma) and **Shadow** (`RIGHT` on Akuma, with obsidian silhouette & glowing visor palette overrides) directly on the native character select grid.
 - **Training Mode Pro:** Infinite timer & P2 HP refill, live **Hitbox/Hurtbox/Pushbox Viewer**, **Input History**, **Frame Data HUD** (Startup / Active / Frame Advantage), and **P2 Dummy Record & Loop** (`F9` / `F10`).
@@ -56,7 +56,7 @@ All major systems are documented under [`specs/`](specs/):
 | `011-training-mode-pro` | Hitbox viewer, input history, frame data HUD, P2 dummy record/playback |
 | `012-native-3v3-hud` | Native CPS-2 framebuffer 3rd life bar & 45° lightning-slash ROM mini-portraits |
 | `013-memory-patch-debug` | Declarative RAM patches, watches, PPU layer toggles, OBJ inspector, tile/palette viewers & PPM+JSON capture |
-| `014-universal-air-dash` | Optional 2-Way / 8-Way Universal Air Dash with native exclusion list, gravity restore & GGPO snapshot |
+| `014-universal-air-dash` | Optional Universal Air Dash, 8-Way (Launcher default) / 2-Way, with native exclusion list, gravity restore & GGPO snapshot |
 | `015-user-launcher` | Clean-Room CustomTkinter GUI Launcher + Linux `.AppImage` & Windows Portable `.exe` packaging |
 
 ---

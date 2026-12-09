@@ -25,7 +25,7 @@ Um **Port Nativo Clean-Room em C++20 e Motor de Recompilação Estática** para 
   - **Tag Manual Direto e Macros:** Toque rápido em `LB`/`LT` = `3P` Dash / `3K` Super Jump (com Tri-Dash aéreo em 0 frames); segurar `LB`/`LT` (`≥ 12f`) = Tag direto para `A1`/`A2`.
   - **Especial Triplo / Duplo (Team Hyper Combo):** Pressione `LB+LT` com 2 ou 3 barras de Super para disparar Hyper Combos sincronizados com **Cut-In 3-em-1 em painéis diagonais estilo HQ** dentro da barra laranja única de `64px` da Capcom.
   - **HUD Arcade 3v3 Nativo e Tela de Seleção:** Renderiza a 3ª barra de vida (paralelogramo inclinado idêntico ao da Capcom + fundo cinza segmentado no vazio/KO), mini-retratos diagonais estilo raio com prioridade de camada OBJ (lutadores e combos aéreos passam na frente do HUD) e 3 cards visuais do time na seleção de personagem.
-- **Dash Aéreo Universal (`--air-dash off|2way|8way`):** Dash aéreo opcional em `2-Way (F/B)` ou `8-Way MvC2` (toque duplo, `PP + direção` ou `LB + direção` sem disparar soco acidental, cancelamento em ataque aéreo e anel de vento projetado pela câmera) para personagens sem dash aéreo nativo, mantendo Storm, Rogue, Magneto, Chun-Li, M. Bison e Zero Chun-Li 100% originais.
+- **Dash Aéreo Universal (`--air-dash off|2way|8way`):** Dash aéreo opcional para personagens sem dash aéreo nativo. O **padrão do Launcher é `8-Way MvC2`** (8 direções, como no MvC2: `PP + direção` ou `LB + direção` sem disparar soco acidental, ou toque na direção), com cancelamento em ataque aéreo e linhas de vento projetadas atrás do lutador. `2-Way (F/B)` (só frente e trás) é a alternativa. Sem a flag `--air-dash`, o runtime roda em `off` (Arcade). Storm, Rogue, Magneto, Chun-Li, M. Bison e Zero Chun-Li permanecem 100% originais.
 - **Sistema de Parry SF3: 3rd Strike:** Toque para Frente (Alto/Médio/Aéreo) ou Baixo (Baixo) para parries precisos com faísca azul, hitstop e ganho de barra (`Clássico`, `Fácil` ou `Desligado`).
 - **Personagens Secretos:** Acesso a **Zero Chun-Li** (`ESQUERDA` no Akuma) e **Shadow** (`DIREITA` no Akuma, com silhueta escura e visor brilhante) direto na grade de seleção nativa.
 - **Modo Treino Pro:** Tempo infinito e regeneração de vida do P2, **Visualizador de Hitboxes/Hurtboxes/Pushboxes**, **Histórico de Inputs**, **HUD de Frame Data** (Startup / Active / Vantagem) e **Gravação/Loop do Dummy P2** (`F9` / `F10`).
@@ -56,7 +56,7 @@ Todos os sistemas principais estão documentados em [`specs/`](specs/):
 | `011-training-mode-pro` | Visualizador de hitboxes, histórico de inputs, HUD de frame data e gravação/loop do P2 |
 | `012-native-3v3-hud` | 3ª barra de vida nativa no framebuffer CPS-2 e mini-retratos diagonais da ROM |
 | `013-memory-patch-debug` | Patches declarativos de RAM, watches, toggles de camada PPU, inspetor OBJ, viewers de tile/paleta e captura PPM+JSON |
-| `014-universal-air-dash` | Dash Aéreo Universal `2-Way` / `8-Way` com exclusão de nativos, restauração de gravidade e snapshot GGPO |
+| `014-universal-air-dash` | Dash Aéreo Universal `8-Way` (padrão do Launcher) / `2-Way` com exclusão de nativos, restauração de gravidade e snapshot GGPO |
 | `015-user-launcher` | Launcher Gráfico Clean-Room em CustomTkinter + empacotamento portátil Linux `.AppImage` e Windows `.exe` |
 
 ---
