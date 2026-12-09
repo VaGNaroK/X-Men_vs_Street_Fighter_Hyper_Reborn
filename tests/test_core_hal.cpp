@@ -2407,6 +2407,101 @@ patch = 0xFF5102, u16, write_once, 42
     return 0;
 }
 
+int test_patch_system_phase2() {
+    hal::MemoryBus bus;
+    hal::PatchSystem ps;
+
+    // 1. Conditional `when` mode across operators (==, !=, <, >=) + invalid `when` diagnostics
+    const char* ini = R"(
+[battle_meter]
+patch = 0xFF4214, u8, when, 3, 0xFF5104, u16, ==, 0x0008
+patch = 0xFF5204, u16, when, 0x0090, 0xFF5208, u8, <, 50
+patch = 0xFF4214, u8, when, 3 ; missing condition fields -> error
+patch = 0xFF4214, u8, when, 3, 0xFF5104, u16, ??, 8 ; bad op -> error
+
+[one_shot_rb]
+patch = 0xFF5210, u16, write_once, 0xBEEF
+)";
+    const auto parsed = ps.load_from_string(ini);
+    CHECK(!parsed.ok && parsed.errors.size() == 2u);
+    CHECK(ps.section_count() == 2u);
+
+    CHECK(ps.set_section_enabled("battle_meter", true));
+    bus.write16(0xFF5104u, 0x0004u); // Char Select (not Battle)
+    bus.write8(0xFF4214u, 0u);
+    bus.write8(0xFF5208u, 80u);      // >= 50 -> condition false
+    bus.write16(0xFF5204u, 0x0010u);
+    ps.apply_pre_frame(bus);
+    CHECK(bus.read8(0xFF4214u) == 0u);
+    CHECK(bus.read16(0xFF5204u) == 0x0010u);
+
+    // Conditions become true -> both `when` patches fire!
+    bus.write16(0xFF5104u, 0x0008u); // Battle!
+    bus.write8(0xFF5208u, 20u);      // < 50!
+    ps.apply_pre_frame(bus);
+    CHECK(bus.read8(0xFF4214u) == 3u);
+    CHECK(bus.read16(0xFF5204u) == 0x0090u);
+
+    // 2. Output-only visual badge renders when active, empty when off
+    std::vector<u8> badge;
+    ps.render_badge_rgba(384, 224, badge, true);
+    bool has_badge_px = false;
+    for (std::size_t i = 3u; i < badge.size(); i += 4u) {
+        if (badge[i] != 0u) { has_badge_px = true; break; }
+    }
+    CHECK(has_badge_px);
+
+    // 3. FullMachineState capture/restore round-trips `applied_once` deterministically!
+    std::vector<u8> dummy_rom(0x200u, 0u);
+    bus.load_program_rom(dummy_rom, dummy_rom);
+    const std::unordered_map<u32, m68k::RecompFn> empty_dispatch;
+    m68k::HybridRunner runner(bus, dummy_rom, empty_dispatch);
+    CHECK(ps.set_section_enabled("one_shot_rb", true));
+    const auto full_before = net::capture_full_state(10u, bus, runner, nullptr, nullptr, nullptr, nullptr, nullptr, &ps);
+    CHECK(full_before.has_patches == 1u);
+    ps.apply_pre_frame(bus);
+    CHECK(bus.read16(0xFF5210u) == 0xBEEFu);
+    bus.write16(0xFF5210u, 0x1111u);
+    ps.apply_pre_frame(bus);
+    CHECK(bus.read16(0xFF5210u) == 0x1111u);
+
+    CHECK(net::restore_full_state(full_before, bus, runner, nullptr, nullptr, nullptr, nullptr, nullptr, &ps));
+    ps.apply_pre_frame(bus);
+    CHECK(bus.read16(0xFF5210u) == 0xBEEFu); // Rollback restored write_once latch!
+
+    // 4. OverlayMenu RAM PATCHES submenu + INI persistence in xmvsf_config.ini (RF-03)
+    hal::RuntimeConfig cfg{};
+    hal::OverlayMenu menu;
+    menu.set_patch_sections({"battle_meter", "one_shot_rb"});
+    menu.open();
+    hal::InputState neutral{};
+    // Wait for initial edge clear
+    (void)menu.update_menu_input(neutral, false, false, cfg);
+    // Navigate down 16 items to RAM PATCHES (item 16)
+    for (int i = 0; i < 16; ++i) {
+        hal::InputState down{};
+        down.p1.down = true;
+        (void)menu.update_menu_input(down, false, false, cfg);
+        (void)menu.update_menu_input(neutral, false, false, cfg);
+    }
+    // Open RAM PATCHES submenu and toggle first section ("battle_meter") ON
+    (void)menu.update_menu_input(neutral, true, false, cfg);
+    (void)menu.update_menu_input(neutral, false, false, cfg);
+    CHECK(menu.is_in_patch_menu());
+    const auto act = menu.update_menu_input(neutral, true, false, cfg);
+    CHECK(act == hal::MenuAction::SettingsChanged);
+    CHECK(cfg.enabled_patch_sections.size() == 1u && cfg.enabled_patch_sections[0] == "battle_meter");
+
+    const std::filesystem::path cfg_path = std::filesystem::temp_directory_path() / "xmvsf_test_patch_cfg.ini";
+    CHECK(hal::save_runtime_config(cfg_path, cfg));
+    hal::RuntimeConfig loaded{};
+    CHECK(hal::load_runtime_config(cfg_path, loaded));
+    std::error_code ec;
+    std::filesystem::remove(cfg_path, ec);
+    CHECK(loaded.enabled_patch_sections.size() == 1u && loaded.enabled_patch_sections[0] == "battle_meter");
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -2429,6 +2524,7 @@ int main() {
     if (test_training_mode_pro() != 0) return 1;
     if (test_native_3v3_hud() != 0) return 1;
     if (test_patch_system_phase1() != 0) return 1;
+    if (test_patch_system_phase2() != 0) return 1;
     std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }

@@ -23,7 +23,17 @@ enum class PatchValueType : u8 {
 enum class PatchMode : u8 {
     WriteOnce = 0,
     Freeze    = 1,
-    When      = 2 ///< Conditional mode (implemented in Phase 2)
+    When      = 2 ///< Conditional write when another RAM address satisfies `cond_op`
+};
+
+/// Comparison operator for `when` conditional patches (`RF-02`).
+enum class PatchCondOp : u8 {
+    Eq = 0, // ==
+    Ne = 1, // !=
+    Lt = 2, // <
+    Le = 3, // <=
+    Gt = 4, // >
+    Ge = 5  // >=
 };
 
 /// One declarative memory patch entry parsed from `extracted/xmvsf_patches.ini`.
@@ -32,6 +42,11 @@ struct PatchEntry {
     PatchValueType type = PatchValueType::U8;
     PatchMode mode = PatchMode::Freeze;
     u32 value = 0u;
+    // Conditional `when` fields (used only when `mode == PatchMode::When`)
+    u32 cond_address = 0u;
+    PatchValueType cond_type = PatchValueType::U8;
+    PatchCondOp cond_op = PatchCondOp::Eq;
+    u32 cond_value = 0u;
     std::size_t line_number = 0u;
 };
 
@@ -76,8 +91,21 @@ public:
     bool set_section_enabled(std::string_view name, bool enabled) noexcept;
     [[nodiscard]] bool is_section_enabled(std::string_view name) const noexcept;
 
+    /// Synchronizes section enabled flags from a persisted list of enabled section names.
+    void sync_enabled_sections(const std::vector<std::string>& enabled_names) noexcept;
+    [[nodiscard]] std::vector<std::string> enabled_section_names() const;
+    [[nodiscard]] std::size_t active_section_count() const noexcept;
+
     /// True if at least one section is enabled and contains at least one patch entry.
     [[nodiscard]] bool any_active() const noexcept;
+
+    /// Output-only visual indicator badge (`PATCH:N`) rendered into an RGBA8 overlay buffer
+    /// whenever at least one patch section is active (never touches VRAM/CRAM/Work RAM).
+    void render_badge_rgba(
+        int canvas_w,
+        int canvas_h,
+        std::vector<u8>& out_rgba,
+        bool clear_canvas = true) const;
 
     [[nodiscard]] std::size_t section_count() const noexcept { return sections_.size(); }
     [[nodiscard]] const std::vector<PatchSection>& sections() const noexcept { return sections_; }

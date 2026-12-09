@@ -217,6 +217,11 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
         append_raw(&state.mvc2_team.battle_initialized, sizeof(state.mvc2_team.battle_initialized));
     }
 
+    if (state.has_patches) {
+        append_raw(&state.has_patches, sizeof(state.has_patches));
+        append_raw(&state.patches.applied_once, sizeof(state.patches.applied_once));
+    }
+
     return core::compute_crc32(digest_buf);
 }
 
@@ -228,7 +233,8 @@ FullMachineState capture_full_state(
     const hal::SecretRoster* secret_roster,
     const hal::ParrySystem* parry_sys,
     const hal::TrainingSystem* training_sys,
-    const hal::Mvc2TeamSystem* mvc2_team) noexcept {
+    const hal::Mvc2TeamSystem* mvc2_team,
+    const hal::PatchSystem* patch_sys) noexcept {
     FullMachineState s{};
     s.frame_number = frame_number;
     s.bus = bus.capture_state(frame_number);
@@ -254,6 +260,10 @@ FullMachineState capture_full_state(
         s.has_mvc2_team = 1u;
         s.mvc2_team = mvc2_team->capture();
     }
+    if (patch_sys && patch_sys->any_active()) {
+        s.has_patches = 1u;
+        s.patches = patch_sys->capture();
+    }
     s.checksum_crc32 = compute_full_state_crc32(s);
     return s;
 }
@@ -266,7 +276,8 @@ bool restore_full_state(
     hal::SecretRoster* secret_roster,
     hal::ParrySystem* parry_sys,
     hal::TrainingSystem* training_sys,
-    hal::Mvc2TeamSystem* mvc2_team) noexcept {
+    hal::Mvc2TeamSystem* mvc2_team,
+    hal::PatchSystem* patch_sys) noexcept {
     if (state.magic != 0x58565242u || state.version != 1u) {
         return false;
     }
@@ -293,6 +304,13 @@ bool restore_full_state(
     }
     if (state.has_mvc2_team && mvc2_team) {
         mvc2_team->restore(state.mvc2_team);
+    }
+    if (patch_sys) {
+        if (state.has_patches) {
+            patch_sys->restore(state.patches);
+        } else {
+            patch_sys->reset_runtime_state();
+        }
     }
     return true;
 }

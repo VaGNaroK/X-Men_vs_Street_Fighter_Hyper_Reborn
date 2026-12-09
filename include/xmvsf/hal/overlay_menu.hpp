@@ -58,6 +58,8 @@ struct RuntimeConfig {
         GamepadButtonMap::default_capcom(),
         GamepadButtonMap::default_capcom()
     };
+    /// Enabled `[section]` names from `extracted/xmvsf_patches.ini` (off by default, RF-03).
+    std::vector<std::string> enabled_patch_sections;
 };
 
 [[nodiscard]] bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) noexcept;
@@ -126,6 +128,13 @@ public:
     [[nodiscard]] bool is_in_button_config() const noexcept { return open_ && in_btn_config_; }
     [[nodiscard]] bool is_capturing_button() const noexcept { return open_ && in_btn_config_ && capturing_; }
     [[nodiscard]] int button_config_player() const noexcept { return btn_player_; }
+    [[nodiscard]] bool is_in_patch_menu() const noexcept { return open_ && in_patch_menu_; }
+
+    /// Registers the available `[section]` names parsed from `extracted/xmvsf_patches.ini` (RF-03).
+    void set_patch_sections(std::vector<std::string> names) {
+        patch_sections_ = std::move(names);
+        patch_selected_ = 0;
+    }
 
     /// Renders either the full Pause Menu modal or the compact "HOLD START" progress HUD into RGBA8 pixels.
     void render_rgba(
@@ -141,19 +150,24 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 22;
+    static constexpr int kItemCount = 23;
     static constexpr int kVisibleRows = 17;
     static constexpr int kBtnConfigItemCount = 13; // Player + 10 actions + Reset + Back
     static constexpr int kCaptureTimeoutFrames = 300; // 5.0 seconds @ ~60 Hz
 
     [[nodiscard]] MenuAction activate_or_adjust(int item, int dir, RuntimeConfig& cfg) noexcept;
     [[nodiscard]] MenuAction activate_or_adjust_btn_config(int item, int dir, RuntimeConfig& cfg) noexcept;
+    [[nodiscard]] MenuAction activate_or_adjust_patch_menu(int item, int dir, RuntimeConfig& cfg) noexcept;
 
     bool open_ = false;
     bool in_btn_config_ = false;
+    bool in_patch_menu_ = false;
     bool capturing_ = false;
     int btn_player_ = 0; // 0 = P1, 1 = P2
     int btn_selected_ = 0;
+    int patch_selected_ = 0;
+    mutable int patch_scroll_ = 0;
+    std::vector<std::string> patch_sections_;
     int capture_timeout_ = 0;
     int selected_ = 0;
     mutable int scroll_offset_ = 0;

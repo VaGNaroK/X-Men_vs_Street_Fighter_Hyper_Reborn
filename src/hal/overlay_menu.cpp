@@ -519,6 +519,20 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
             } else if (k == "team_mode") {
                 if (v == "3v3" || v == "mvc2" || v == "1") out.team_mode = TeamMode::Mvc2_3v3;
                 else out.team_mode = TeamMode::Arcade2v2;
+            } else if (k == "patch_sections") {
+                out.enabled_patch_sections.clear();
+                std::size_t start = 0u;
+                while (start < v.size()) {
+                    const std::size_t comma = v.find(',', start);
+                    const std::string item = trim(comma == std::string::npos
+                        ? v.substr(start)
+                        : v.substr(start, comma - start));
+                    if (!item.empty()) {
+                        out.enabled_patch_sections.push_back(item);
+                    }
+                    if (comma == std::string::npos) break;
+                    start = comma + 1u;
+                }
             } else if (k.size() >= 4 && (k.rfind("p1_", 0) == 0 || k.rfind("p2_", 0) == 0)) {
                 const std::size_t pidx = (k[1] == '1') ? 0u : 1u;
                 const std::string_view suffix = std::string_view(k).substr(3);
@@ -593,6 +607,12 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "training_inputs=" << (cfg.training_inputs ? 1 : 0) << "\n"
                 << "training_framedata=" << (cfg.training_framedata ? 1 : 0) << "\n"
                 << "team_mode=" << tm << "\n";
+            ofs << "patch_sections=";
+            for (std::size_t i = 0u; i < cfg.enabled_patch_sections.size(); ++i) {
+                if (i > 0u) ofs << ",";
+                ofs << cfg.enabled_patch_sections[i];
+            }
+            ofs << "\n";
             static constexpr std::array<std::pair<const char*, GameButtonAction>, GamepadButtonMap::kActionCount> kActionKeys = {{
                 {"lp",    GameButtonAction::Lp},
                 {"mp",    GameButtonAction::Mp},
@@ -628,6 +648,7 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
 void OverlayMenu::open() noexcept {
     open_ = true;
     in_btn_config_ = false;
+    in_patch_menu_ = false;
     capturing_ = false;
     capture_timeout_ = 0;
     hold_frames_ = 0;
@@ -640,6 +661,7 @@ void OverlayMenu::open() noexcept {
 void OverlayMenu::close() noexcept {
     open_ = false;
     in_btn_config_ = false;
+    in_patch_menu_ = false;
     capturing_ = false;
     capture_timeout_ = 0;
     hold_frames_ = 0;
@@ -758,33 +780,41 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
                 ? TeamMode::Arcade2v2 : TeamMode::Mvc2_3v3;
             return MenuAction::SettingsChanged;
 
-        case 16: // Save State
+        case 16: // RAM Patches Sub-Menu (RF-03)
+            if (dir == 0) {
+                in_patch_menu_ = true;
+                patch_selected_ = 0;
+                patch_scroll_ = 0;
+            }
+            return MenuAction::None;
+
+        case 17: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 17: // Load State
+        case 18: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 18: // Screenshot
+        case 19: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 19: // CPS-2 Test Menu
+        case 20: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 20: // Reset Game
+        case 21: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 21: // Quit
+        case 22: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -831,6 +861,27 @@ MenuAction OverlayMenu::activate_or_adjust_btn_config(int item, int dir, Runtime
             capturing_ = false;
         }
         return MenuAction::None;
+    }
+    return MenuAction::None;
+}
+
+MenuAction OverlayMenu::activate_or_adjust_patch_menu(int item, int dir, RuntimeConfig& cfg) noexcept {
+    const int n = static_cast<int>(patch_sections_.size());
+    if (item == n) { // Back to Main Menu
+        if (dir == 0) {
+            in_patch_menu_ = false;
+        }
+        return MenuAction::None;
+    }
+    if (item >= 0 && item < n) {
+        const std::string& name = patch_sections_[static_cast<std::size_t>(item)];
+        auto it = std::find(cfg.enabled_patch_sections.begin(), cfg.enabled_patch_sections.end(), name);
+        if (it != cfg.enabled_patch_sections.end()) {
+            cfg.enabled_patch_sections.erase(it);
+        } else {
+            cfg.enabled_patch_sections.push_back(name);
+        }
+        return MenuAction::SettingsChanged;
     }
     return MenuAction::None;
 }
@@ -902,7 +953,22 @@ MenuAction OverlayMenu::update_menu_input(
     }
 
     MenuAction action = MenuAction::None;
-    if (in_btn_config_) {
+    if (in_patch_menu_) {
+        const int total = static_cast<int>(patch_sections_.size()) + 1; // sections + BACK
+        if (edge(cancel, prev_cancel_)) {
+            in_patch_menu_ = false;
+        } else if (move_up) {
+            patch_selected_ = (patch_selected_ + total - 1) % total;
+        } else if (move_down) {
+            patch_selected_ = (patch_selected_ + 1) % total;
+        } else if (edge(left, prev_left_)) {
+            action = activate_or_adjust_patch_menu(patch_selected_, -1, cfg);
+        } else if (edge(right, prev_right_)) {
+            action = activate_or_adjust_patch_menu(patch_selected_, +1, cfg);
+        } else if (edge(confirm, prev_confirm_)) {
+            action = activate_or_adjust_patch_menu(patch_selected_, 0, cfg);
+        }
+    } else if (in_btn_config_) {
         if (edge(cancel, prev_cancel_)) {
             in_btn_config_ = false;
             capturing_ = false;
@@ -981,6 +1047,47 @@ void OverlayMenu::render_rgba(
 
     // Header bar
     fill_rect(out_rgba, W, H, px + 3, py + 3, pw - 6, 11, Color{24, 46, 96, 240});
+    if (in_patch_menu_) {
+        draw_text(out_rgba, W, H, px + 14, py + 5, "RAM PATCHES (XMVSF_PATCHES.INI)", Color{255, 224, 72, 255});
+        const int total = static_cast<int>(patch_sections_.size()) + 1;
+        if (patch_selected_ < patch_scroll_) patch_scroll_ = patch_selected_;
+        else if (patch_selected_ >= patch_scroll_ + kVisibleRows) patch_scroll_ = patch_selected_ - kVisibleRows + 1;
+        patch_scroll_ = std::clamp(patch_scroll_, 0, std::max(0, total - kVisibleRows));
+
+        const int list_y = py + 18;
+        const int row_h = 10;
+        const int list_w = pw - 18;
+        for (int vis = 0; vis < kVisibleRows && (patch_scroll_ + vis) < total; ++vis) {
+            const int i = patch_scroll_ + vis;
+            const int ry = list_y + vis * row_h;
+            const bool sel = (i == patch_selected_);
+            if (sel) {
+                fill_rect(out_rgba, W, H, px + 6, ry - 1, list_w, row_h, Color{38, 92, 168, 225});
+                stroke_rect(out_rgba, W, H, px + 6, ry - 1, list_w, row_h, Color{255, 224, 72, 230});
+                draw_text(out_rgba, W, H, px + 9, ry + 1, ">", Color{255, 224, 72, 255});
+            }
+            const Color lbl_col = sel ? Color{255, 240, 110, 255} : Color{216, 228, 248, 255};
+            if (i < static_cast<int>(patch_sections_.size())) {
+                const std::string& sname = patch_sections_[static_cast<std::size_t>(i)];
+                const bool on = std::find(cfg.enabled_patch_sections.begin(),
+                                          cfg.enabled_patch_sections.end(), sname) != cfg.enabled_patch_sections.end();
+                std::string disp = sname.substr(0, 22);
+                for (char& ch : disp) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                draw_text(out_rgba, W, H, px + 18, ry + 1, disp, lbl_col);
+                const std::string val = on ? "< ON >" : "< OFF >";
+                const Color val_col = on ? Color{110, 255, 148, 255} : Color{148, 192, 236, 255};
+                const int vx = px + 6 + list_w - 6 - static_cast<int>(val.size()) * 8;
+                draw_text(out_rgba, W, H, vx, ry + 1, val, val_col);
+            } else {
+                draw_text(out_rgba, W, H, px + 18, ry + 1, ls.b_back, lbl_col);
+            }
+        }
+        fill_rect(out_rgba, W, H, px + 3, py + ph - 17, pw - 6, 14, Color{10, 16, 32, 235});
+        draw_text(out_rgba, W, H, px + 10, py + ph - 14,
+                  patch_sections_.empty() ? "NO SECTIONS IN EXTRACTED/XMVSF_PATCHES.INI" : ls.footer_main,
+                  Color{164, 186, 218, 255});
+        return;
+    }
     if (in_btn_config_) {
         draw_text(out_rgba, W, H, px + 14, py + 5,
                   btn_player_ == 0 ? ls.header_btn_p1 : ls.header_btn_p2,
@@ -1086,6 +1193,20 @@ void OverlayMenu::render_rgba(
                          : ls.v_tdsp_min;
     const char* team_str = (cfg.team_mode == TeamMode::Mvc2_3v3) ? "< 3V3 MVC2 >" : "< 2V2 ARCADE >";
 
+    char patch_val[32]{};
+    if (patch_sections_.empty()) {
+        std::snprintf(patch_val, sizeof(patch_val), "[NONE]");
+    } else {
+        int active_cnt = 0;
+        for (const auto& sname : patch_sections_) {
+            if (std::find(cfg.enabled_patch_sections.begin(),
+                          cfg.enabled_patch_sections.end(), sname) != cfg.enabled_patch_sections.end()) {
+                ++active_cnt;
+            }
+        }
+        std::snprintf(patch_val, sizeof(patch_val), "< %d/%zu ON >", active_cnt, patch_sections_.size());
+    }
+
     char load_val[32]{};
     if (status.has_savestate) {
         std::snprintf(load_val, sizeof(load_val), "%s%llu",
@@ -1115,6 +1236,7 @@ void OverlayMenu::render_rgba(
         {ls.m_training,      trn_str},
         {ls.m_train_disp,    tdsp_str},
         {ls.m_team_mode,     team_str},
+        {"RAM PATCHES",      patch_val},
         {ls.m_save_state,    ls.v_capture},
         {ls.m_load_state,    load_val},
         {ls.m_screenshot,    ls.v_save_ppm},

@@ -7,6 +7,7 @@
 #include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/overlay_menu.hpp"
 #include "xmvsf/hal/parry_system.hpp"
+#include "xmvsf/hal/patch_system.hpp"
 #include "xmvsf/hal/ppu_renderer.hpp"
 #include "xmvsf/hal/secret_roster.hpp"
 #include "xmvsf/hal/training_mode.hpp"
@@ -591,6 +592,26 @@ int main(int argc, char** argv) {
         mvc2_team.set_mode(rt_cfg.team_mode);
         // 3v3 synergy: Training Mode must protect all 3 team members and report Assist damage.
         training_sys.bind_team_system(&mvc2_team);
+
+        // Spec 013: Declarative RAM Patch System (off by default; loaded from extracted/xmvsf_patches.ini)
+        hal::PatchSystem patch_sys;
+        {
+            const fs::path patches_path = assets_dir / "xmvsf_patches.ini";
+            const auto pres = patch_sys.load_from_file(patches_path);
+            for (const auto& perr : pres.errors) {
+                std::fprintf(stderr, "[Patches] %s: %s\n", patches_path.string().c_str(), perr.c_str());
+            }
+            patch_sys.sync_enabled_sections(rt_cfg.enabled_patch_sections);
+            std::vector<std::string> sec_names;
+            sec_names.reserve(patch_sys.section_count());
+            for (const auto& s : patch_sys.sections()) sec_names.push_back(s.name);
+            menu.set_patch_sections(std::move(sec_names));
+            if (patch_sys.section_count() > 0u) {
+                std::printf("[Patches] Loaded %zu section(s) from %s (%zu active, hash=0x%08X)\n",
+                            patch_sys.section_count(), patches_path.string().c_str(),
+                            patch_sys.active_section_count(), patch_sys.config_hash());
+            }
+        }
         std::vector<u8> overlay_rgba;
         int test_pulse_frames = 0;
 
@@ -621,6 +642,7 @@ int main(int argc, char** argv) {
             training_sys.set_show_input_history(rt_cfg.training_inputs);
             training_sys.set_show_frame_data(rt_cfg.training_framedata);
             mvc2_team.set_mode(rt_cfg.team_mode);
+            patch_sys.sync_enabled_sections(rt_cfg.enabled_patch_sections);
             (void)hal::save_runtime_config(config_path, rt_cfg);
         };
 
@@ -675,7 +697,7 @@ int main(int argc, char** argv) {
                             } else if (sym == SDLK_F10 && training_sys.is_enabled()) {
                                 training_sys.toggle_dummy_playback(true);
                             } else if (sym == SDLK_F5) {
-                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team);
+                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys);
                                 std::printf("[FullSave] Captured frame %llu (CRC=0x%08X, %zu KB)\n",
                                             static_cast<unsigned long long>(frame),
                                             saved_full->checksum_crc32,
@@ -685,7 +707,7 @@ int main(int argc, char** argv) {
                                 rt_cfg.swap_pads = input_mgr.pads_swapped();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F7 && saved_full) {
-                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team)) {
+                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys)) {
                                     frame = saved_full->frame_number;
                                     std::printf("[Rollback] Restored full M68k+HAL+Audio state to frame %llu!\n",
                                                 static_cast<unsigned long long>(frame));
@@ -733,11 +755,11 @@ int main(int argc, char** argv) {
                             break;
                         }
                         case hal::MenuAction::SaveState:
-                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team);
+                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys);
                             menu.set_toast(std::string(hal::ui_toast_label(rt_cfg.language, hal::UiToast::SavedFrame)) + std::to_string(frame));
                             break;
                         case hal::MenuAction::LoadState:
-                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team)) {
+                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys)) {
                                 frame = saved_full->frame_number;
                                 std::array<hal::ObjSuppressRegion, 2> supp{};
                                 const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
@@ -774,6 +796,7 @@ int main(int argc, char** argv) {
                             parry_sys.reset();
                             training_sys.reset();
                             mvc2_team.reset();
+                            patch_sys.reset_runtime_state();
                             if (audio_active) {
                                 bus.set_qsound_stub_enabled(false);
                                 audio_sys.reset();
@@ -806,6 +829,9 @@ int main(int argc, char** argv) {
                         runner.ctx().mvc2_team_hyper_p2_mask = mvc2_team.active_team_hyper_p2_mask();
                         parry_sys.pre_frame(bus);
                         training_sys.pre_frame(bus);
+                        if (patch_sys.any_active()) {
+                            patch_sys.apply_pre_frame(bus);
+                        }
                         runner.step_frame();
                         // Virtual Partner 2 is outside Capcom's 4 hardware fighter slots, so the
                         // native per-frame loops never tick it. The draw half runs inside the frame
@@ -849,7 +875,7 @@ int main(int argc, char** argv) {
                                 if (tr.level() >= 3u) {
                                     fv[2] = net::capture_full_state(frame, bus, runner,
                                         audio_active ? &audio_sys : nullptr, &secret_roster,
-                                        &parry_sys, &training_sys, &mvc2_team).checksum_crc32;
+                                        &parry_sys, &training_sys, &mvc2_team, &patch_sys).checksum_crc32;
                                 }
                                 tr.write(debug::make_record(debug::TraceKind::Frame, frame, fv));
                                 tr.flush();
@@ -882,7 +908,8 @@ int main(int argc, char** argv) {
                     menu.render_rgba(rt_cfg, st_info, overlay_rgba);
                     video.upload_overlay_rgba(overlay_rgba, hal::OverlayMenu::kCanvasWidth, hal::OverlayMenu::kCanvasHeight);
                 } else if (secret_roster.needs_overlay() || parry_sys.needs_overlay() ||
-                           training_sys.needs_overlay() || mvc2_team.needs_overlay()) {
+                           training_sys.needs_overlay() || mvc2_team.needs_overlay() ||
+                           patch_sys.any_active()) {
                     bool cleared = false;
                     if (secret_roster.needs_overlay()) {
                         secret_roster.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, true);
@@ -898,6 +925,10 @@ int main(int argc, char** argv) {
                     }
                     if (training_sys.needs_overlay()) {
                         training_sys.render_overlay_rgba(logical_w, logical_h, overlay_rgba, !cleared);
+                        cleared = true;
+                    }
+                    if (patch_sys.any_active()) {
+                        patch_sys.render_badge_rgba(logical_w, logical_h, overlay_rgba, !cleared);
                     }
                     video.upload_overlay_rgba(overlay_rgba, logical_w, logical_h);
                 } else {

@@ -105,6 +105,54 @@ void write_patch_value(MemoryBus& bus, const PatchEntry& e) noexcept {
     }
 }
 
+[[nodiscard]] u32 read_bus_typed(const MemoryBus& bus, u32 addr, PatchValueType type) noexcept {
+    switch (type) {
+        case PatchValueType::U8:  return bus.read8(addr);
+        case PatchValueType::U16: return bus.read16(addr);
+        case PatchValueType::U32: return bus.read32(addr);
+    }
+    return 0u;
+}
+
+[[nodiscard]] bool eval_patch_cond(const MemoryBus& bus, const PatchEntry& e) noexcept {
+    const u32 lhs = read_bus_typed(bus, e.cond_address, e.cond_type);
+    const u32 rhs = e.cond_value;
+    switch (e.cond_op) {
+        case PatchCondOp::Eq: return lhs == rhs;
+        case PatchCondOp::Ne: return lhs != rhs;
+        case PatchCondOp::Lt: return lhs <  rhs;
+        case PatchCondOp::Le: return lhs <= rhs;
+        case PatchCondOp::Gt: return lhs >  rhs;
+        case PatchCondOp::Ge: return lhs >= rhs;
+    }
+    return false;
+}
+
+[[nodiscard]] bool parse_value_type(std::string_view sv, PatchValueType& out) noexcept {
+    const std::string low = to_lower_copy(sv);
+    if (low == "u8")  { out = PatchValueType::U8;  return true; }
+    if (low == "u16") { out = PatchValueType::U16; return true; }
+    if (low == "u32") { out = PatchValueType::U32; return true; }
+    return false;
+}
+
+[[nodiscard]] bool parse_cond_op(std::string_view sv, PatchCondOp& out) noexcept {
+    const std::string low = to_lower_copy(sv);
+    if (low == "==" || low == "eq") { out = PatchCondOp::Eq; return true; }
+    if (low == "!=" || low == "ne") { out = PatchCondOp::Ne; return true; }
+    if (low == "<"  || low == "lt") { out = PatchCondOp::Lt; return true; }
+    if (low == "<=" || low == "le") { out = PatchCondOp::Le; return true; }
+    if (low == ">"  || low == "gt") { out = PatchCondOp::Gt; return true; }
+    if (low == ">=" || low == "ge") { out = PatchCondOp::Ge; return true; }
+    return false;
+}
+
+[[nodiscard]] u64 max_value_for_type(PatchValueType t) noexcept {
+    if (t == PatchValueType::U8)  return 0xFFu;
+    if (t == PatchValueType::U16) return 0xFFFFu;
+    return 0xFFFFFFFFu;
+}
+
 void fnv1a_mix(u32& h, u32 v) noexcept {
     for (int i = 0; i < 4; ++i) {
         h ^= static_cast<u8>((v >> (i * 8)) & 0xFFu);
@@ -180,26 +228,21 @@ PatchParseResult PatchSystem::load_from_string(std::string_view ini_text) {
                         res.errors.push_back("line " + std::to_string(line_no) + ": 'patch' entry outside any [section]");
                     } else {
                         const auto parts = split_csv(rhs);
-                        if (parts.size() != 4u) {
+                        if (parts.size() != 4u && parts.size() != 8u) {
                             res.ok = false;
-                            res.errors.push_back("line " + std::to_string(line_no) + ": expected 4 comma-separated fields (address, type, mode, value)");
+                            res.errors.push_back("line " + std::to_string(line_no) + ": expected 4 fields (write_once/freeze) or 8 fields (when)");
                         } else {
                             u64 addr64 = 0u;
                             u64 val64  = 0u;
-                            const std::string type_s = to_lower_copy(parts[1]);
-                            const std::string mode_s = to_lower_copy(parts[2]);
-
-                            bool type_ok = true;
                             PatchValueType ptype = PatchValueType::U8;
-                            if (type_s == "u8")       ptype = PatchValueType::U8;
-                            else if (type_s == "u16") ptype = PatchValueType::U16;
-                            else if (type_s == "u32") ptype = PatchValueType::U32;
-                            else type_ok = false;
+                            const bool type_ok = parse_value_type(parts[1], ptype);
+                            const std::string mode_s = to_lower_copy(parts[2]);
 
                             bool mode_ok = true;
                             PatchMode pmode = PatchMode::Freeze;
                             if (mode_s == "write_once")  pmode = PatchMode::WriteOnce;
                             else if (mode_s == "freeze") pmode = PatchMode::Freeze;
+                            else if (mode_s == "when")   pmode = PatchMode::When;
                             else mode_ok = false;
 
                             if (!parse_u64_token(parts[0], addr64) || addr64 > 0x00FFFFFFu) {
@@ -210,26 +253,67 @@ PatchParseResult PatchSystem::load_from_string(std::string_view ini_text) {
                                 res.errors.push_back("line " + std::to_string(line_no) + ": invalid type '" + std::string(parts[1]) + "' (expected u8, u16, or u32)");
                             } else if (!mode_ok) {
                                 res.ok = false;
-                                res.errors.push_back("line " + std::to_string(line_no) + ": invalid mode '" + std::string(parts[2]) + "' (expected write_once or freeze)");
+                                res.errors.push_back("line " + std::to_string(line_no) + ": invalid mode '" + std::string(parts[2]) + "' (expected write_once, freeze, or when)");
+                            } else if (pmode == PatchMode::When && parts.size() != 8u) {
+                                res.ok = false;
+                                res.errors.push_back("line " + std::to_string(line_no) + ": mode 'when' requires 8 fields (addr, type, when, val, cond_addr, cond_type, cond_op, cond_val)");
+                            } else if (pmode != PatchMode::When && parts.size() != 4u) {
+                                res.ok = false;
+                                res.errors.push_back("line " + std::to_string(line_no) + ": mode '" + mode_s + "' takes exactly 4 fields");
                             } else if (!parse_u64_token(parts[3], val64)) {
                                 res.ok = false;
                                 res.errors.push_back("line " + std::to_string(line_no) + ": invalid value '" + std::string(parts[3]) + "'");
                             } else {
-                                const u64 max_val = (ptype == PatchValueType::U8) ? 0xFFu
-                                                  : ((ptype == PatchValueType::U16) ? 0xFFFFu : 0xFFFFFFFFu);
                                 const u32 addr32 = static_cast<u32>(addr64);
-                                if (val64 > max_val) {
+                                if (val64 > max_value_for_type(ptype)) {
                                     res.ok = false;
-                                    res.errors.push_back("line " + std::to_string(line_no) + ": value out of range for " + type_s);
+                                    res.errors.push_back("line " + std::to_string(line_no) + ": value out of range for " + std::string(parts[1]));
                                 } else if (!is_writable_cps2_ram(addr32, ptype)) {
                                     res.ok = false;
                                     res.errors.push_back("line " + std::to_string(line_no) + ": address '" + std::string(parts[0]) + "' is not aligned/writable CPS-2 RAM");
+                                } else if (pmode == PatchMode::When) {
+                                    u64 caddr64 = 0u;
+                                    u64 cval64  = 0u;
+                                    PatchValueType ctype = PatchValueType::U8;
+                                    PatchCondOp cop = PatchCondOp::Eq;
+                                    if (!parse_u64_token(parts[4], caddr64) || caddr64 > 0x00FFFFFFu) {
+                                        res.ok = false;
+                                        res.errors.push_back("line " + std::to_string(line_no) + ": invalid condition address '" + std::string(parts[4]) + "'");
+                                    } else if (!parse_value_type(parts[5], ctype)) {
+                                        res.ok = false;
+                                        res.errors.push_back("line " + std::to_string(line_no) + ": invalid condition type '" + std::string(parts[5]) + "'");
+                                    } else if ((ctype != PatchValueType::U8) && ((caddr64 & 1u) != 0u)) {
+                                        res.ok = false;
+                                        res.errors.push_back("line " + std::to_string(line_no) + ": unaligned condition address '" + std::string(parts[4]) + "'");
+                                    } else if (!parse_cond_op(parts[6], cop)) {
+                                        res.ok = false;
+                                        res.errors.push_back("line " + std::to_string(line_no) + ": invalid condition operator '" + std::string(parts[6]) + "'");
+                                    } else if (!parse_u64_token(parts[7], cval64) || cval64 > max_value_for_type(ctype)) {
+                                        res.ok = false;
+                                        res.errors.push_back("line " + std::to_string(line_no) + ": invalid/out-of-range condition value '" + std::string(parts[7]) + "'");
+                                    } else {
+                                        sections_[current_sec].entries.push_back(PatchEntry{
+                                            addr32,
+                                            ptype,
+                                            pmode,
+                                            static_cast<u32>(val64),
+                                            static_cast<u32>(caddr64),
+                                            ctype,
+                                            cop,
+                                            static_cast<u32>(cval64),
+                                            line_no
+                                        });
+                                    }
                                 } else {
                                     sections_[current_sec].entries.push_back(PatchEntry{
                                         addr32,
                                         ptype,
                                         pmode,
                                         static_cast<u32>(val64),
+                                        0u,
+                                        PatchValueType::U8,
+                                        PatchCondOp::Eq,
+                                        0u,
                                         line_no
                                     });
                                 }
@@ -276,6 +360,10 @@ void PatchSystem::apply_pre_frame(MemoryBus& bus) noexcept {
                     write_patch_value(bus, e);
                     state_.applied_once[flat_idx] = 1u;
                 }
+            } else if (e.mode == PatchMode::When) {
+                if (eval_patch_cond(bus, e)) {
+                    write_patch_value(bus, e);
+                }
             }
             ++flat_idx;
         }
@@ -301,13 +389,106 @@ bool PatchSystem::is_section_enabled(std::string_view name) const noexcept {
     return false;
 }
 
-bool PatchSystem::any_active() const noexcept {
+void PatchSystem::sync_enabled_sections(const std::vector<std::string>& enabled_names) noexcept {
+    for (auto& sec : sections_) {
+        const bool want = std::find(enabled_names.begin(), enabled_names.end(), sec.name) != enabled_names.end();
+        sec.enabled = want;
+    }
+}
+
+std::vector<std::string> PatchSystem::enabled_section_names() const {
+    std::vector<std::string> out;
     for (const auto& sec : sections_) {
-        if (sec.enabled && !sec.entries.empty()) {
-            return true;
+        if (sec.enabled) out.push_back(sec.name);
+    }
+    return out;
+}
+
+std::size_t PatchSystem::active_section_count() const noexcept {
+    std::size_t cnt = 0u;
+    for (const auto& sec : sections_) {
+        if (sec.enabled && !sec.entries.empty()) ++cnt;
+    }
+    return cnt;
+}
+
+bool PatchSystem::any_active() const noexcept {
+    return active_section_count() > 0u;
+}
+
+void PatchSystem::render_badge_rgba(
+    int canvas_w,
+    int canvas_h,
+    std::vector<u8>& out_rgba,
+    bool clear_canvas) const {
+    if (canvas_w <= 0 || canvas_h <= 0) return;
+    const std::size_t needed = static_cast<std::size_t>(canvas_w) * static_cast<std::size_t>(canvas_h) * 4u;
+    if (clear_canvas || out_rgba.size() != needed) {
+        out_rgba.assign(needed, 0u);
+    }
+    const std::size_t active_n = active_section_count();
+    if (active_n == 0u) return;
+
+    // Minimal 3x5 bitmap font for "PATCH:0-9" indicator badge (output-only, top-center-right)
+    static constexpr auto glyph3x5 = [](char ch) noexcept -> std::array<u8, 5> {
+        switch (ch) {
+            case 'P': return {0x7, 0x5, 0x7, 0x4, 0x4};
+            case 'A': return {0x2, 0x5, 0x7, 0x5, 0x5};
+            case 'T': return {0x7, 0x2, 0x2, 0x2, 0x2};
+            case 'C': return {0x7, 0x4, 0x4, 0x4, 0x7};
+            case 'H': return {0x5, 0x5, 0x7, 0x5, 0x5};
+            case ':': return {0x0, 0x2, 0x0, 0x2, 0x0};
+            case '0': return {0x7, 0x5, 0x5, 0x5, 0x7};
+            case '1': return {0x2, 0x6, 0x2, 0x2, 0x7};
+            case '2': return {0x7, 0x1, 0x7, 0x4, 0x7};
+            case '3': return {0x7, 0x1, 0x7, 0x1, 0x7};
+            case '4': return {0x5, 0x5, 0x7, 0x1, 0x1};
+            case '5': return {0x7, 0x4, 0x7, 0x1, 0x7};
+            case '6': return {0x7, 0x4, 0x7, 0x5, 0x7};
+            case '7': return {0x7, 0x1, 0x1, 0x1, 0x1};
+            case '8': return {0x7, 0x5, 0x7, 0x5, 0x7};
+            case '9': return {0x7, 0x5, 0x7, 0x1, 0x7};
+            default:  return {0x0, 0x0, 0x0, 0x0, 0x0};
+        }
+    };
+
+    const std::string label = "PATCH:" + std::to_string(active_n);
+    const int bw = static_cast<int>(label.size()) * 4 + 5;
+    const int bh = 9;
+    const int bx = std::max(2, canvas_w - bw - 4);
+    const int by = 2;
+
+    auto put = [&](int x, int y, u8 r, u8 g, u8 b, u8 a) noexcept {
+        if (x < 0 || x >= canvas_w || y < 0 || y >= canvas_h) return;
+        const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(canvas_w) + static_cast<std::size_t>(x)) * 4u;
+        out_rgba[off + 0u] = r;
+        out_rgba[off + 1u] = g;
+        out_rgba[off + 2u] = b;
+        out_rgba[off + 3u] = a;
+    };
+
+    for (int y = 0; y < bh; ++y) {
+        for (int x = 0; x < bw; ++x) {
+            const bool border = (x == 0 || y == 0 || x == bw - 1 || y == bh - 1);
+            if (border) {
+                put(bx + x, by + y, 255u, 184u, 48u, 235u);
+            } else {
+                put(bx + x, by + y, 24u, 14u, 40u, 210u);
+            }
         }
     }
-    return false;
+    int cx = bx + 3;
+    for (char ch : label) {
+        const auto rows = glyph3x5(ch);
+        for (int ry = 0; ry < 5; ++ry) {
+            for (int rx = 0; rx < 3; ++rx) {
+                if ((rows[static_cast<std::size_t>(ry)] & (0x4u >> rx)) != 0u) {
+                    put(cx + rx, by + 2 + ry, 255u, 232u, 96u, 255u);
+                }
+            }
+        }
+        cx += 4;
+    }
 }
 
 u32 PatchSystem::config_hash() const noexcept {
@@ -323,6 +504,12 @@ u32 PatchSystem::config_hash() const noexcept {
             fnv1a_mix(h, static_cast<u32>(e.type));
             fnv1a_mix(h, static_cast<u32>(e.mode));
             fnv1a_mix(h, e.value);
+            if (e.mode == PatchMode::When) {
+                fnv1a_mix(h, e.cond_address);
+                fnv1a_mix(h, static_cast<u32>(e.cond_type));
+                fnv1a_mix(h, static_cast<u32>(e.cond_op));
+                fnv1a_mix(h, e.cond_value);
+            }
         }
     }
     return h;
