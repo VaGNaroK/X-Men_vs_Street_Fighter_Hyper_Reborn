@@ -153,10 +153,10 @@ PpuRenderStats PpuRenderer::render_frame(
         const u16 layer_ctrl = sl.cps_b[0x26 / 2];
         const u16 vid_ctrl = sl.cps_a[0x22 / 2];
 
-        // Layer enable bits (CPS-B-21: Scroll1=0x02, Scroll2=0x04, Scroll3=0x08)
-        const bool en_sc1 = (layer_ctrl == 0u) || ((layer_ctrl & 0x0002u) != 0);
-        const bool en_sc2 = (layer_ctrl == 0u) || ((layer_ctrl & 0x0004u) != 0);
-        const bool en_sc3 = (layer_ctrl == 0u) || ((layer_ctrl & 0x0008u) != 0);
+        // Layer enable bits (CPS-B-21: Scroll1=0x02, Scroll2=0x04, Scroll3=0x08) gated by output-only layer_mask_ (RF-09)
+        const bool en_sc1 = layer_mask_.scroll1 && ((layer_ctrl == 0u) || ((layer_ctrl & 0x0002u) != 0));
+        const bool en_sc2 = layer_mask_.scroll2 && ((layer_ctrl == 0u) || ((layer_ctrl & 0x0004u) != 0));
+        const bool en_sc3 = layer_mask_.scroll3 && ((layer_ctrl == 0u) || ((layer_ctrl & 0x0008u) != 0));
 
         // CPS-2 3-bit priority levels for Scroll 1/2/3 from CPS-2 Object Output reg 0x400004
         const u16 prio_ctrl = sl.obj_out[0x04 / 2];
@@ -333,6 +333,11 @@ PpuRenderStats PpuRenderer::render_frame(
         }
     }
 
+    // Output-only OBJ toggle (RF-09): skip sprite drawing without touching OBJ RAM
+    if (!layer_mask_.obj) {
+        return stats;
+    }
+
     // Draw CPS-2 OBJ Sprites from active Object RAM bank (8-byte entries, terminated by 0x8000 sentinel)
     // Exact CPS-2 Object Output coordinate mapping into the 512x256 raster space:
     //   xoffs = 64 - CPS2_OBJ_XOFFS, yoffs = 16 - CPS2_OBJ_YOFFS
@@ -499,6 +504,131 @@ bool PpuRenderer::write_frame_ppm(
     ofs.write(reinterpret_cast<const char*>(rgb.data()), static_cast<std::streamsize>(rgb.size()));
     if (!ofs) {
         error_out = "failed writing PPM pixels: " + out_path.string();
+        return false;
+    }
+    return true;
+}
+
+bool PpuRenderer::write_frame_metadata_json(
+    const std::filesystem::path& out_path,
+    u64 frame,
+    int width,
+    int height,
+    const MemoryBus& bus,
+    PpuLayerMask layers,
+    const std::vector<std::string>& active_patches,
+    u32 patch_config_hash,
+    std::string& error_out) {
+    std::error_code ec;
+    if (out_path.has_parent_path()) {
+        std::filesystem::create_directories(out_path.parent_path(), ec);
+    }
+    std::ofstream ofs(out_path, std::ios::trunc);
+    if (!ofs.is_open()) {
+        error_out = "failed to open JSON metadata output: " + out_path.string();
+        return false;
+    }
+
+    auto escape_json = [](const std::string& s) -> std::string {
+        std::string out;
+        out.reserve(s.size());
+        for (char ch : s) {
+            if (ch == '"' || ch == '\\') out.push_back('\\');
+            out.push_back(ch);
+        }
+        return out;
+    };
+
+    const auto& ppu = bus.ppu();
+    const u16 game_mode   = bus.read16(0x00FF5104u);
+    const u8  round_state = bus.read8(0x00FF5000u);
+    const int origin_x = 256 - (width / 2);
+    const int origin_y = 16;
+    const int obj_xoffs_reg = static_cast<int>(ppu.obj_x_offset() & 0x3FFu);
+    const int obj_yoffs_reg = static_cast<int>(ppu.obj_y_offset() & 0x3FFu);
+    const int xoffs = 64 - obj_xoffs_reg;
+    const int yoffs = 16 - obj_yoffs_reg;
+
+    ofs << "{\n"
+        << "  \"frame\": " << static_cast<unsigned long long>(frame) << ",\n"
+        << "  \"width\": " << width << ",\n"
+        << "  \"height\": " << height << ",\n"
+        << "  \"game_mode\": " << game_mode << ",\n"
+        << "  \"round_state\": " << static_cast<unsigned int>(round_state) << ",\n"
+        << "  \"layers\": {\n"
+        << "    \"scroll1\": " << (layers.scroll1 ? "true" : "false") << ",\n"
+        << "    \"scroll2\": " << (layers.scroll2 ? "true" : "false") << ",\n"
+        << "    \"scroll3\": " << (layers.scroll3 ? "true" : "false") << ",\n"
+        << "    \"obj\": "     << (layers.obj     ? "true" : "false") << "\n"
+        << "  },\n"
+        << "  \"ppu_regs\": {\n"
+        << "    \"layer_control\": " << ppu.layer_control() << ",\n"
+        << "    \"scroll1_x\": " << ppu.scroll1_x() << ",\n"
+        << "    \"scroll1_y\": " << ppu.scroll1_y() << ",\n"
+        << "    \"scroll2_x\": " << ppu.scroll2_x() << ",\n"
+        << "    \"scroll2_y\": " << ppu.scroll2_y() << ",\n"
+        << "    \"scroll3_x\": " << ppu.scroll3_x() << ",\n"
+        << "    \"scroll3_y\": " << ppu.scroll3_y() << ",\n"
+        << "    \"obj_x_offset\": " << obj_xoffs_reg << ",\n"
+        << "    \"obj_y_offset\": " << obj_yoffs_reg << "\n"
+        << "  },\n"
+        << "  \"patch_config_hash\": " << patch_config_hash << ",\n"
+        << "  \"active_patches\": [";
+    for (std::size_t i = 0u; i < active_patches.size(); ++i) {
+        if (i > 0u) ofs << ", ";
+        ofs << "\"" << escape_json(active_patches[i]) << "\"";
+    }
+    ofs << "],\n"
+        << "  \"sprites\": [\n";
+
+    const auto obj = bus.active_obj_ram();
+    const std::size_t max_entries = obj.size() / 8u;
+    bool first_spr = true;
+    for (std::size_t i = 0u; i < max_entries; ++i) {
+        const u16 xw = read_be16(obj.data() + i * 8u + 0u);
+        const u16 yw = read_be16(obj.data() + i * 8u + 2u);
+        const u16 cw = read_be16(obj.data() + i * 8u + 4u);
+        const u16 aw = read_be16(obj.data() + i * 8u + 6u);
+        if (yw >= 0x8000u || aw >= 0xFF00u) break;
+        if (xw == 0u && yw == 0u && cw == 0u && aw == 0u) continue;
+
+        const u8 spr_prio = static_cast<u8>((xw >> 13) & 7u);
+        const u32 code = static_cast<u32>(cw) | ((static_cast<u32>(yw) & 0x6000u) << 3);
+        const u8 pal = static_cast<u8>(aw & 0x001Fu);
+        const bool flip_x = (aw & 0x0020u) != 0;
+        const bool flip_y = (aw & 0x0040u) != 0;
+        const bool fixed_pos = (aw & 0x0080u) != 0;
+        const int nx = static_cast<int>((aw >> 8) & 0x0Fu) + 1;
+        const int ny = static_cast<int>((aw >> 12) & 0x0Fu) + 1;
+
+        int base_x = static_cast<int>(xw & 0x3FFu);
+        int base_y = static_cast<int>(yw & 0x3FFu);
+        if (fixed_pos) {
+            base_x += obj_xoffs_reg;
+            base_y += obj_yoffs_reg;
+        }
+        base_x = (base_x + xoffs) & 0x3FF;
+        base_y = (base_y + yoffs) & 0x3FF;
+        if (base_x >= 0x300) base_x -= 0x400;
+        if (base_y >= 0x300) base_y -= 0x400;
+
+        if (!first_spr) ofs << ",\n";
+        first_spr = false;
+        ofs << "    {\"index\": " << i
+            << ", \"x\": " << (base_x - origin_x)
+            << ", \"y\": " << (base_y - origin_y)
+            << ", \"w\": " << (nx * 16)
+            << ", \"h\": " << (ny * 16)
+            << ", \"code\": " << code
+            << ", \"pal\": " << static_cast<unsigned int>(pal)
+            << ", \"prio\": " << static_cast<unsigned int>(spr_prio)
+            << ", \"flip_x\": " << (flip_x ? "true" : "false")
+            << ", \"flip_y\": " << (flip_y ? "true" : "false")
+            << "}";
+    }
+    ofs << "\n  ]\n}\n";
+    if (!ofs) {
+        error_out = "failed writing JSON metadata: " + out_path.string();
         return false;
     }
     return true;

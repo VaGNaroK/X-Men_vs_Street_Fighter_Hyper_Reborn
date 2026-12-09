@@ -2577,6 +2577,55 @@ watch = 0xFF4214, u99, bad_type
     return 0;
 }
 
+int test_ppu_layers_and_json_capture() {
+    hal::MemoryBus bus;
+    std::vector<u8> dummy_rom(0x200u, 0u);
+    bus.load_program_rom(dummy_rom, dummy_rom);
+    const std::unordered_map<u32, m68k::RecompFn> empty_dispatch;
+    m68k::HybridRunner runner(bus, dummy_rom, empty_dispatch);
+
+    // Populate one visible OBJ sprite at index 0 (x=100, y=50, code=1, pal=3, 1x1)
+    // and sentinel 0x8000 at index 1; fill synthetic GFX tile 1 with non-transparent color 4.
+    std::vector<u8> gfx_4bpp(256u * 128u, 0x44u);
+    bus.write16(0x00700000u, 0x00C4u); // xw: x=196 (screen_x = 196+64-64 = 196)
+    bus.write16(0x00700002u, 0x0032u); // yw: y=50
+    bus.write16(0x00700004u, 0x0001u); // cw: tile 1
+    bus.write16(0x00700006u, 0x0003u); // aw: pal 3, 1x1
+    bus.write16(0x0070000Au, 0x8000u); // sentinel at index 1
+
+    const u32 crc_before = net::capture_full_state(42u, bus, runner).checksum_crc32;
+
+    hal::PpuRenderer renderer;
+    std::vector<u16> fb;
+    const auto st_all = renderer.render_frame(bus, gfx_4bpp, 384, 224, fb);
+    CHECK(st_all.sprites_drawn >= 1u && st_all.sprite_pixels > 0u);
+
+    // Toggle OBJ off on output only -> zero sprite pixels drawn, FullMachineState CRC-32 IDENTICAL (RF-09)!
+    hal::PpuLayerMask mask{};
+    mask.obj = false;
+    renderer.set_layer_mask(mask);
+    const auto st_no_obj = renderer.render_frame(bus, gfx_4bpp, 384, 224, fb);
+    CHECK(st_no_obj.sprites_drawn == 0u && st_no_obj.sprite_pixels == 0u);
+    const u32 crc_after = net::capture_full_state(42u, bus, runner).checksum_crc32;
+    CHECK(crc_before == crc_after);
+
+    // RF-12: Write JSON metadata and verify frame, layers, active_patches, and sprites fields
+    const std::filesystem::path jpath = std::filesystem::temp_directory_path() / "xmvsf_test_meta.json";
+    std::string err;
+    CHECK(hal::PpuRenderer::write_frame_metadata_json(
+        jpath, 42u, 384, 224, bus, mask, {"infinite_meter"}, 0x12345678u, err));
+    std::ifstream ifs(jpath);
+    std::string jtxt((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    std::error_code ec;
+    std::filesystem::remove(jpath, ec);
+    CHECK(jtxt.find("\"frame\": 42") != std::string::npos);
+    CHECK(jtxt.find("\"obj\": false") != std::string::npos);
+    CHECK(jtxt.find("\"infinite_meter\"") != std::string::npos);
+    CHECK(jtxt.find("\"index\": 0") != std::string::npos);
+    CHECK(jtxt.find("\"pal\": 3") != std::string::npos);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -2601,6 +2650,7 @@ int main() {
     if (test_patch_system_phase1() != 0) return 1;
     if (test_patch_system_phase2() != 0) return 1;
     if (test_patch_system_phase3_watches() != 0) return 1;
+    if (test_ppu_layers_and_json_capture() != 0) return 1;
     std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }

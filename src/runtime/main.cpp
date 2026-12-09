@@ -715,9 +715,26 @@ int main(int argc, char** argv) {
                                 }
                             } else if (sym == SDLK_F12) {
                                 const fs::path shot = assets_dir / ("frame_native_" + std::to_string(frame) + ".ppm");
+                                const fs::path meta = assets_dir / ("frame_native_" + std::to_string(frame) + ".json");
                                 if (hal::PpuRenderer::write_frame_ppm(shot, fb, logical_w, logical_h, live_pal, err)) {
-                                    std::printf("[Screenshot] Saved %s\n", shot.string().c_str());
+                                    (void)hal::PpuRenderer::write_frame_metadata_json(
+                                        meta, frame, logical_w, logical_h, bus, renderer.layer_mask(),
+                                        patch_sys.enabled_section_names(), patch_sys.config_hash(), err);
+                                    std::printf("[Screenshot] Saved %s + %s\n", shot.string().c_str(), meta.string().c_str());
                                 }
+                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 &&
+                                       (sym == SDLK_1 || sym == SDLK_2 || sym == SDLK_3 || sym == SDLK_4)) {
+                                auto lm = renderer.layer_mask();
+                                const char* lname = "";
+                                bool state_on = true;
+                                if (sym == SDLK_1) { lm.scroll1 = !lm.scroll1; lname = "Scroll1"; state_on = lm.scroll1; }
+                                else if (sym == SDLK_2) { lm.scroll2 = !lm.scroll2; lname = "Scroll2"; state_on = lm.scroll2; }
+                                else if (sym == SDLK_3) { lm.scroll3 = !lm.scroll3; lname = "Scroll3"; state_on = lm.scroll3; }
+                                else if (sym == SDLK_4) { lm.obj     = !lm.obj;     lname = "OBJ";     state_on = lm.obj; }
+                                renderer.set_layer_mask(lm);
+                                std::printf("[DebugLayer] %s: %s (SC1=%d SC2=%d SC3=%d OBJ=%d)\n",
+                                            lname, state_on ? "ON" : "OFF",
+                                            lm.scroll1 ? 1 : 0, lm.scroll2 ? 1 : 0, lm.scroll3 ? 1 : 0, lm.obj ? 1 : 0);
                             }
                         }
                     }
@@ -780,7 +797,11 @@ int main(int argc, char** argv) {
                             break;
                         case hal::MenuAction::Screenshot: {
                             const fs::path shot = assets_dir / ("frame_native_" + std::to_string(frame) + ".ppm");
+                            const fs::path meta = assets_dir / ("frame_native_" + std::to_string(frame) + ".json");
                             if (hal::PpuRenderer::write_frame_ppm(shot, fb, logical_w, logical_h, live_pal, err)) {
+                                (void)hal::PpuRenderer::write_frame_metadata_json(
+                                    meta, frame, logical_w, logical_h, bus, renderer.layer_mask(),
+                                    patch_sys.enabled_section_names(), patch_sys.config_hash(), err);
                                 menu.set_toast(hal::ui_toast_label(rt_cfg.language, hal::UiToast::ShotSaved));
                             }
                             break;

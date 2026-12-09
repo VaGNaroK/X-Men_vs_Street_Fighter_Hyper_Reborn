@@ -30,6 +30,15 @@ struct ObjSuppressRegion {
     u8 pal = 0;
 };
 
+/// Output-only PPU layer visibility mask (`Spec 013 RF-09`).
+/// Toggling layers off affects ONLY rendered pixels — never VRAM, CRAM, or simulation state.
+struct PpuLayerMask {
+    bool scroll1 = true;
+    bool scroll2 = true;
+    bool scroll3 = true;
+    bool obj     = true;
+};
+
 /// Complete Capcom CPS-2 PPU Renderer (Scroll 1 8x8, Scroll 2 16x16 + Rowscroll,
 /// Scroll 3 32x32, and OBJ Multi-Tile Sprites with 8-level priority interleaving).
 ///
@@ -47,6 +56,10 @@ public:
         std::vector<u16>& out_indexed_fb,
         std::span<const ObjSuppressRegion> suppress_objs = {});
 
+    /// Output-only layer visibility toggles (`RF-09`, all true by default).
+    void set_layer_mask(PpuLayerMask mask) noexcept { layer_mask_ = mask; }
+    [[nodiscard]] PpuLayerMask layer_mask() const noexcept { return layer_mask_; }
+
     /// Per-pixel priority & OBJ occupancy buffer from the last `render_frame()` call.
     /// Bit 7 (`0x80`) is set on every pixel claimed by an OBJ sprite (fighters, projectiles, combo numbers, native HUD).
     [[nodiscard]] std::span<const u8> prio_buffer() const noexcept { return prio_buf_; }
@@ -60,7 +73,21 @@ public:
         std::span<const Rgba8, kCps2PaletteColors> live_palette,
         std::string& error_out);
 
+    /// Writes structured JSON frame metadata (frame, layers, PPU regs, active patches, active OBJ sprites)
+    /// alongside a PPM capture so the exact scene can be inspected or reproduced in `xmvsf_diff` (`RF-12`).
+    static bool write_frame_metadata_json(
+        const std::filesystem::path& out_path,
+        u64 frame,
+        int width,
+        int height,
+        const MemoryBus& bus,
+        PpuLayerMask layers,
+        const std::vector<std::string>& active_patches,
+        u32 patch_config_hash,
+        std::string& error_out);
+
 private:
+    PpuLayerMask layer_mask_{};
     std::vector<u8> prio_buf_;
 };
 
