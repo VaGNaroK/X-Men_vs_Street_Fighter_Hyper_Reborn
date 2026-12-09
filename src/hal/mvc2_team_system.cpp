@@ -2510,11 +2510,14 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             0xFF60u, 0xFF70u, 0xFF80u, 0xFF90u, 0xFFA0u, 0xFFB0u, 0xFFC0u
         };
 
-        // Load Capcom's authentic fiery orange-gold gradient into live_pal[249]
+        // Load Capcom's authentic fiery orange-gold gradient into live_pal[249][0..6],
+        // plus panel divider black [7] and bright gold highlight [8]
         for (std::size_t i = 0u; i < kCapcomOrangeWords.size(); ++i) {
             live_pal[static_cast<std::size_t>(kPalBarOrange) * 16u + i] =
                 decode_cps2_color(kCapcomOrangeWords[i], false);
         }
+        live_pal[static_cast<std::size_t>(kPalBarOrange) * 16u + 7u] = Rgba8{0, 0, 0, 255};
+        live_pal[static_cast<std::size_t>(kPalBarOrange) * 16u + 8u] = Rgba8{255, 248, 168, 255};
 
         // Cleanly repaint Capcom's single y=32..95 orange bar so all 3 Giant Portraits compose cleanly
         for (int ry = 0; ry < kBarH; ++ry) {
@@ -2579,8 +2582,27 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             }
         };
 
-        // Helper to draw a character's authentic 64px Giant Super Portrait from ROM table 0x000FB396
-        const auto draw_giant_portrait = [&](const TeamMember& mem, u8 base_pal, int target_cx, bool flip_x) noexcept {
+        // Helper to draw a character's authentic Giant Super Portrait from ROM table 0x000FB396
+        // downscaled proportionally to 75% (48px tall, bottom-aligned at y=48..95 inside the 64px bar)
+        // and clipped cleanly to its own diagonal comic-book panel [clip_l(ry) .. clip_r(ry))!
+        // Because each panel aligns the character's FACE (front edge), excess capes/shoulders never
+        // cover the neighboring teammates!
+        constexpr int kSrcStride = 256;
+        constexpr int kScaleNum  = 3; // 75% proportional scale (64px -> 48px tall)
+        constexpr int kScaleDen  = 4;
+        constexpr int kDstH      = (kBarH * kScaleNum) / kScaleDen; // 48px
+        constexpr int kDstTopY   = kBarY + (kBarH - kDstH);         // y=48..95 (bottom-aligned)
+
+        const auto seam_slant = [&](int ry) noexcept -> int {
+            // Subtle 16px comic-book diagonal slash across the 64px bar height
+            const int d = (ry / 4) - 8; // -8..+7
+            return facing_right ? -d : d;
+        };
+
+        const auto draw_giant_portrait_panel = [&](const TeamMember& mem, u8 base_pal,
+                                                   int panel_base_l, int panel_base_r,
+                                                   bool has_left_seam, bool has_right_seam,
+                                                   int slide_dx, bool flip_x) noexcept {
             if (mem.char_id > 0x0024u || (mem.char_id & 1u) != 0u) return;
             const i16 rel = static_cast<i16>(bus.read16(kRomSuperPortAnim + mem.char_id));
             const u32 anim_addr = static_cast<u32>(static_cast<i32>(kRomSuperPortAnim) + static_cast<i32>(rel));
@@ -2592,7 +2614,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             if (pos_ptr == 0u || pos_ptr >= 0x00380000u) return;
             const u16 pos_hdr = bus.read16(pos_ptr);
 
-            // Pass 1: compute exact horizontal bounding box [min_x, max_x] for clean 3-slot centering
+            // Pass 1: compute exact horizontal bounding box [min_x, max_x]
             int cx = 0;
             int cy = 0;
             int min_x = 9999;
@@ -2618,10 +2640,11 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 max_x = std::max(max_x, cx + w);
             }
             if (min_x >= max_x) return;
-            const int port_w = max_x - min_x;
-            const int origin_x = target_cx - port_w / 2;
+            const int port_w = std::min<int>(kSrcStride, max_x - min_x);
 
-            // Pass 2: render every multi-tile sprite piece clipped strictly to the single y=32..95 bar!
+            // Pass 2: compose full-res portrait into local scratch buffer (0xFFFF = transparent)
+            std::array<u16, static_cast<std::size_t>(kSrcStride * kBarH)> src_buf{};
+            src_buf.fill(0xFFFFu);
             cx = 0;
             cy = 0;
             p_off = pos_ptr + 2u;
@@ -2633,6 +2656,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 const int nx = static_cast<int>(sz & 0x0Fu) + 1;
                 const int ny = static_cast<int>((sz >> 4u) & 0x0Fu) + 1;
                 const u8 pal = static_cast<u8>(base_pal + (pal_off < 3u ? pal_off : 0u));
+                const u16 pal_hi = static_cast<u16>(static_cast<u16>(pal) << 8u);
 
                 int dx = 0;
                 int dy = 0;
@@ -2649,56 +2673,96 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 cy += dy;
 
                 for (int ty = 0; ty < ny; ++ty) {
-                    const int base_y = kBarY + cy + ty * 16;
-                    if (base_y >= kBarY + kBarH || base_y + 16 <= kBarY) continue;
+                    const int base_y = cy + ty * 16;
+                    if (base_y >= kBarH || base_y + 16 <= 0) continue;
                     for (int tx = 0; tx < nx; ++tx) {
                         const u32 tile_code = (code & ~0x0Fu) + ((code + static_cast<u32>(tx)) & 0x0Fu) +
                                               static_cast<u32>(ty) * 0x10u;
                         for (int py = 0; py < 16; ++py) {
-                            const int dst_y = base_y + py;
-                            if (dst_y < kBarY || dst_y >= kBarY + kBarH) continue;
+                            const int sy = base_y + py;
+                            if (sy < 0 || sy >= kBarH) continue;
                             for (int px = 0; px < 16; ++px) {
                                 const u8 cidx = sample_tile_px(tile_code, px, py);
                                 if (cidx == 15u) continue;
-                                const int local_x = (cx - min_x) + tx * 16 + px;
-                                const int dst_x = flip_x
-                                    ? (origin_x + (port_w - 1 - local_x))
-                                    : (origin_x + local_x);
-                                put_fb_raw(dst_x, dst_y, pal, cidx);
+                                const int sx = (cx - min_x) + tx * 16 + px;
+                                if (sx >= 0 && sx < port_w) {
+                                    src_buf[static_cast<std::size_t>(sy * kSrcStride + sx)] =
+                                        static_cast<u16>(pal_hi | cidx);
+                                }
                             }
                         }
                     }
                 }
             }
+
+            // Pass 3: crisp inverse-mapped 75% proportional blit clipped to this diagonal comic panel!
+            const int scaled_w = std::max(1, (port_w * kScaleNum) / kScaleDen);
+            const int panel_w  = panel_base_r - panel_base_l;
+            int draw_x0 = panel_base_l + (panel_w - scaled_w) / 2;
+            if (scaled_w > panel_w) {
+                // Keep the character's FACE (leading/front edge) 100% inside the panel; clip only trailing cape!
+                draw_x0 = flip_x ? (panel_base_r - scaled_w - 4) : (panel_base_l + 4);
+            }
+            draw_x0 += slide_dx;
+
+            for (int dy = 0; dy < kDstH; ++dy) {
+                const int dst_y = kDstTopY + dy;
+                const int ry    = dst_y - kBarY;
+                const int slant = seam_slant(ry);
+                const int clip_l = has_left_seam  ? (panel_base_l + slant) : panel_base_l;
+                const int clip_r = has_right_seam ? (panel_base_r + slant) : panel_base_r;
+                const int sy = std::min(kBarH - 1, (dy * kScaleDen) / kScaleNum);
+                const std::size_t row_off = static_cast<std::size_t>(sy * kSrcStride);
+
+                const int x_start = std::max(clip_l, draw_x0);
+                const int x_end   = std::min(clip_r, draw_x0 + scaled_w);
+                for (int dst_x = x_start; dst_x < x_end; ++dst_x) {
+                    const int dx_local = dst_x - draw_x0;
+                    int sx = std::min(port_w - 1, (dx_local * kScaleDen) / kScaleNum);
+                    if (flip_x) sx = (port_w - 1) - sx;
+                    const u16 px_val = src_buf[row_off + static_cast<std::size_t>(sx)];
+                    if (px_val != 0xFFFFu) {
+                        put_fb_raw(dst_x, dst_y, static_cast<u8>(px_val >> 8u), static_cast<u8>(px_val & 0xFFu));
+                    }
+                }
+            }
         };
 
-        // Draw in Painter's Order: Back (A2) -> Middle (A1) -> Front (Point) on top!
-        // Point shifts forward toward the leading side so A1 & A2 fit cleanly behind in ONE single bar!
+        // Render all 2 or 3 participating fighters into equal diagonal panels inside the SINGLE y=32..95 bar!
+        // Point occupies the leading panel (Left when facing left, Right when facing right), with A1 & A2 behind!
+        const int panel_w = kCps2NativeWidth / count; // 128px for 3 chars, 192px for 2 chars
         for (int s = count - 1; s >= 0; --s) {
             const int delay = s * 3; // Crisp 3-frame cascade: Point -> A1 -> A2
             if (elapsed < delay) continue;
             const int local_t = elapsed - delay;
             const int slide_rem = std::max(0, 6 - local_t);
-            const int slide_px  = slide_rem * slide_rem * 3; // Ease-out: 108 -> 75 -> 48 -> 27 -> 12 -> 3 -> 0
+            const int slide_px  = slide_rem * slide_rem * 2; // Smooth ease-out: 72 -> 50 -> 32 -> 18 -> 8 -> 2 -> 0
+            const int slide_dx  = facing_right ? -slide_px : slide_px;
 
-            int slot_cx = ox + 192;
-            if (count >= 3) {
-                // 3 characters inside 384px bar: Front=78, Mid=196, Back=314 (mirrored when facing right)
-                const int offset_from_front = (s == 0) ? 78 : ((s == 1) ? 196 : 314);
-                slot_cx = facing_right ? (ox + kCps2NativeWidth - offset_from_front) : (ox + offset_from_front);
-            } else {
-                // 2 characters inside 384px bar: Front=116, Back=272 (mirrored when facing right)
-                const int offset_from_front = (s == 0) ? 116 : 272;
-                slot_cx = facing_right ? (ox + kCps2NativeWidth - offset_from_front) : (ox + offset_from_front);
-            }
-            // Slide in from the trailing edge toward the leading edge
-            const int anim_cx = facing_right ? (slot_cx - slide_px) : (slot_cx + slide_px);
+            // Visual panel index 0..count-1 from left to right
+            const int visual_idx = facing_right ? (count - 1 - s) : s;
+            const int pl = ox + visual_idx * panel_w;
+            const int pr = (visual_idx == count - 1) ? (ox + kCps2NativeWidth) : (pl + panel_w);
+            const bool has_l_seam = (visual_idx > 0);
+            const bool has_r_seam = (visual_idx < count - 1);
 
             const u8 mi = order[static_cast<std::size_t>(s)];
             const auto& mem = tm.members[mi];
             const u8 base_pal = static_cast<u8>(kPalPortBase + static_cast<u8>(s * 3)); // 240, 243, 246
             load_super_port_pals(mem, base_pal);
-            draw_giant_portrait(mem, base_pal, anim_cx, facing_right);
+            draw_giant_portrait_panel(mem, base_pal, pl, pr, has_l_seam, has_r_seam, slide_dx, facing_right);
+        }
+
+        // Crisp Capcom comic-book diagonal divider slashes between the panels (black + bright gold highlight)
+        for (int seam_i = 1; seam_i < count; ++seam_i) {
+            const int seam_x0 = ox + seam_i * panel_w;
+            for (int ry = 0; ry < kBarH; ++ry) {
+                const int y = kBarY + ry;
+                const int sx = seam_x0 + seam_slant(ry);
+                put_fb_raw(sx - 1, y, kPalBarOrange, 7u); // Crisp black border
+                put_fb_raw(sx,     y, kPalBarOrange, 8u); // Bright gold-white slash
+                put_fb_raw(sx + 1, y, kPalBarOrange, 7u); // Crisp black border
+            }
         }
         return;
     }
