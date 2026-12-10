@@ -268,6 +268,25 @@ Executado com a ROM local do usuário (`xmvsf_extract` em pasta temporária). Re
 
 Os itens BUG-02, BUG-03, BUG-04, BUG-06 e as seções 5 e 6 continuam bloqueados até que cada endereço seja confirmado com `--find` ou por runtime.
 
+#### Verificação em runtime na 961004 (2026-12-09)
+
+Sonda temporária (fora do repositório) que roda a ROM 961004 com inputs scriptados e lê a Work RAM por frame. Entrada: moeda no frame 500, Start em 540, seleção de P1 concluída (`0xFF5180=7`), partida ativa (`0xFF5000=8`) a partir de ~frame 1600.
+
+| Item | Resultado | Evidência |
+| :--- | :--- | :--- |
+| **BUG-02: polaridade de `+0x4B`** | **Confirmado.** `bit0 = 1` significa direita e `0` esquerda. | Com P1 à esquerda de P2 (`x` 257 < 471), `+0x4B=01` e `+0xA3=01`. Depois da troca de lado (`x` 166 > 114), `+0x4B=00` e `+0xA3=00`. `+0xA3` acompanha `bit0` de `+0x4B` nos dois lados. |
+| **BUG-02: `+0x100` / `+0x148`** | **Não confirmado.** | `+0x100` ficou `0x00` em todas as amostras. `+0x148` ficou `0x00` quase sempre, exceto um `0x08` em `+0x149` do P2 em ~1534. Não dá para afirmar que essas posições sejam o estado de hit. |
+| **BUG-04: `+0xA0` não é só ataque** | **Confirmado.** | `0x02` ao andar, `0x0A`/`0x0C` agachado, `0x22`, `0x28` ataque, `0x2A`, `0x36` hit/reeling, `0x00` parado. |
+| **BUG-04: `+0x64` (fase de ataque)** | **Confirmado.** | `0x80` durante o golpe (ex.: `A0=0x28` em 1408), `0x40` na recuperação (1516–1528). |
+| **BUG-04: `+0x85` (hitstop)** | **Consistente com a análise.** | Fica `0x09` no frame de hit e `0x00` fora dele. |
+| **BUG-03: `+0x82` / `+0x83`** | **Gates `!= 0` são consistentes.** | Valores normais são `0x80`. Em alguns frames `+0x83` vai a `0x00` (ex.: `A0=0x22`). |
+| **BUG-03: `+0xA4` (PushBox ID)** | **Varia com a ação.** | `0x00` parado, `0x04` durante o movimento e o ataque, `0x06` em outras ações. Só varia, sem confirmar a tabela. |
+| **BUG-03: `+0x7C` (throwable)** | Varia | `0x0004` na maioria dos frames e `0x0000` em alguns. |
+
+**Achado importante:** o cenário do `xmvsf_rollback_bench` **não chega à luta**. Ele para na seleção de P1 (`0xFF5180` preso em `5`) e a partida nunca começa. O benchmark de determinismo cobre apenas o boot e a seleção. O teste de rollback em combate real ainda precisa de um script de inputs que complete a seleção (a sequência usada aqui fecha a seleção em ~frame 900).
+
+**Não testado:** BUG-01 (troca de tag muda `+0x220`), porque o cenário não tem tag.
+
 #### Endereços corretos encontrados na 961004 (`--find`)
 
 | Item | Endereço correto (961004) | Evidência |
