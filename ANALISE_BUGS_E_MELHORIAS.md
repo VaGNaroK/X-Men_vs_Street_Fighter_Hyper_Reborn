@@ -116,7 +116,7 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
   - **`0x82` é constante `0x80`** em todos os frames amostrados → como gate `!= 0` é inócuo (não filtra nada). **`0x83` varia `0x80`/`0`** (é `0` durante a ação `0x22`), então pode ser o gate de invencibilidade.
   - **`0xA4` NÃO é PushBox ID: é a postura** (`0` em pé, `2` agachado, `4` no ar, `6` caído). **`0x7C` acompanha a postura** (`4` em pé, `7` andando, `0` caído) e é o índice de caixa de empurrão/agarrão. Ou seja, a proposta de trocar Pushbox para `0xA4` + tabela `0x08B022` está **refutada**; o `0x7C` atual está coerente.
   - **`0x4B` bit1 (flip vertical):** usado, mas raro (16 frames no P1, em animações específicas). Deve ser tratado separado do bit0 (facing).
-  - **Projéteis:** a lista em `0xFFE3D8` / `+0x150` não teve nenhum ponteiro válido no cenário testado (sem projéteis disparados). Nada confirmado; não implementar sem um caso que gere projétil.
+  - **Projéteis — confirmado e implementado (commit `d401ee6`):** a registry por jogador fica em **`0xFFE3D4` (P1) e `0xFFE524` (P2)** (`+0x150`), cresce para trás e termina no ponteiro do Point (`0xFF4000`/`0xFF4400`). Os objetos (pool em `0xFFD380..0xFFDBC0`, stride `0xC0`) usam o **mesmo layout de caixas do lutador**: a rajada óptica apareceu com `a0=0x2C`, `0x70=0x40` (hitbox), `0x74=0x41` (hurtbox), `0x6C=0x356800` (tabela de geometria de ROM válida), `chr=02`. Em 2027 os segmentos da rajada tinham `0x70=0x58`/`0x74=0x59`. Validado em runtime: a contagem de caixas do Training sobe de 8 para 17 nos frames do disparo. A posição usa `+0x0C/+0x10` e a câmera do jogador dono.
 
 ### BUG-04 — Cálculo de Frame Data com falsos positivos em `training_mode.cpp`
 
@@ -326,7 +326,7 @@ Os endereços acima são **confirmados por referência no código**, mas o valor
 - [ ] BUG-02, câmera fallback (`kAddrCameraX` / layer `0x0030`): **pendente.** A tabela de câmera por estágio está em `0x2182`, mas o índice do estágio ainda não foi confirmado.
 - [x] Corrigir **BUG-04** (Frame Data `0x64`/`0x85`/`CanAct`) em `training_mode.cpp` (commit `3053d13`).
 - [x] Corrigir **BUG-03** em `training_mode.cpp` (commit `0293444`): 2ª attack box (`0x72`, ignorar bit15), 4ª hurtbox (`0x7A`), máscara `0x1FFF`, bit0/bit1 de `0x4B` separados e gates `0x82`/`0x83`.
-- [ ] BUG-03, projéteis (`0xFFE3D8`/`+0x150`): **pendente.** Nenhum ponteiro válido no cenário testado; falta um caso que dispare projétil.
+- [x] BUG-03, projéteis (commit `d401ee6`): enumerados pela registry `0xFFE3D4` (P1) / `0xFFE524` (P2), crescendo para trás e terminada pelo ponteiro do Point (`0xFF4000`/`0xFF4400`). Cada objeto usa o layout de caixas do lutador; a rajada óptica desenha hit/hurtbox (validado: 8 → 17 caixas nos frames do disparo).
 - [x] Corrigir **BUG-05** (`kOffHitstop = 0x85`) em `secret_roster.cpp`.
 - [ ] Adicionar testes unitários cobrindo todos os cenários acima em `tests/test_core_hal.cpp`.
 
