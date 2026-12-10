@@ -147,10 +147,10 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
 
 ### BUG-06 — Dessincronização de RNG no `divs` em `0x001614` (Recompilado vs Interpretador)
 
-> **Status: bloqueado — verificar na 961004.** O frame de referência (5227) e os endereços são do `cps2recomp` (revisão 961023). Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
+> **Status: corrigido (commit `7feb4c8`).** Rotina de RNG em `0x001608` e `DIVS.W` em `0x001614` confirmados na 961004 (`--find`). O VBlank nesta ROM está em `0x000538` (vetor `0x68`), não `0x69A`; o desvio de RNG em si não depende do endereço do handler.
 - **Arquivos afetados:** `src/m68k/recompiler.cpp`, `src/m68k/hybrid_runner.cpp`
-- **Causa raiz:** A rotina de RNG do XMvSF (`0x001608`) executa um `divs` longo em `0x001614` (~150 ciclos) antes de salvar o resultado em `0x00161A`. Como o VBlank (`0x00069A`) também pede números aleatórios, se a interrupção só for verificada em fronteiras de função/bloco no código recompilado, o VBlank ocorre após o store (diferente do hardware/interpretador), fazendo o RNG divergir em execuções longas (~frame 5.227 no `ladder.txt` do `cps2recomp`).
-- **Correção:** Emitir ponto de verificação de ciclo/IRQ imediatamente após `0x001614` (em `0x001618`) — ou após instruções `DIVS`/`DIVU` no recompilador — garantindo paridade 100% bit-exact entre Nativo C++20 e Interpretador.
+- **Causa raiz:** A rotina de RNG (`0x001608`) executa `DIVS.W` em `0x001614` (140 ciclos no interpretador) antes do store em `0x00161A`. O interpretador soma ciclos por instrução e serve IRQ **antes** da próxima; o código nativo não somava ciclos de `DIVS` nem verificava IRQ até um branch. Assim, um VBlank pendente durante o `DIVS` era servido **depois** do store, invertendo a ordem (o handler do VBlank também consome RNG) e dessincronizando o RNG em runs longas.
+- **Correção:** O recompilador agora emite `ctx.check_budget(next_pc, 120/140)` imediatamente após `DIVU`/`DIVS`, servindo IRQ/ciclos na mesma ordem do interpretador/hardware. Validado com `xmvsf_diff` (100% nativo, todos os testes de paridade) e `xmvsf_rollback_bench` (bit-exact, 12,74 ms).
 
 ---
 
@@ -332,8 +332,8 @@ Os endereços acima são **confirmados por referência no código**, mas o valor
 
 ### Fase P1 — Determinismo de Longa Duração e Infraestrutura de Filmes
 
-> **Status:** BUG-06 e filmes **bloqueados — verificar na 961004**. BUG-08 (rótulo `Euro 961004`) **pendente**: confirmado que a ROM é 961004, mas a renomeação espera a decisão sobre identificadores de API, constituição e histórico de specs.
-- [ ] Corrigir **BUG-06** (quebra/check de IRQ em `0x001618` após `divs` do RNG) em `recompiler.cpp`. *(bloqueado: verificar na 961004)*
+> **Status:** BUG-06 **corrigido** (commit `7feb4c8`). Filmes ainda **pendentes** (os do `cps2recomp` são da 961023 e precisam ser regravados). BUG-08 (rótulo `Euro 961004`) **pendente**: confirmado que a ROM é 961004, mas a renomeação espera a decisão sobre identificadores de API, constituição e histórico de specs.
+- [x] Corrigir **BUG-06** (check de IRQ/ciclos após `DIVU`/`DIVS` no recompilador) — commit `7feb4c8`. Validado com `xmvsf_diff` e `xmvsf_rollback_bench`.
 - [ ] Implementar leitor `--movie <arquivo.txt>` em `xmvsf_trace`, `xmvsf_diff` e `xmvsf_rollback_bench`.
 - [ ] Criar filmes de regressão (`ladder`, `versus`, `corners`, `tag_parry_3v3`) e expandir cobertura de seeds nativos para ~100%.
 - [ ] Corrigir rótulo `Euro 961004` (`BUG-08`) — *pendente: decisão do usuário sobre identificadores de API e constituição.*
