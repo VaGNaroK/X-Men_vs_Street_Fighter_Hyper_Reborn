@@ -67,7 +67,7 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
 
 ### BUG-02 — Polaridade invertida de `+0x4B` (`kOffFacing`) e offsets em `air_dash.cpp`
 
-> **Status: bloqueado — verificar na 961004.** Endereços e polaridade vieram do `cps2recomp` (revisão 961023) e há conflito interno com `parry_system.cpp`. Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
+> **Status: corrigido (commits `8fca329` e `735b877`).** Polaridade de `+0x4B` (bit0 = direita), hurt `0x0006`, hitstun `0x00D5` e câmera por camada/estágio verificados em runtime na 961004.
 - **Arquivo afetado:** `src/hal/air_dash.cpp` (linhas 16, 25, 29–30, 91–95, 257–268, 379)
 - **Causa raiz:**
   1. `air_dash.cpp` declara `kOffFacing = 0x004Bu // byte (0=right, 1=left)` e testa `(facing == 0u)`. Porém, no XMvSF (`training_mode.cpp:29` e `xmvsf.h` do `cps2recomp`), **`+0x4B` tem `bit 0 == 1` para direita e `bit 0 == 0` para esquerda** (e `bit 1 == 1` para inversão vertical).
@@ -306,7 +306,7 @@ Sonda temporária (fora do repositório) que roda a ROM 961004 com inputs script
 | Item | Endereço correto (961004) | Evidência |
 | :--- | :--- | :--- |
 | VBlank (Level 2 IRQ) | handler em **`0x000538`** (não `0x69A`) | Vetor `0x68` = `0x538`. O código em `0x538` faz `MOVE.W ..., 0x8040E0` (troca de banco de sprites) e chama uma sub-rotina, como descrito na análise. |
-| Câmera por estágio (BUG-02) | tabela de 5 ponteiros em **`0x002182`** (4 bytes cada): `0xFF51C0, 0xFF51C0, 0xFF52C0, 0xFF5240, 0xFF5340` | Lida pelo código em `0x002182` e em `0x01139C`. Os registros `0xFF5240`, `0xFF52C0`, `0xFF5340` batem com a análise. |
+| Câmera por estágio (BUG-02) | tabela de 5 ponteiros em **`0x002182`** (4 bytes cada): `0xFF51C0, 0xFF51C0, 0xFF52C0, 0xFF5240, 0xFF5340`; índice = `0x30/4` | Lida pelo código em `0x002182` e em `0x01139C`, indexada por `+0x30` (byte offset). Em runtime `+0x30=12` → record `0xFF5240`, X em `0xFF524C` (acompanha os lutadores). `0xFF5124` não é referenciado pela ROM e vale 0. |
 | Tabela `0x01E7EC` (BUG-02) | **não** é a tabela de câmera | O código lê `MOVEA.L (0,A0),A0` a partir de `0x1E7EC`, um ponteiro intermediário que vale `0` no primeiro item. A checagem `BUG02-camptr` (ponteiro dentro da ROM) está errada para esta tabela. |
 | Pushbox (BUG-03) | tabela em **`0x08B022`** | Referenciada pelo código em `0x01050A` e `0x05CFB4`. |
 | Geometria de caixas (BUG-03) | tabela em **`0x356000`** | Referenciada pelo código em `0x04B3D4`, `0x0818A0`, `0x0818BE`, `0x081DF6`, `0x082174`, `0x082EC0`. |
@@ -323,7 +323,7 @@ Os endereços acima são **confirmados por referência no código**, mas o valor
 - [x] Criar `include/xmvsf/hal/xmvsf_ram_map.hpp` centralizando os endereços verificados.
 - [x] Corrigir **BUG-01** (`+0x220` / `find_active_fighter_slot`) em `parry_system.cpp`, `training_mode.cpp` e `secret_roster.cpp`.
 - [x] Corrigir **BUG-02** em `air_dash.cpp`: polaridade de `+0x4B` (bit0 = direita), hurt em `0x0006` e hitstun em `0x00D5` (commit de correção do air dash, com testes de facing).
-- [ ] BUG-02, câmera fallback (`kAddrCameraX` / layer `0x0030`): **pendente.** A tabela de câmera por estágio está em `0x2182`, mas o índice do estágio ainda não foi confirmado.
+- [x] BUG-02, câmera (commit `735b877`): `+0x30` é offset de byte na tabela de ROM `0x2182` (índice `layer/4`), X/Y em `base+0x0C`/`+0x10`. O fallback `0xFF5124` (não referenciado, sempre 0) foi removido; validado em runtime (`layer=12 → 0xFF524C`, tracking dos lutadores).
 - [x] Corrigir **BUG-04** (Frame Data `0x64`/`0x85`/`CanAct`) em `training_mode.cpp` (commit `3053d13`).
 - [x] Corrigir **BUG-03** em `training_mode.cpp` (commit `0293444`): 2ª attack box (`0x72`, ignorar bit15), 4ª hurtbox (`0x7A`), máscara `0x1FFF`, bit0/bit1 de `0x4B` separados e gates `0x82`/`0x83`.
 - [x] BUG-03, projéteis (commit `d401ee6`): enumerados pela registry `0xFFE3D4` (P1) / `0xFFE524` (P2), crescendo para trás e terminada pelo ponteiro do Point (`0xFF4000`/`0xFF4400`). Cada objeto usa o layout de caixas do lutador; a rajada óptica desenha hit/hurtbox (validado: 8 → 17 caixas nos frames do disparo).
