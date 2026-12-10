@@ -3193,6 +3193,14 @@ int test_tag_swap_active_slots() {
     CHECK(hal::ram::partner_slot(0) == 2);
     CHECK(hal::ram::partner_slot(1) == 3);
     CHECK(bus.read8(hal::ram::kFighterBase[0] + hal::ram::kOffPickIndex) == 1u);
+
+    // Camera layer is a byte offset into the stage camera table (index = layer / 4).
+    CHECK(hal::ram::camera_base_for_layer(0u) == 0xFF51C0u);
+    CHECK(hal::ram::camera_base_for_layer(4u) == 0xFF51C0u);
+    CHECK(hal::ram::camera_base_for_layer(8u) == 0xFF52C0u);
+    CHECK(hal::ram::camera_base_for_layer(12u) == 0xFF5240u);
+    CHECK(hal::ram::camera_base_for_layer(16u) == 0xFF5340u);
+    CHECK(hal::ram::camera_base_for_layer(0xFFu) == 0xFF5340u); // clamped to the last record
     return 0;
 }
 

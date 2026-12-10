@@ -411,16 +411,10 @@ void TrainingSystem::collect_collision_boxes(const MemoryBus& bus) noexcept {
 
     // Camera X/Y from sub_01E800's layer table at 0x01E7EC (0 when the struct has no layer).
     auto camera_for = [&](u32 base, i32& cam_x, i32& cam_y) noexcept {
-        cam_x = 0;
-        cam_y = 0;
         const u8 layer = bus.read8(base + kOffCamLayer);
-        if (layer != 0u) {
-            const u32 cam_ptr = bus.read32(0x01E7ECu + static_cast<u32>(layer));
-            if (cam_ptr >= 0xFF0000u && cam_ptr < 0x01000000u) {
-                cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr)));
-                cam_y = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr + 4u)));
-            }
-        }
+        const u32 cam_base = ram::camera_base_for_layer(layer);
+        cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamX)));
+        cam_y = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamY)));
     };
 
     auto emit_object_boxes = [&](u32 base, i32 cam_x, i32 cam_y) noexcept {

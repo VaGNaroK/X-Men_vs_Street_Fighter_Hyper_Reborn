@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/hal/xmvsf_ram_map.hpp"
 
 namespace xmvsf::hal {
 
@@ -14,7 +15,7 @@ namespace {
 constexpr std::array<u32, 2> kAddrPointBase = {0x00FF4000u, 0x00FF4400u};
 constexpr u32 kAddrSuperFreeze  = 0x00FF500Au; // byte != 0 during global Super Freeze
 constexpr u32 kAddrBattleHudOn  = 0x00FFFA9Cu; // word != 0 when battle HUD is active
-constexpr u32 kAddrCameraX      = 0x00FF5124u; // word camera world X
+
 
 constexpr u32 kOffActive        = 0x0000u; // byte
 constexpr u32 kOffPosX          = 0x000Cu; // word
@@ -384,16 +385,10 @@ void AirDashSystem::render_overlay_rgba(
         if (ps.vfx_timer == 0u) continue;
 
         const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
-        i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(kAddrCameraX)));
-        i32 cam_y = 0;
-        const u8 layer = bus.read8(slot_base + 0x0030u); // kOffCamLayer (sub_01E800 @ 0x01E7EC)
-        if (layer != 0u) {
-            const u32 cam_ptr = bus.read32(0x01E7ECu + static_cast<u32>(layer));
-            if (cam_ptr >= 0xFF0000u && cam_ptr < 0x01000000u) {
-                cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr)));
-                cam_y = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr + 4u)));
-            }
-        }
+        const u8 layer = bus.read8(slot_base + ram::kOffCamLayer);
+        const u32 cam_base = ram::camera_base_for_layer(layer);
+        const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamX)));
+        const i32 cam_y = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamY)));
 
         const int age = static_cast<int>(kVfxFrames - ps.vfx_timer);
         const u8 alpha = static_cast<u8>(std::max(0, 230 - age * 18));
