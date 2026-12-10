@@ -41,7 +41,7 @@ CHECKS = [
     {"id": "BUG06-vblank", "bug": "BUG-06", "view": "code", "addr": 0x00069A, "kind": "dump", "n": 16,
      "note": "Handler de VBlank"},
     {"id": "BUG06-irq2", "bug": "BUG-06", "view": "data", "addr": 0x68, "kind": "u32_eq",
-     "expect": 0x0000069A, "note": "Vetor de Level 2 IRQ (VBlank) deve apontar para 0x00069A"},
+     "expect": 0x00000538, "note": "Vetor de Level 2 IRQ (VBlank) deve apontar para 0x000538 (961004)"},
 
     # --- BUG-03 / BUG-04: caixas e frame data -----------------------------------
     {"id": "BUG03-pushtbl", "bug": "BUG-03", "view": "data", "addr": 0x08B022, "kind": "dump", "n": 32,
@@ -56,8 +56,11 @@ CHECKS = [
     # --- BUG-02: câmera fallback ------------------------------------------------
     {"id": "BUG02-cam", "bug": "BUG-02", "view": "data", "addr": 0x01E7EC, "kind": "dump", "n": 32,
      "note": "Tabela de ponteiros de câmera por camada"},
-    {"id": "BUG02-camptr", "bug": "BUG-02", "view": "data", "addr": 0x01E7EC, "kind": "u32_in_rom",
-     "note": "Primeiro ponteiro da tabela de câmera deve apontar para dentro da ROM"},
+    {"id": "BUG02-camtbl", "bug": "BUG-02", "view": "code", "addr": 0x002182, "kind": "eq_bytes",
+     "expect": "00FF51C000FF51C000FF52C000FF524000FF5340",
+     "note": "Tabela de câmera por estágio (5 ponteiros de 4 bytes, 961004)"},
+    {"id": "BUG02-camptr", "bug": "BUG-02", "view": "data", "addr": 0x01E7EC, "kind": "dump", "n": 16,
+     "note": "Ponteiro intermediário lido por MOVEA.L (0,A0),A0; não é a tabela de câmera"},
 
     # --- Seção 5: hooks de código ----------------------------------------------
     {"id": "HOOK-dmg-155A2", "bug": "SEC5", "view": "code", "addr": 0x0155A2, "kind": "eq_bytes",

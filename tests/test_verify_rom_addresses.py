@@ -33,11 +33,14 @@ class VerifyRomAddressesTest(unittest.TestCase):
         # SUB.W D5,0x210(A6) = 9B6E 0210 em 0x0155A2
         put(self.code, 0x0155A2, [0x9B, 0x6E, 0x02, 0x10])
         put(self.code, 0x015B6A, [0x9B, 0x6E, 0x02, 0x10])
-        # Vetor Level 2 IRQ = 0x0000069A
-        put(self.data, 0x68, [0x00, 0x00, 0x06, 0x9A])
-        # Ponteiro válido em 0x08B022 e 0x01E7EC
+        # Vetor Level 2 IRQ (VBlank) = 0x00000538 na 961004
+        put(self.data, 0x68, [0x00, 0x00, 0x05, 0x38])
+        # Ponteiro válido em 0x08B022 e tabela de câmera por estágio em 0x002182
         put(self.data, 0x08B022, [0x00, 0x01, 0x23, 0x45])
         put(self.data, 0x01E7EC, [0x00, 0x02, 0x00, 0x00])
+        put(self.code, 0x002182, [0x00, 0xFF, 0x51, 0xC0, 0x00, 0xFF, 0x51, 0xC0,
+                                  0x00, 0xFF, 0x52, 0xC0, 0x00, 0xFF, 0x52, 0x40,
+                                  0x00, 0xFF, 0x53, 0x40])
 
     def run_checks(self):
         views = {"code": bytes(self.code), "data": bytes(self.data), "z80": bytes(self.z80)}
@@ -49,6 +52,7 @@ class VerifyRomAddressesTest(unittest.TestCase):
         self.assertEqual(find(results, "HOOK-dmg-155A2")["status"], "OK")
         self.assertEqual(find(results, "BUG06-irq2")["status"], "OK")
         self.assertEqual(find(results, "BUG03-pushptr")["status"], "OK")
+        self.assertEqual(find(results, "BUG02-camtbl")["status"], "OK")
 
     def test_wrong_opcode_is_fail(self):
         put(self.code, 0x001614, [0x4E, 0x71])  # NOP
@@ -58,9 +62,16 @@ class VerifyRomAddressesTest(unittest.TestCase):
         put(self.code, 0x0155A2, [0x4E, 0x71, 0x4E, 0x71])
         self.assertEqual(find(self.run_checks(), "HOOK-dmg-155A2")["status"], "FAIL")
 
-    def test_pointer_outside_rom_is_fail(self):
-        put(self.data, 0x01E7EC, [0xFF, 0xFF, 0xFF, 0xFF])
-        self.assertEqual(find(self.run_checks(), "BUG02-camptr")["status"], "FAIL")
+    def test_wrong_irq_vector_is_fail(self):
+        put(self.data, 0x68, [0x00, 0x00, 0x06, 0x9A])  # valor antigo da análise (961023)
+        self.assertEqual(find(self.run_checks(), "BUG06-irq2")["status"], "FAIL")
+
+    def test_camera_table_mismatch_is_fail(self):
+        put(self.code, 0x002182, [0xFF, 0xFF, 0xFF, 0xFF])
+        self.assertEqual(find(self.run_checks(), "BUG02-camtbl")["status"], "FAIL")
+
+    def test_intermediate_pointer_table_is_info(self):
+        self.assertEqual(find(self.run_checks(), "BUG02-camptr")["status"], "INFO")
 
     def test_dump_checks_are_info(self):
         self.assertEqual(find(self.run_checks(), "BUG03-geom")["status"], "INFO")
