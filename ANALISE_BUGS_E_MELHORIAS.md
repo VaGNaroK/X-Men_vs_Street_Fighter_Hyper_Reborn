@@ -256,6 +256,18 @@ Atualmente `xmvsf_trace` e `xmvsf_diff` só aceitam inputs inline (`--input f0:f
 
 > **Status (2026-12-09):** specs `016` a `019` criadas em `specs/`. Implementado sem validação por compilação nesta máquina: header `xmvsf_ram_map.hpp` e BUG-01 (validados com build e `xmvsf_core_hal_tests`). **Pendente de validação no Linux:** `ctest` completo (o `xmvsf_launcher_tests` falha no Windows por caminho Linux), `xmvsf_rollback_bench`, e todos os itens P1, P2 e P3, que estão só como especificação. O rótulo `Euro 961004` (BUG-08) **não foi renomeado**: a revisão precisa ser confirmada antes, pois a constituição, o README e o launcher usam `961023`.
 
+### Verificação na ROM Euro 961004 (`tools/verify_rom_addresses.py`, 2026-12-09)
+
+Executado com a ROM local do usuário (`xmvsf_extract` em pasta temporária). Resultado: `OK=4`, `FAIL=2`, `INFO=20`.
+
+- **BUG-06 — `FAIL`:** o vetor de Level 2 IRQ (`0x000068`) aponta para `0x000538`, não para `0x00069A`. A premissa do hook em `0x001618` não foi confirmada e não deve ser implementada sem nova análise.
+- **BUG-02 — `FAIL`:** o primeiro ponteiro da tabela de câmera (`0x01E7EC`) lê `0x00000000`. O endereço da tabela não bate na 961004.
+- **OK:** `sub.w d5,0x210(a6)` em `0x0155A2` e `0x015B6A` (ponto de dano para o hook anti-KO); primeiro ponteiro da tabela de pushbox (`0x08B022`) aponta para dentro da ROM; `divs` em `0x001614`.
+- **INFO (conferir manualmente):** tabelas de geometria (`0x356000`), animações (`0x08A918`), hooks de culling/wall/câmera/timer/frame-data/estágio/personagem/EEPROM/título, paleta `0x1145A8` e música Z80 `0x9006`. Como a análise ainda não confirmou esses bytes, eles continuam bloqueados.
+- **BUG-08:** o `manifest.json` gerado ainda grava `Euro 961023`.
+
+Os itens BUG-02, BUG-03, BUG-04, BUG-06 e as seções 5 e 6 continuam bloqueados até que cada endereço seja confirmado com `--find` ou por runtime.
+
 ### Fase P0 — Correções Críticas de Bugs (Imediato)
 - [x] Criar `include/xmvsf/hal/xmvsf_ram_map.hpp` centralizando os endereços verificados.
 - [x] Corrigir **BUG-01** (`+0x220` / `find_active_fighter_slot`) em `parry_system.cpp`, `training_mode.cpp` e `secret_roster.cpp`.
@@ -270,7 +282,8 @@ Atualmente `xmvsf_trace` e `xmvsf_diff` só aceitam inputs inline (`--input f0:f
 - [ ] Corrigir **BUG-06** (quebra/check de IRQ em `0x001618` após `divs` do RNG) em `recompiler.cpp`. *(bloqueado: verificar na 961004)*
 - [ ] Implementar leitor `--movie <arquivo.txt>` em `xmvsf_trace`, `xmvsf_diff` e `xmvsf_rollback_bench`.
 - [ ] Criar filmes de regressão (`ladder`, `versus`, `corners`, `tag_parry_3v3`) e expandir cobertura de seeds nativos para ~100%.
-- [ ] Corrigir rótulo `Euro 961004` (`BUG-08`) e auditar `addon_ram_` no `SaveState`.
+- [ ] Corrigir rótulo `Euro 961004` (`BUG-08`) — *pendente: decisão do usuário sobre identificadores de API e constituição.*
+- [x] Auditar `addon_ram_` no `SaveState` (commit `6dbc521`: incluída em captura, restauração e checksum, com teste de roundtrip).
 
 ### Fase P2 — Widescreen 16:9 Real e Qualidade de Vida
 
