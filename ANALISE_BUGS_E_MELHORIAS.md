@@ -268,6 +268,8 @@ Atualmente `xmvsf_trace` e `xmvsf_diff` só aceitam inputs inline (`--input f0:f
 
 ## 7. Roadmap Sugerido de Implementação
 
+> **Descobertas consolidadas:** [`docs/DESCOBERTAS_RUNTIME_961004.md`](docs/DESCOBERTAS_RUNTIME_961004.md) reúne todas as medições de runtime (campos de lutador/objeto, projéteis, câmera, RNG, widescreen e armadilhas de teste).
+
 > **Status (2026-12-09):** specs `016` a `019` criadas em `specs/`. Implementado sem validação por compilação nesta máquina: header `xmvsf_ram_map.hpp` e BUG-01 (validados com build e `xmvsf_core_hal_tests`). **Pendente de validação no Linux:** `ctest` completo (o `xmvsf_launcher_tests` falha no Windows por caminho Linux), `xmvsf_rollback_bench`, e todos os itens P1, P2 e P3, que estão só como especificação. O rótulo `Euro 961004` (BUG-08) **foi renomeado** em código, launcher, README, packaging e constituição.
 
 ### Verificação na ROM Euro 961004 (`tools/verify_rom_addresses.py`, 2026-12-09)

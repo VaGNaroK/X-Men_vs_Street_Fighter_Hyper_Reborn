@@ -5,6 +5,9 @@
 
 ---
 
+> **Atualização:** a verificação foi executada e todas as descobertas estão consolidadas em
+> [`docs/DESCOBERTAS_RUNTIME_961004.md`](DESCOBERTAS_RUNTIME_961004.md).
+
 ## 1. Contexto e problema
 
 - O projeto **XMVSF: Hyper Reborn** (C++20, port nativo de *X-Men vs. Street Fighter*, CPS-2) é **clean-room**. Não versiona ROM, chave `.key`, `extracted/` nem `recomp_out/`. Ver `AGENTS.md` e `.specify/memory/constitution.md`.
@@ -109,10 +112,10 @@ Não há script para isso ainda. O próximo agente pode usar `xmvsf_trace` (`--i
 
 ## 7. Ações pendentes (ordem sugerida)
 
-1. Rodar a verificação (seção 5) e salvar o relatório fora do Git.
+1. [x] Rodar a verificação (seção 5) e salvar o relatório fora do Git — ver `docs/DESCOBERTAS_RUNTIME_961004.md`.
 2. Para cada `[FAIL]`: procurar o padrão com `--find`, decidir o endereço correto, atualizar a análise e a spec, e só depois codar.
 3. Atualizar `ANALISE_BUGS_E_MELHORIAS.md` e as specs `016`–`019` com o resultado (`verificado na 961004` ou `corrigido para 961004`).
-4. Corrigir o rótulo BUG-08:
+4. [x] Corrigir o rótulo BUG-08 (feito):
    - `src/tools/extractor_main.cpp` (texto e `"revision"` do manifest)
    - `src/core/rom_manifest.cpp` (identificador renomeado para `kXmvsfEuro961004Specs`, `xmvsf_euro_961004_specs`)
    - `tools/xmvsf_launcher.py` (6 strings)
