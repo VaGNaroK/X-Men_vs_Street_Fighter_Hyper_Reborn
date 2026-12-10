@@ -347,6 +347,7 @@ SaveState MemoryBus::capture_state(u64 frame_number) const noexcept {
     s.vram = vram_;
     s.obj_ram = obj_ram_;
     s.qsound_shared_ram = qsound_shared_ram_;
+    s.addon_ram = addon_ram_;
     s.ext_fighter_ram = ext_fighter_ram_;
     s.cps_a = ppu_.cps_a_raw();
     s.cps_b = ppu_.cps_b_raw();
@@ -370,6 +371,7 @@ bool MemoryBus::restore_state(const SaveState& state) noexcept {
     vram_ = state.vram;
     obj_ram_ = state.obj_ram;
     qsound_shared_ram_ = state.qsound_shared_ram;
+    addon_ram_ = state.addon_ram;
     ext_fighter_ram_ = state.ext_fighter_ram;
     ppu_.cps_a_mut() = state.cps_a;
     ppu_.cps_b_mut() = state.cps_b;

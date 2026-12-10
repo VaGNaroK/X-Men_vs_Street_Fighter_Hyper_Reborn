@@ -30,6 +30,7 @@ struct SaveState {
     std::array<u8, kVramBytes> vram{};
     std::array<std::array<u8, kObjRamBankBytes>, 2> obj_ram{};
     std::array<u8, kQSoundSharedBytes> qsound_shared_ram{};
+    std::array<u8, kAddonRamBytes> addon_ram{};
     std::array<u8, kExtFighterRamBytes> ext_fighter_ram{};
 
     std::array<u16, PpuRegisters::kCpsARegCount> cps_a{};

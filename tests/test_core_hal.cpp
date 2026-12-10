@@ -155,12 +155,15 @@ int test_memory_bus_and_ppu() {
     CHECK((bus.read16(0x618000u) & 0x00FFu) == 0x5Au);
     CHECK(bus.read8(0x618001u) == 0x5Au);
 
-    // Deterministic GGPO SaveState roundtrip
+    // Deterministic GGPO SaveState roundtrip (addon RAM must be part of the snapshot)
+    bus.write8(0x660010u, 0xA5u);
     const auto snap = bus.capture_state(42);
     bus.write32(0xFF1234u, 0x00000000u);
     bus.write16(0x8040E0u, 0x0001u);
+    bus.write8(0x660010u, 0x00u);
     CHECK(bus.restore_state(snap));
     CHECK(bus.read32(0xFF1234u) == 0xDEADBEEFu);
+    CHECK(bus.read8(0x660010u) == 0xA5u);
     CHECK(bus.active_obj_bank_index() == 0u);
 
     // Tampered snapshot must be rejected
