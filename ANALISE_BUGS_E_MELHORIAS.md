@@ -219,12 +219,12 @@ Os bugs **BUG-01**, **BUG-02**, **BUG-03**, **BUG-04** e **BUG-05** têm uma cau
 > **Status: bloqueado — verificar na 961004.** Todos os hooks, tabelas de paleta e música citados nesta seção vêm do `cps2recomp` (revisão 961023). Não implementar sem verificação. Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
 
 ### 5.1. Widescreen 16:9 Profissional + Modo "Paredes Invisíveis"
-- **Estado atual:** `PpuRenderer::render_frame()` amplia o framebuffer para `480×224` apenas alterando `origin_x`, expondo áreas não pintadas nas extremidades dos estágios e mantendo o culling em 384 px.
+- **Estado atual (verificado em runtime na 961004):** `PpuRenderer::render_frame()` amplia o framebuffer apenas alterando `origin_x` (expansão simétrica em X=256). Em 400 frames de combate no estágio 1, **não houve coluna preta nas bordas** em 480 nem em 512 (os scrolls têm wrap `0x1FF/0x3FF/0x7FF` e preenchem a tela), e 480/512 revelaram mais sprites (178 vs 174) por recorte em `width`, não em 384. A expansão simétrica também mantém o conteúdo (incluindo HUD) centralizado: tudo desloca +48 px (480) ou +64 px (512) junto com o centro. O que **não** é coberto sem hooks: o jogo ainda cula objetos fora dos limites 4:3 e não há dados por estágio (`kWideStages`) — pendente de verificação.
 - **Melhorias propostas:**
   1. Implementar **Modo Paredes Invisíveis (padrão para GGPO/Netplay):** mantém 100% da lógica/limites 4:3 originais (zero alteração na Work RAM!), mas aplica `ViewShift` + `FarPlanes` por estágio (usando os dados dos 11 estágios de `kWideStages`) no `PpuRenderer` para nunca exibir colunas pretas.
   2. Implementar **Modo Wide Play (opcional offline):** aplicar os 16 hooks de clamp de câmera (`kCameraKept` + `0x074488`), expandir os limites de parede (`0x010806`) e os testes de culling (`0x001ED6`, `0x001F40`).
   3. Usar o filtro de HUD (`ThePanel`) para manter barras de vida, retratos e anúncios centralizados quando `ViewShift` desloca o palco.
-  4. Suportar resolução widescreen `512×224` (16:9 exato com `+64 px` de cada lado) além de `480×224`.
+  4. **Feito (commit `6383349`):** `512×224` via `--ws-width 480|512`, com testes de deslocamento de origem em 480/512 e PPM headless 512×224 validado. (Obs.: `512/224 ≈ 2.29`, não 16:9; a proporção real depende do PAR do CRT.)
 
 ### 5.2. Redução de 1 Frame de Input Lag ("One Frame Less")
 - **Motivação:** O XMvSF atrasa a exibição em 1 frame (`16,77 ms`) no VBlank antes de trocar o banco de sprites (`0xFF7A9A` → `0x8040E0`) e aplicar os scrolls/bases em cache (`A5-0x2BC0`, `A5-0x2C40`, `A5-0x2BBA`).
@@ -341,10 +341,12 @@ Os endereços acima são **confirmados por referência no código**, mas o valor
 
 ### Fase P2 — Widescreen 16:9 Real e Qualidade de Vida
 
-> **Status: bloqueado — verificar na 961004.** Hooks, `kWideStages` e opções de placa dependem de endereços do `cps2recomp`.
-- [ ] Implementar `ViewShift` + `FarPlanes` (`kWideStages[11]`) + filtro `ThePanel` + modo Paredes Invisíveis no `PpuRenderer` (e script de validação dos 11 estágios).
-- [ ] Adicionar `Free Play`, `Straight to Title`, `Board Settings` e `Stage Select (Training)` no `OverlayMenu` e `xmvsf_launcher.py`.
-- [ ] Implementar opção experimental `One Frame Less` (`-16,77 ms` input lag).
+> **Status: parcial.** RF-04 (`512×224`) **feito**; renderer verificado sem colunas pretas e com HUD centralizado por expansão simétrica (estágio 1). `ViewShift`/`FarPlanes`, hooks de culling/câmera e opções de placa seguem **bloqueados** (dependem de `kWideStages`/endereços do `cps2recomp`, não verificados).
+- [x] `512×224` no runtime (`--ws-width`) + testes de largura do renderer (commit `6383349`).
+- [x] Verificar widescreen 480/512 sem colunas pretas e centralização por expansão simétrica (estágio 1, 400 frames).
+- [ ] `ViewShift` + `FarPlanes` (`kWideStages[11]`) + `ThePanel` + Paredes Invisíveis — **bloqueado: confirmar dados por estágio e hooks.**
+- [ ] `Free Play`, `Straight to Title`, `Board Settings`, `Stage Select (Training)` — **bloqueado.**
+- [ ] `One Frame Less` experimental — **bloqueado.**
 
 ### Fase P3 — Recursos Avançados
 

@@ -7,15 +7,16 @@
 ---
 
 ## Fase 1 — Investigação
+- [x] Renderer: verificado em runtime (961004) que 480/512 não têm colunas pretas no estágio 1 e revelam mais sprites; expansão simétrica centraliza o HUD.
 - [ ] Confirmar os hooks de câmera e parede em `recomp_out/` (Linux)
 - [ ] Confirmar `0xFF5113`, `0xFF5460` e a troca de banco de sprites `0xFF7A9A`
 
 ## Fase 2 — Implementação
-- [ ] `ViewShift` + `FarPlanes` (`kWideStages[11]`) no `PpuRenderer`
-- [ ] Filtro `ThePanel` para HUD
-- [ ] Modo "Paredes Invisíveis" como padrão de netplay
-- [ ] Modo "Wide Play" opcional (padrão desligado)
-- [ ] Resolução `512×224`
+- [ ] `ViewShift` + `FarPlanes` (`kWideStages[11]`) no `PpuRenderer` *(bloqueado)*
+- [ ] Filtro `ThePanel` para HUD *(bloqueado; expansão simétrica já centraliza — verificado no estágio 1)*
+- [ ] Modo "Paredes Invisíveis" como padrão de netplay *(verificado sem colunas pretas em 480/512 no estágio 1; falta os 11 estágios)*
+- [ ] Modo "Wide Play" opcional (padrão desligado) *(bloqueado: hooks de ROM)*
+- [x] Resolução `512×224` (`--ws-width 480|512`, commit `6383349`) + testes de largura do renderer
 - [ ] Free Play, Straight to Title, Board Settings e Stage Select no `OverlayMenu` e no launcher
 - [ ] `One Frame Less` experimental
 
