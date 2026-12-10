@@ -192,7 +192,30 @@ Nos frames `2027..2031` o Training reporta 17–19 caixas; fora disso, 8.
 
 ---
 
-## 10. Pendências conhecidas
+## 10. Validação de empacotamento e CI/CD (release)
+
+Checagem dos scripts de release e do workflow `.github/workflows/release.yml` após as mudanças:
+
+- **Build clean-room** (`cmake -G Ninja -DXMVSF_ENABLE_RECOMP=OFF -DBUILD_TESTING=OFF`, alvos
+  `xmvsf_extract xmvsf_recomp xmvsf_runtime`) — configura e compila com **0 warnings**, igual ao
+  que o AppImage e o pacote Windows fazem. As mudanças de código (recompiler, HAL, runtime)
+  entram normalmente.
+- **`packaging/build_appimage.sh`** — `bash -n` OK; nomes de saída
+  (`dist/XMVSF-Hyper-Reborn-v<version>-x86_64.AppImage`) batem com o glob do artifact/release.
+- **`packaging/build_windows_portable.ps1`** — alvos e ZIP
+  (`dist/XMVSF-Hyper-Reborn-v<version>-win64-portable.zip`) batem com o glob do workflow. O
+  script foi tornado **100% ASCII** (os travessões foram trocados por `-`) para não depender de
+  BOM/codepage: o CI usa `shell: pwsh` (PowerShell 7, UTF-8), e localmente funciona até no
+  Windows PowerShell 5.1.
+- **Workflow** — YAML válido; `msys2/setup-msys2` expõe o output `msys2-location` (confirmado no
+  `action.yml`), usado para `MSYS2_MINGW_BIN`. As versões de artifact e os globs de release
+  coincidem. `tools/xmvsf_launcher.py` compila (`py_compile`) e não invoca `xmvsf_recomp` em
+  runtime (usa `xmvsf_extract` + `xmvsf_runtime`), então a ausência de seeds no pacote não afeta
+  o jogo.
+- **Não validado aqui:** execução real de `pyinstaller`/`appimagetool` (ferramentas externas) —
+  são instaladas pelo próprio workflow.
+
+## 11. Pendências conhecidas
 
 - Widescreen por estágio (`kWideStages`/`FarPlanes`) e "Wide Play" (hooks de câmera/culling).
 - Opções de placa (Free Play `0xFF5460`, Straight to Title `0x075BF2`, Board Settings

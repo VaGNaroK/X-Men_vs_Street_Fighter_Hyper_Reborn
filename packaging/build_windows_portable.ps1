@@ -1,6 +1,6 @@
 # ==============================================================================
 # Clean-Room Windows x64 Portable Packager for X-Men vs. Street Fighter: Hyper Reborn
-# Spec 015 — Phase 3
+# Spec 015 - Phase 3
 #
 # Usage (PowerShell on Windows x64 with MinGW64 or MSVC + CMake + Python):
 #   .\packaging\build_windows_portable.ps1
@@ -99,7 +99,7 @@ python -m PyInstaller `
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed ($LASTEXITCODE)" }
 
 @"
-X-Men vs. Street Fighter: Hyper Reborn v$AppVersion (ALPHA — Windows Portable)
+X-Men vs. Street Fighter: Hyper Reborn v$AppVersion (ALPHA - Windows Portable)
 ==============================================================================
 NOTE: This is an early ALPHA build for testing and community bug reports.
 Please report any issues via the "Reportar Bug (GitHub)" button in the launcher!
