@@ -282,7 +282,7 @@ Os itens BUG-02, BUG-03, BUG-04, BUG-06 e as seções 5 e 6 continuam bloqueados
 
 **Dano confirmado:** `sub.w d5,0x210(a6)` em `0x0155A2` e `0x015B6A`. O hook anti-KO pode usar esses endereços.
 
-**Correção pendente no verificador:** os `FAIL` de `BUG06-irq2` (esperado `0x69A`) e `BUG02-camptr` (ponteiro dentro da ROM) refletem premissas erradas, não bugs do código. Ajustar as expectativas em `tools/verify_rom_addresses.py` antes de usar o relatório como regressão.
+**Verificador corrigido:** `BUG06-irq2` agora espera `0x538` e `BUG02-camtbl` verifica a tabela de câmera em `0x2182` (visão de código). Na ROM 961004 o relatório dá `OK=6`, `FAIL=0`.
 
 Os endereços acima são **confirmados por referência no código**, mas o valor exato de cada byte da tabela e a semântica (ex.: qual índice de estágio) ainda dependem de runtime.
 
