@@ -268,6 +268,24 @@ Executado com a ROM local do usuário (`xmvsf_extract` em pasta temporária). Re
 
 Os itens BUG-02, BUG-03, BUG-04, BUG-06 e as seções 5 e 6 continuam bloqueados até que cada endereço seja confirmado com `--find` ou por runtime.
 
+#### Endereços corretos encontrados na 961004 (`--find`)
+
+| Item | Endereço correto (961004) | Evidência |
+| :--- | :--- | :--- |
+| VBlank (Level 2 IRQ) | handler em **`0x000538`** (não `0x69A`) | Vetor `0x68` = `0x538`. O código em `0x538` faz `MOVE.W ..., 0x8040E0` (troca de banco de sprites) e chama uma sub-rotina, como descrito na análise. |
+| Câmera por estágio (BUG-02) | tabela de 5 ponteiros em **`0x002182`** (4 bytes cada): `0xFF51C0, 0xFF51C0, 0xFF52C0, 0xFF5240, 0xFF5340` | Lida pelo código em `0x002182` e em `0x01139C`. Os registros `0xFF5240`, `0xFF52C0`, `0xFF5340` batem com a análise. |
+| Tabela `0x01E7EC` (BUG-02) | **não** é a tabela de câmera | O código lê `MOVEA.L (0,A0),A0` a partir de `0x1E7EC`, um ponteiro intermediário que vale `0` no primeiro item. A checagem `BUG02-camptr` (ponteiro dentro da ROM) está errada para esta tabela. |
+| Pushbox (BUG-03) | tabela em **`0x08B022`** | Referenciada pelo código em `0x01050A` e `0x05CFB4`. |
+| Geometria de caixas (BUG-03) | tabela em **`0x356000`** | Referenciada pelo código em `0x04B3D4`, `0x0818A0`, `0x0818BE`, `0x081DF6`, `0x082174`, `0x082EC0`. |
+| Animações (BUG-04) | tabela em **`0x08A918`** | Referenciada pelo código em `0x01039C`, `0x0103D4`, `0x01112E`, `0x081DC2`, `0x082E8C`. |
+| RNG (BUG-06) | `divs` em `0x001614` confirmado (`81FC 7FED`), sub-rotina em `0x001608` | Rotina curta que termina em `RTS`. Premissa de IRQ no meio ainda não testada em runtime. |
+
+**Dano confirmado:** `sub.w d5,0x210(a6)` em `0x0155A2` e `0x015B6A`. O hook anti-KO pode usar esses endereços.
+
+**Correção pendente no verificador:** os `FAIL` de `BUG06-irq2` (esperado `0x69A`) e `BUG02-camptr` (ponteiro dentro da ROM) refletem premissas erradas, não bugs do código. Ajustar as expectativas em `tools/verify_rom_addresses.py` antes de usar o relatório como regressão.
+
+Os endereços acima são **confirmados por referência no código**, mas o valor exato de cada byte da tabela e a semântica (ex.: qual índice de estágio) ainda dependem de runtime.
+
 ### Fase P0 — Correções Críticas de Bugs (Imediato)
 - [x] Criar `include/xmvsf/hal/xmvsf_ram_map.hpp` centralizando os endereços verificados.
 - [x] Corrigir **BUG-01** (`+0x220` / `find_active_fighter_slot`) em `parry_system.cpp`, `training_mode.cpp` e `secret_roster.cpp`.
