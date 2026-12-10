@@ -110,6 +110,14 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
 
 ---
 
+- **Resultado da investigação em runtime (961004):** amostragem frame a frame de `0x70..0x7C`, `0x82`, `0x83`, `0xA4` e `0x4B`, em LP/LK/HK e estados de hit.
+  - **`0x70` e `0x72` são as 2 attack boxes e só ficam não-zero nos frames ativos** (LP: 1 frame, `0x0E`; LK: 2 frames, `0x15`; HK: 9 frames, `0x70=0x1B`, `0x72=0x6C`). Em repouso `0x70=0`, `0x72=0x800B` (bit15 = throw range, deve ser ignorado como attack box). Isso **confirma** a existência da 2ª attack box.
+  - **`0x74`, `0x76`, `0x78` são hurtboxes** (`1,2,3` em repouso; mudam para `0x18,0x19,0x1A` em certos golpes). **`0x7A` é a 4ª hurtbox**, `0` em repouso e não-zero em frames específicos, com flags nos bits 13/14 (`0x200F`, `0x4016`, `0x201C`) — mascarar com `0x1FFF`.
+  - **`0x82` é constante `0x80`** em todos os frames amostrados → como gate `!= 0` é inócuo (não filtra nada). **`0x83` varia `0x80`/`0`** (é `0` durante a ação `0x22`), então pode ser o gate de invencibilidade.
+  - **`0xA4` NÃO é PushBox ID: é a postura** (`0` em pé, `2` agachado, `4` no ar, `6` caído). **`0x7C` acompanha a postura** (`4` em pé, `7` andando, `0` caído) e é o índice de caixa de empurrão/agarrão. Ou seja, a proposta de trocar Pushbox para `0xA4` + tabela `0x08B022` está **refutada**; o `0x7C` atual está coerente.
+  - **`0x4B` bit1 (flip vertical):** usado, mas raro (16 frames no P1, em animações específicas). Deve ser tratado separado do bit0 (facing).
+  - **Projéteis:** a lista em `0xFFE3D8` / `+0x150` não teve nenhum ponteiro válido no cenário testado (sem projéteis disparados). Nada confirmado; não implementar sem um caso que gere projétil.
+
 ### BUG-04 — Cálculo de Frame Data com falsos positivos em `training_mode.cpp`
 
 > **Status: corrigido (commit `3053d13`).** Verificado em runtime na 961004. O item de hitboxes ativas (`0x70`/`0x72`) foi descartado: ver nota abaixo.
@@ -125,8 +133,8 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
 - **Resultado da verificação em runtime (961004):**
   - `0x64` confirmado: `0x80` durante o golpe e `0x40` na recuperação; `0x00` fora dele.
   - `0x85` confirmado como timer de hitstop.
-  - **`0x70`/`0x72` não marcam "hitbox ativa" como a análise supunha.** Durante um golpe completo (1400–1410) `0x70` ficou `0000`; e `0x72` fica não-zero (`0x800B`) com o lutador **parado** (`A0=0x00`). A regra `kCanHit && (0x70|0x72) != 0` marcaria frames ociosos como ativos.
-  - Por isso a correção usa `0x64` para detectar ataque e `0x64` + `0x82`/hitbox para os frames ativos (comportamento anterior mantido), em vez da regra proposta. Separar exatamente startup de active ainda exige descobrir o contador real de duração do golpe na ROM.
+  - **Correção de uma observação anterior:** numa primeira amostragem a cada 6 frames pareceu que `0x70`/`0x72` não marcavam hitbox ativa. Amostragem frame a frame (BUG-03) mostrou que **marcam**: `0x70`/`0x72` só ficam não-zero nos frames ativos (LP: 1 frame; LK: 2; HK: 9). O valor de `0x72` em repouso é `0x800B` (bit15 = throw range, não attack box).
+  - A correção do BUG-04 usa `0x64` para detectar ataque e `0x64` + `0x82`/hitbox para os frames ativos; separar startup de active pela duração real do golpe continua dependendo de mais dados, mas a base de `0x70`/`0x72` é válida.
 
 ---
 
@@ -317,7 +325,7 @@ Os endereços acima são **confirmados por referência no código**, mas o valor
 - [x] Corrigir **BUG-02** em `air_dash.cpp`: polaridade de `+0x4B` (bit0 = direita), hurt em `0x0006` e hitstun em `0x00D5` (commit de correção do air dash, com testes de facing).
 - [ ] BUG-02, câmera fallback (`kAddrCameraX` / layer `0x0030`): **pendente.** A tabela de câmera por estágio está em `0x2182`, mas o índice do estágio ainda não foi confirmado.
 - [x] Corrigir **BUG-04** (Frame Data `0x64`/`0x85`/`CanAct`) em `training_mode.cpp` (commit `3053d13`).
-- [ ] Corrigir **BUG-03** (Hitboxes + Pushbox `0xA4`/`0x08B022` + gates `0x82`/`0x83` + projéteis) em `training_mode.cpp`. *(`0x70`/`0x72` não são "hitbox ativa"; falta descobrir os contadores de caixa.)*
+- [ ] Corrigir **BUG-03** em `training_mode.cpp`: 2ª attack box (`0x72`, ignorar bit15), 4ª hurtbox (`0x7A`), máscara `0x1FFF`, bit0/bit1 de `0x4B` separados e gate `0x83`. *(`0x82` é constante e `0xA4` é postura — não usar como PushBox; manter `0x7C`. Projéteis ainda não verificáveis.)*
 - [x] Corrigir **BUG-05** (`kOffHitstop = 0x85`) em `secret_roster.cpp`.
 - [ ] Adicionar testes unitários cobrindo todos os cenários acima em `tests/test_core_hal.cpp`.
 
