@@ -4,9 +4,9 @@
 
 > **Status Alpha (`v0.1.0-alpha.3`):** Este projeto está atualmente em fase **Alpha** — 100% jogável de ponta a ponta, em evolução ativa e aberto para testes e relatos de bugs da comunidade! Use o botão **"Reportar Bug (GitHub)"** dentro do Launcher (ou abra uma [Issue no GitHub](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) para reportar qualquer problema de gameplay, visual ou de plataforma.
 
-Um **Port Nativo Clean-Room em C++20 e Motor de Recompilação Estática** para *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961023`), expandido com **times 3v3 estilo Marvel vs. Capcom 2**, **Dash Aéreo Universal**, **Parry de Street Fighter III: 3rd Strike**, **Modo Treino Pro**, **Personagens Secretos**, **Widescreen e shaders CRT**, **Toolkit Visual de Depuração**, **Launcher Gráfico Clean-Room** e **determinismo GGPO Rollback 100% bit-exact**.
+Um **Port Nativo Clean-Room em C++20 e Motor de Recompilação Estática** para *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961004`), expandido com **times 3v3 estilo Marvel vs. Capcom 2**, **Dash Aéreo Universal**, **Parry de Street Fighter III: 3rd Strike**, **Modo Treino Pro**, **Personagens Secretos**, **Widescreen e shaders CRT**, **Toolkit Visual de Depuração**, **Launcher Gráfico Clean-Room** e **determinismo GGPO Rollback 100% bit-exact**.
 
-> **Aviso Legal / Clean-Room:** Este repositório contém **zero** ROMs proprietárias da Capcom, chaves de criptografia (`.key`), gráficos, samples de áudio ou código C++ gerado a partir da ROM (`recomp_out/`). Você deve fornecer seu próprio dump legal da ROM de arcade *X-Men vs. Street Fighter* (`xmvsf` / Euro `961023`) para extrair os assets e jogar.
+> **Aviso Legal / Clean-Room:** Este repositório contém **zero** ROMs proprietárias da Capcom, chaves de criptografia (`.key`), gráficos, samples de áudio ou código C++ gerado a partir da ROM (`recomp_out/`). Você deve fornecer seu próprio dump legal da ROM de arcade *X-Men vs. Street Fighter* (`xmvsf` / Euro `961004`) para extrair os assets e jogar.
 
 ---
 
@@ -75,7 +75,7 @@ cmake --build build
 ```
 
 ### 3. Extrair os Assets da Sua ROM Legal
-Coloque os arquivos da ROM `xmvsf` (Euro `961023`) + `xmvsf.key` em uma pasta local (ex.: `./roms/`) e execute:
+Coloque os arquivos da ROM `xmvsf` (Euro `961004`) + `xmvsf.key` em uma pasta local (ex.: `./roms/`) e execute:
 ```bash
 ./build/xmvsf_extract --rom-dir ./roms --out-dir extracted
 ```

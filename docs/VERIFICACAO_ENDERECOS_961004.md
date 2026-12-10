@@ -11,7 +11,7 @@
 - A ROM **do usuário é a Euro 961004** (confirmado pelo usuário).
 - A análise `ANALISE_BUGS_E_MELHORIAS.md` foi feita comparando com o projeto open-source **`tmcleroy/cps2recomp`**, que usa a revisão **961023**. Muitos endereços de ROM (tabelas, hooks de código, frame de RNG, filmes) vieram de lá.
 - **Conclusão:** endereços de ROM citados na análise **não podem ser assumidos** para a 961004. Endereços de RAM são mais prováveis de coincidir, mas também precisam de confirmação.
-- O rótulo `Euro 961023` aparece no código e na documentação do próprio projeto e está **errado** para a ROM do usuário (BUG-08 parcial).
+- O rótulo `Euro 961023` aparecia no código e na documentação do próprio projeto e estava **errado** para a ROM do usuário. **Corrigido (BUG-08, commit de rótulo):** agora é `Euro 961004`.
 
 ## 2. Itens bloqueados: verificar na 961004
 
@@ -83,7 +83,7 @@ Se o `rom_opcodes.bin` não for gerado (sem `xmvsf.key`), o script marca os chec
 - `[FAIL]`: o valor esperado **não** bate. O endereço ou o padrão precisa ser corrigido na spec. Não corrigir o código sem pesquisar o novo endereço.
 - `[INFO]`: só mostra os bytes. Conferir manualmente contra a descrição.
 - `[SKIP]`: arquivo ausente.
-- `BUG08-revision`: mostra o campo `revision` do `manifest.json`. Hoje o extrator grava `Euro 961023` por causa de um texto fixo em `src/tools/extractor_main.cpp` (linha ~331). Isso é o próprio BUG-08 e deve ser corrigido.
+- `BUG08-revision`: mostra o campo `revision` do `manifest.json`. O extrator agora grava `Euro 961004` (BUG-08 corrigido).
 
 ### Procurar um endereço novo quando um check falhar
 ```bash
@@ -114,7 +114,7 @@ Não há script para isso ainda. O próximo agente pode usar `xmvsf_trace` (`--i
 3. Atualizar `ANALISE_BUGS_E_MELHORIAS.md` e as specs `016`–`019` com o resultado (`verificado na 961004` ou `corrigido para 961004`).
 4. Corrigir o rótulo BUG-08:
    - `src/tools/extractor_main.cpp` (texto e `"revision"` do manifest)
-   - `src/core/rom_manifest.cpp` (comentário e identificador `kXmvsfEuro961023Specs`, `xmvsf_euro_961023_specs`)
+   - `src/core/rom_manifest.cpp` (identificador renomeado para `kXmvsfEuro961004Specs`, `xmvsf_euro_961004_specs`)
    - `tools/xmvsf_launcher.py` (6 strings)
    - `README.md`, `README.en.md`, `packaging/*`
    - **Decisão pendente do usuário:** renomear identificadores de API e alterar `.specify/memory/constitution.md` (art. I, item 3) e o histórico `specs/001`–`015`. Não fazer sem confirmação.

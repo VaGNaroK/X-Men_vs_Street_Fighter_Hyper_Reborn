@@ -2,7 +2,7 @@
 
 - **Spec ID**: `001-core-cps2-port`
 - **Status**: `Implemented`
-- **Target Version / Target Game**: *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961023`, ROM set `xmvsf`)
+- **Target Version / Target Game**: *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961004`, ROM set `xmvsf`)
 
 ---
 

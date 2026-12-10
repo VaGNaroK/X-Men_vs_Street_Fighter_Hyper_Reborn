@@ -24,7 +24,7 @@
 - [ ] Paridade nativo vs interpretador em `ladder.txt`
 
 ## Fase 4 — Pendências
-- [ ] Confirmar a revisão da ROM (`961004` x `961023`) e só então renomear os rótulos
+- [x] Revisão confirmada como `961004`; rótulos e identificadores renomeados (BUG-08)
 
 ## Fase 5 — Commit Atômico (Artigo VI)
 - [ ] Um commit por requisito, Conventional Commits

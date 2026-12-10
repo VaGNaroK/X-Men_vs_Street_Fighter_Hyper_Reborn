@@ -383,7 +383,7 @@ def launch_gui() -> int:
 
     ctk.CTkLabel(
         rom_card,
-        text="ROM CPS-2 Euro 961023  (xmvsf.zip ou pasta com chips + xmvsf.key inclusa)",
+        text="ROM CPS-2 Euro 961004  (xmvsf.zip ou pasta com chips + xmvsf.key inclusa)",
         font=ctk.CTkFont(size=12, weight="bold"),
         text_color=FG,
     ).pack(anchor="w", padx=14, pady=(12, 6))
@@ -646,7 +646,7 @@ def launch_gui() -> int:
                     emit(
                         "error",
                         "Nenhuma chave CPS-2 (.key) encontrada dentro desta ROM.\n"
-                        "Use o dump completo da ROM Euro 961023 (com xmvsf.key inclusa).",
+                        "Use o dump completo da ROM Euro 961004 (com xmvsf.key inclusa).",
                     )
                     return
                 emit("log", f"Chave detectada automaticamente: {key_file.name}")
@@ -665,7 +665,7 @@ def launch_gui() -> int:
                 ]
                 rc = run_streaming_command(ext_cmd, cwd=paths.assets_dir, on_line=lambda s: emit("log", s))
                 if rc != 0:
-                    emit("error", f"Falha na extracao da ROM (codigo {rc}). Verifique se a ROM e a versao Euro 961023.")
+                    emit("error", f"Falha na extracao da ROM (codigo {rc}). Verifique se a ROM e a versao Euro 961004.")
                     return
 
                 emit("progress", 1.0)
@@ -826,7 +826,7 @@ def _launch_tk_fallback_gui() -> int:
 
     tk.Label(
         rom_card,
-        text="ROM CPS-2 Euro 961023 (xmvsf.zip / pasta com chips + xmvsf.key inclusa):",
+        text="ROM CPS-2 Euro 961004 (xmvsf.zip / pasta com chips + xmvsf.key inclusa):",
         fg=FG,
         bg=PANEL,
         font=("TkDefaultFont", 9, "bold"),
@@ -982,7 +982,7 @@ def _launch_tk_fallback_gui() -> int:
                     emit(
                         "error",
                         "Nenhuma chave CPS-2 (.key) encontrada dentro desta ROM.\n"
-                        "Use o dump completo da ROM Euro 961023 (com xmvsf.key inclusa).",
+                        "Use o dump completo da ROM Euro 961004 (com xmvsf.key inclusa).",
                     )
                     return
                 emit("log", f"Chave detectada automaticamente: {key_file.name}")
@@ -1001,7 +1001,7 @@ def _launch_tk_fallback_gui() -> int:
                 ]
                 rc = run_streaming_command(ext_cmd, cwd=paths.assets_dir, on_line=lambda s: emit("log", s))
                 if rc != 0:
-                    emit("error", f"Falha na extracao da ROM (codigo {rc}). Verifique se a ROM e a versao Euro 961023.")
+                    emit("error", f"Falha na extracao da ROM (codigo {rc}). Verifique se a ROM e a versao Euro 961004.")
                     return
 
                 emit("progress", 100)

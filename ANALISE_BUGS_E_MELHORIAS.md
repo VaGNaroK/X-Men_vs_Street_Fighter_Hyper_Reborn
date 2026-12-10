@@ -19,7 +19,7 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
 | `xvs.06a` | `0xE8E2C75C` | `xmvsf` Euro 961004 |
 | `xmvsf.key` | `0xD5C07311` | `xmvsf` Euro 961004 |
 
-> **Observação documental:** Diversos comentários, strings de CLI e o [README.md](README.md) rotulam a revisão como `Euro 961023`, porém os hashes verificados são da **`Euro 961004`** (a revisão padrão competitiva do Fightcade/FBNeo). Como o binário M68k é idêntico, **todos os endereços de ROM e Work RAM verificados em `xmvsf` correspondem 1:1 ao nosso projeto**.
+> **Observação documental:** Diversos comentários, strings de CLI e o [README.md](README.md) rotulavam a revisão como `Euro 961023` (corrigido para `Euro 961004` no BUG-08), porém os hashes verificados são da **`Euro 961004`** (a revisão padrão competitiva do Fightcade/FBNeo). Como o binário M68k é idêntico, **todos os endereços de ROM e Work RAM verificados em `xmvsf` correspondem 1:1 ao nosso projeto**.
 
 ---
 
@@ -34,7 +34,7 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
 | **BUG-05** | **Médio** | `secret_roster.cpp` | `kOffHitstop` lê word `0x004E` em vez do byte `0x0085` (timer real de hitstop). |
 | **BUG-06** | **Médio** | `recompiler.cpp` / `hybrid_runner.cpp` | Potencial dessincronização de RNG no `divs` em `0x001614` entre código recompilado e interpretador/hardware em runs longas. |
 | **BUG-07** | **Médio** | `ppu_renderer.cpp` / `main.cpp` | `--widescreen` apenas amplia `origin_x`, expondo colunas pretas/wrap nas pontas dos estágios, culling prematuro de sprites e HUD sem compensação. |
-| **BUG-08** | **Baixo** | `rom_manifest.cpp`, `extractor_main.cpp`, `README.md` | Rótulo `Euro 961023` em vez de `Euro 961004` nos textos/funções e `addon_ram_` ausente de `SaveState` em `memory_bus.cpp`. |
+| **BUG-08** | **Baixo** | `rom_manifest.cpp`, `extractor_main.cpp`, `README.md` | Rótulo `Euro 961023` em vez de `Euro 961004` nos textos/funções e `addon_ram_` ausente de `SaveState`. **Corrigido** (rótulos + `addon_ram_`). |
 
 ---
 
@@ -268,7 +268,7 @@ Atualmente `xmvsf_trace` e `xmvsf_diff` só aceitam inputs inline (`--input f0:f
 
 ## 7. Roadmap Sugerido de Implementação
 
-> **Status (2026-12-09):** specs `016` a `019` criadas em `specs/`. Implementado sem validação por compilação nesta máquina: header `xmvsf_ram_map.hpp` e BUG-01 (validados com build e `xmvsf_core_hal_tests`). **Pendente de validação no Linux:** `ctest` completo (o `xmvsf_launcher_tests` falha no Windows por caminho Linux), `xmvsf_rollback_bench`, e todos os itens P1, P2 e P3, que estão só como especificação. O rótulo `Euro 961004` (BUG-08) **não foi renomeado**: a revisão precisa ser confirmada antes, pois a constituição, o README e o launcher usam `961023`.
+> **Status (2026-12-09):** specs `016` a `019` criadas em `specs/`. Implementado sem validação por compilação nesta máquina: header `xmvsf_ram_map.hpp` e BUG-01 (validados com build e `xmvsf_core_hal_tests`). **Pendente de validação no Linux:** `ctest` completo (o `xmvsf_launcher_tests` falha no Windows por caminho Linux), `xmvsf_rollback_bench`, e todos os itens P1, P2 e P3, que estão só como especificação. O rótulo `Euro 961004` (BUG-08) **foi renomeado** em código, launcher, README, packaging e constituição.
 
 ### Verificação na ROM Euro 961004 (`tools/verify_rom_addresses.py`, 2026-12-09)
 
@@ -278,7 +278,7 @@ Executado com a ROM local do usuário (`xmvsf_extract` em pasta temporária). Re
 - **BUG-02 — `FAIL`:** o primeiro ponteiro da tabela de câmera (`0x01E7EC`) lê `0x00000000`. O endereço da tabela não bate na 961004.
 - **OK:** `sub.w d5,0x210(a6)` em `0x0155A2` e `0x015B6A` (ponto de dano para o hook anti-KO); primeiro ponteiro da tabela de pushbox (`0x08B022`) aponta para dentro da ROM; `divs` em `0x001614`.
 - **INFO (conferir manualmente):** tabelas de geometria (`0x356000`), animações (`0x08A918`), hooks de culling/wall/câmera/timer/frame-data/estágio/personagem/EEPROM/título, paleta `0x1145A8` e música Z80 `0x9006`. Como a análise ainda não confirmou esses bytes, eles continuam bloqueados.
-- **BUG-08:** o `manifest.json` gerado ainda grava `Euro 961023`.
+- **BUG-08:** o `manifest.json` agora grava `Euro 961004` (corrigido).
 
 Os itens BUG-02, BUG-03, BUG-04, BUG-06 e as seções 5 e 6 continuam bloqueados até que cada endereço seja confirmado com `--find` ou por runtime.
 
@@ -332,11 +332,11 @@ Os endereços acima são **confirmados por referência no código**, mas o valor
 
 ### Fase P1 — Determinismo de Longa Duração e Infraestrutura de Filmes
 
-> **Status:** BUG-06 **corrigido** (commit `7feb4c8`). Filmes ainda **pendentes** (os do `cps2recomp` são da 961023 e precisam ser regravados). BUG-08 (rótulo `Euro 961004`) **pendente**: confirmado que a ROM é 961004, mas a renomeação espera a decisão sobre identificadores de API, constituição e histórico de specs.
+> **Status:** BUG-06 **corrigido** (commit `7feb4c8`). Filmes ainda **pendentes** (os do `cps2recomp` são da 961023 e precisam ser regravados). BUG-08 **corrigido**: rótulo e identificadores padronizados para `Euro 961004` em código, docs e constituição.
 - [x] Corrigir **BUG-06** (check de IRQ/ciclos após `DIVU`/`DIVS` no recompilador) — commit `7feb4c8`. Validado com `xmvsf_diff` e `xmvsf_rollback_bench`.
 - [ ] Implementar leitor `--movie <arquivo.txt>` em `xmvsf_trace`, `xmvsf_diff` e `xmvsf_rollback_bench`.
 - [ ] Criar filmes de regressão (`ladder`, `versus`, `corners`, `tag_parry_3v3`) e expandir cobertura de seeds nativos para ~100%.
-- [ ] Corrigir rótulo `Euro 961004` (`BUG-08`) — *pendente: decisão do usuário sobre identificadores de API e constituição.*
+- [x] Corrigir rótulo `Euro 961004` (`BUG-08`): textos, `revision`, identificadores `xmvsf_euro_961004_specs`/`kXmvsfEuro961004Specs`, launcher, README, packaging e constituição.
 - [x] Auditar `addon_ram_` no `SaveState` (commit `6dbc521`: incluída em captura, restauração e checksum, com teste de roundtrip).
 
 ### Fase P2 — Widescreen 16:9 Real e Qualidade de Vida

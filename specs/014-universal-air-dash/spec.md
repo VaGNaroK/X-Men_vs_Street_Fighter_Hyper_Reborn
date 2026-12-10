@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-Provide an optional, clean-room, GGPO-deterministic **Universal Air Dash** system for *X-Men vs. Street Fighter: Hyper Reborn* (Capcom CPS-2, Euro `961023`), granting agile MvC2/MvC3-style air mobility to the 15 fighters who lack a native Capcom air dash (Ryu, Ken, Akuma, Wolverine, Sabretooth, Cyclops, Gambit, Juggernaut, Chun-Li, Charlie, Cammy, Dhalsim, Zangief, Zero Chun-Li, and Shadow), while leaving the 4 native air-dash fighters (Storm, Rogue, Magneto, and M. Bison) 100% untouched.
+Provide an optional, clean-room, GGPO-deterministic **Universal Air Dash** system for *X-Men vs. Street Fighter: Hyper Reborn* (Capcom CPS-2, Euro `961004`), granting agile MvC2/MvC3-style air mobility to the 15 fighters who lack a native Capcom air dash (Ryu, Ken, Akuma, Wolverine, Sabretooth, Cyclops, Gambit, Juggernaut, Chun-Li, Charlie, Cammy, Dhalsim, Zangief, Zero Chun-Li, and Shadow), while leaving the 4 native air-dash fighters (Storm, Rogue, Magneto, and M. Bison) 100% untouched.
 
 ---
 

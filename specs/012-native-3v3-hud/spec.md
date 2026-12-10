@@ -10,7 +10,7 @@ In 3v3 MvC2 mode, X-Men vs. Street Fighter's native CPS-2 HUD only displays 2 li
 
 This feature renders **all 3 team members' life bars and authentic character portraits** using Capcom's **own decoded CPS-2 ROM tiles (`gfx_4bpp`) and character palettes (`kRomTblPalettes`)** directly inside the native indexed framebuffer (`fb`) + unused high LUT slots (`live_pal[240..247]`), so the 3rd bar and reserve mini-portraits pass through the exact same OpenGL CRT/Scanlines/Bilinear shader pipeline as the rest of the game — 100% Clean-Room, zero external sprite editing, zero CRAM collision, and zero impact on `FullMachineState` / GGPO rollback determinism.
 
-## ROM-Verified Hardware Mapping (XMVSF Euro 961023)
+## ROM-Verified Hardware Mapping (XMVSF Euro 961004)
 
 - **Battle HUD OBJ buffer:** `0x924000` (copied to OBJ RAM when `0xFFFA9C != 0`, verified at `01DBDE`).
 - **Battle HUD Portrait Table:** `0x0073F6` (`sub_00532C` in `recomp_part_01.cpp`), indexed by `char_id2 << 3`. Each fighter has 3 columns × 2 rows (48×32 px) of 16×16 OBJ tiles at `0x15400 + read16(0x0073F6 + (char_id2 << 3) + col*2)` (+`0x10` for row 1). Covers all 19 characters including Zero Chun-Li (`0x24`).

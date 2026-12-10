@@ -7,7 +7,7 @@
 ## Artigo I — Engenharia Clean-Room e Desacoplamento Legal
 1. O repositório contém **exclusivamente** código-fonte original da engine, HAL, decodificadores/descriptografadores, recompilador estático M68k→C++20, emulador Z80/QSound, netcode, testes e especificações.
 2. **É estritamente proibido commitar** ROMs da Capcom (`xvs.*`, `xvse.*`, `*.zip`), chaves (`*.key`), assets extraídos (`extracted/`), código derivado de ROM (`recomp_out/`), binários de build (`build/`) ou capturas de tela (`*.png`, `*.ppm`, `*.wav`).
-3. O usuário fornece seus próprios arquivos legais da revisão alvo (*X-Men vs. Street Fighter* Euro 961023 `xmvsf`) localmente, extraídos em tempo de setup via `xmvsf_extract`.
+3. O usuário fornece seus próprios arquivos legais da revisão alvo (*X-Men vs. Street Fighter* Euro 961004 `xmvsf`) localmente, extraídos em tempo de setup via `xmvsf_extract`.
 
 ## Artigo II — Padrão de Qualidade C++20 (Zero-Warning Gate)
 1. Todo código deve compilar em **C++20** via CMake + Ninja com **0 warnings** sob `cmake/CompilerWarnings.cmake` (`-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion`).

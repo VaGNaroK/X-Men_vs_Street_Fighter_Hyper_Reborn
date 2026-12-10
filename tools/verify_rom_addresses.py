@@ -164,7 +164,7 @@ def manifest_revision(assets):
     rev = match.group(1) if match else "(campo ausente)"
     return {"id": "BUG08-revision", "bug": "BUG-08", "view": "manifest", "addr": "-",
             "status": "INFO", "detail": f"revision no manifest.json = {rev}",
-            "note": "Esperado Euro 961004 para a ROM do projeto; o extrator pode gravar rótulo antigo"}
+            "note": "Esperado Euro 961004 para a ROM do projeto (extrator corrigido no BUG-08)"}
 
 
 def find_hex(buf, hex_pattern):

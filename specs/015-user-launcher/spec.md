@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-Provide a clean-room, beginner-friendly **GUI Launcher** (`tools/xmvsf_launcher.py` + `./xmvsf-launcher`) and **cross-platform portable packaging** for *X-Men vs. Street Fighter: Hyper Reborn* (Capcom CPS-2, Euro `961023`) so end users and testers can:
+Provide a clean-room, beginner-friendly **GUI Launcher** (`tools/xmvsf_launcher.py` + `./xmvsf-launcher`) and **cross-platform portable packaging** for *X-Men vs. Street Fighter: Hyper Reborn* (Capcom CPS-2, Euro `961004`) so end users and testers can:
 
 1. Select their legally dumped ROM (`.zip` archive or unpacked ROM folder + `xmvsf.key`).
 2. Run the entire **Extract → Static Recompile → Build** pipeline with **1 click** and live progress/console output.

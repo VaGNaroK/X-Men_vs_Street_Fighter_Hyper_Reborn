@@ -23,7 +23,7 @@ namespace {
 void print_usage(const char* argv0) {
     std::cout
         << "Usage: " << argv0 << " --rom-dir <dir> --out-dir <dir> [options]\n\n"
-        << "Phase 1 CPS-2 Asset & ROM Extractor for X-Men vs. Street Fighter (Euro 961023)\n\n"
+        << "Phase 1 CPS-2 Asset & ROM Extractor for X-Men vs. Street Fighter (Euro 961004)\n\n"
         << "Options:\n"
         << "  --rom-dir <dir>         Directory containing unpacked xmvsf ROM chips\n"
         << "  --out-dir <dir>         Output directory for extracted binary assets\n"
@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
         out_dir = rom_dir / "extracted";
     }
 
-    std::cout << "=== XMVSF Phase 1 Extractor (CPS-2 Euro 961023) ===\n";
+    std::cout << "=== XMVSF Phase 1 Extractor (CPS-2 Euro 961004) ===\n";
     std::cout << "ROM directory : " << rom_dir.string() << "\n";
     if (!verify_only) {
         std::cout << "Output dir    : " << out_dir.string() << "\n";
@@ -164,7 +164,7 @@ int main(int argc, char** argv) {
     std::vector<u16> m68k_words(kM68kBytes / 2u, 0u);
     std::vector<u8> rom_data_be(kM68kBytes, 0u);
 
-    for (const auto& spec : xmvsf_euro_961023_specs()) {
+    for (const auto& spec : xmvsf_euro_961004_specs()) {
         if (spec.region != RomRegionKind::M68kProgram) continue;
         std::vector<u8> chip;
         if (!read_binary_file(rom_dir / spec.filename, chip, err)) {
@@ -328,7 +328,7 @@ int main(int argc, char** argv) {
         std::ostringstream js;
         js << "{\n"
            << "  \"game\": \"xmvsf\",\n"
-           << "  \"revision\": \"Euro 961023\",\n"
+           << "  \"revision\": \"Euro 961004\",\n"
            << "  \"m68k_rom_bytes\": " << kM68kBytes << ",\n"
            << "  \"opcodes_decrypted\": " << (decrypted_ok ? "true" : "false") << ",\n"
            << "  \"gfx_decoded\": " << (!skip_gfx ? "true" : "false") << ",\n"

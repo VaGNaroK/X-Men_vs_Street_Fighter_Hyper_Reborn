@@ -20,7 +20,7 @@ Garantir paridade bit-exact entre o código recompilado e o interpretador em exe
   - **Critério de Aceitação:** `ladder.txt`, `versus.txt`, `corners.txt` e `hyper_reborn_3v3_parry_airdash.txt` contêm apenas inputs (sem dados da ROM).
 - **RF-04 (BUG-08):** Como mantenedor, quero o `SaveState` com `addon_ram_` e o rótulo da revisão documentado de forma consistente.
   - **Critério de Aceitação (`addon_ram_`):** `addon_ram_` entra no snapshot ou fica zerada e read-only, com CRC atualizado.
-  - **Critério de Aceitação (rótulo):** **PENDENTE.** A revisão (`961004` ou `961023`) precisa ser confirmada contra um datafile conhecido antes de qualquer renomeação. Os CRCs estão em `src/core/rom_manifest.cpp`.
+  - **Critério de Aceitação (rótulo):** **RESOLVIDO.** A ROM do usuário é a `Euro 961004` (confirmado); o rótulo e os identificadores foram renomeados para `961004` (BUG-08).
 
 ## 3. Contratos de Hardware CPS-2 / Memória M68k
 | Endereço / Registrador | Tipo | Descrição Verificada |

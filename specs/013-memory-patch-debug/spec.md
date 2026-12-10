@@ -8,7 +8,7 @@
 
 ## 1. Overview
 
-Provide a clean-room, deterministic **Memory Patch & Visual Debug Toolkit** for *X-Men vs. Street Fighter: Hyper Reborn* (Capcom CPS-2, Euro `961023`), allowing developers and power users with a legally dumped local ROM to:
+Provide a clean-room, deterministic **Memory Patch & Visual Debug Toolkit** for *X-Men vs. Street Fighter: Hyper Reborn* (Capcom CPS-2, Euro `961004`), allowing developers and power users with a legally dumped local ROM to:
 
 1. Declare and toggle safe RAM patches via `extracted/xmvsf_patches.ini`.
 2. Watch RAM addresses per frame with change logging (and PC attribution in interpreter mode).
@@ -86,4 +86,4 @@ patch = 0xFF5100, u16, write_once, 0x0001
 - Distributing ROMs, keys, extracted assets, or pre-made Capcom data patches.
 - Tile/sprite editing (inspection and visual suppression only).
 - Netplay changes beyond exchanging the patch config hash.
-- Non-target ROM revisions (only `xmvsf` Euro `961023`).
+- Non-target ROM revisions (only `xmvsf` Euro `961004`).

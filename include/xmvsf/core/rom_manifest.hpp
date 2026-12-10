@@ -41,8 +41,8 @@ struct ChipVerificationResult {
     std::string actual_sha1;
 };
 
-/// Returns the complete chip specification for X-Men vs. Street Fighter (Euro 961023, parent set `xmvsf`).
-[[nodiscard]] std::span<const RomChipSpec> xmvsf_euro_961023_specs() noexcept;
+/// Returns the complete chip specification for X-Men vs. Street Fighter (Euro 961004, parent set `xmvsf`).
+[[nodiscard]] std::span<const RomChipSpec> xmvsf_euro_961004_specs() noexcept;
 
 /// Computes IEEE 802.3 CRC-32.
 [[nodiscard]] u32 compute_crc32(std::span<const u8> data) noexcept;
@@ -62,7 +62,7 @@ struct ChipVerificationResult {
     std::span<const u8> data,
     std::string& error_out);
 
-/// Verifies all ROM chips in a directory against the `xmvsf` (Euro 961023) manifest.
+/// Verifies all ROM chips in a directory against the `xmvsf` (Euro 961004) manifest.
 [[nodiscard]] std::vector<ChipVerificationResult> verify_xmvsf_directory(
     const std::filesystem::path& rom_dir);
 

@@ -13,7 +13,7 @@ namespace xmvsf::hal {
 namespace {
 
 // ============================================================================
-// Verified XMVSF (Euro 961023) CPS-2 Work RAM Addresses (A5 = 0xFF8000)
+// Verified XMVSF (Euro 961004) CPS-2 Work RAM Addresses (A5 = 0xFF8000)
 // ============================================================================
 constexpr u32 kAddrRoundState = 0xFF5000u; // -$3000(A5): 0x08 = active live fight
 constexpr u32 kAddrTimerBcd   = 0xFF5008u; // -$2FF8(A5): Round timer BCD (0x99 = 99s, verified 00A4AC)

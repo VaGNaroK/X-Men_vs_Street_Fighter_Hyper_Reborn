@@ -4,9 +4,9 @@
 
 > **Alpha Status (`v0.1.0-alpha.3`):** This project is currently in **Alpha** — fully playable end-to-end, actively evolving, and open for community testing and bug reports! Use the **"Reportar Bug (GitHub)"** button inside the Launcher (or open a [GitHub Issue](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) to report any gameplay, visual, or platform issues.
 
-A **Clean-Room Native C++20 PC Port & Static Recompilation Engine** for *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961023`), expanded with **Marvel vs. Capcom 2–style 3v3 teams**, **Universal Air Dash**, **Street Fighter III: 3rd Strike Parry**, **Training Mode Pro**, **Secret Roster**, **Widescreen & CRT shaders**, **Visual Debug Toolkit**, **Clean-Room GUI Launcher**, and **100% bit-exact GGPO Rollback determinism**.
+A **Clean-Room Native C++20 PC Port & Static Recompilation Engine** for *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961004`), expanded with **Marvel vs. Capcom 2–style 3v3 teams**, **Universal Air Dash**, **Street Fighter III: 3rd Strike Parry**, **Training Mode Pro**, **Secret Roster**, **Widescreen & CRT shaders**, **Visual Debug Toolkit**, **Clean-Room GUI Launcher**, and **100% bit-exact GGPO Rollback determinism**.
 
-> **Legal / Clean-Room Notice:** This repository contains **zero** proprietary Capcom ROMs, encryption keys (`.key`), graphics, audio samples, or generated game C++ code (`recomp_out/`). You must supply your own legally owned *X-Men vs. Street Fighter* (`xmvsf` / Euro `961023`) arcade ROM dump to extract assets and play.
+> **Legal / Clean-Room Notice:** This repository contains **zero** proprietary Capcom ROMs, encryption keys (`.key`), graphics, audio samples, or generated game C++ code (`recomp_out/`). You must supply your own legally owned *X-Men vs. Street Fighter* (`xmvsf` / Euro `961004`) arcade ROM dump to extract assets and play.
 
 ---
 
@@ -75,7 +75,7 @@ cmake --build build
 ```
 
 ### 3. Extract Your Legally Owned ROM Assets
-Place your `xmvsf` (Euro `961023`) ROM files + `xmvsf.key` in a local directory (e.g., `./roms/`), then run:
+Place your `xmvsf` (Euro `961004`) ROM files + `xmvsf.key` in a local directory (e.g., `./roms/`), then run:
 ```bash
 ./build/xmvsf_extract --rom-dir ./roms --out-dir extracted
 ```

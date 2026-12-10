@@ -11,7 +11,7 @@ namespace xmvsf::hal {
 namespace {
 
 // ============================================================================
-// Verified XMVSF (Euro 961023) CPS-2 Work RAM Addresses (A5 = 0xFF8000)
+// Verified XMVSF (Euro 961004) CPS-2 Work RAM Addresses (A5 = 0xFF8000)
 // ============================================================================
 constexpr u32 kAddrRoundState     = 0xFF5000u; // -$3000(A5): 0x08 = active live fighting round (not intro/KO)
 constexpr u32 kAddrGameMode       = 0xFF5104u; // -$2EFC(A5): 0x00=Title/Attract, 0x04=CharSelect, 0x08=Battle

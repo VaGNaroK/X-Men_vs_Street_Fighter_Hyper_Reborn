@@ -1,4 +1,4 @@
-﻿# ==============================================================================
+# ==============================================================================
 # Clean-Room Windows x64 Portable Packager for X-Men vs. Street Fighter: Hyper Reborn
 # Spec 015 — Phase 3
 #
@@ -106,7 +106,7 @@ Please report any issues via the "Reportar Bug (GitHub)" button in the launcher!
 
 1. Double-click xmvsf_launcher.exe (no installation or registry changes needed).
 2. Click "Arquivo .ZIP" or "Pasta ROM" and select your legally dumped CPS-2
-   Euro 961023 ROM (with xmvsf.key included).
+   Euro 961004 ROM (with xmvsf.key included).
 3. Click "Preparar ROM", choose your mode (3v3 MvC2 / 2v2 Arcade, Air Dash),
    and click "JOGAR (PLAY)".
 4. User data and configs are stored portably in .\extracted\ beside the .exe.

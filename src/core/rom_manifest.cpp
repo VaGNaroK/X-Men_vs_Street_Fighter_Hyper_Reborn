@@ -9,7 +9,7 @@ namespace xmvsf::core {
 
 namespace {
 
-constexpr std::array<RomChipSpec, 20> kXmvsfEuro961023Specs = {{
+constexpr std::array<RomChipSpec, 20> kXmvsfEuro961004Specs = {{
     // M68k Program ROMs (3.5 MB total, loaded 16-bit word-swapped)
     {"xvse.03f", RomRegionKind::M68kProgram, 0x080000u, 0xDB06413Fu, "c6d8aa1e43fc541e5b4e938258f27ab9ee30ca33", 0x000000u, 0},
     {"xvse.04f", RomRegionKind::M68kProgram, 0x080000u, 0xEF015AEFu, "d3504cb8c38f720b1f4528157266db60c8c6c075", 0x080000u, 0},
@@ -126,8 +126,8 @@ private:
 
 } // namespace
 
-std::span<const RomChipSpec> xmvsf_euro_961023_specs() noexcept {
-    return kXmvsfEuro961023Specs;
+std::span<const RomChipSpec> xmvsf_euro_961004_specs() noexcept {
+    return kXmvsfEuro961004Specs;
 }
 
 u32 compute_crc32(std::span<const u8> data) noexcept {
@@ -215,7 +215,7 @@ bool write_binary_file(
 
 std::vector<ChipVerificationResult> verify_xmvsf_directory(const std::filesystem::path& rom_dir) {
     std::vector<ChipVerificationResult> results;
-    const auto specs = xmvsf_euro_961023_specs();
+    const auto specs = xmvsf_euro_961004_specs();
     results.reserve(specs.size());
 
     std::vector<u8> buf;

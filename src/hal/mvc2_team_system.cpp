@@ -14,7 +14,7 @@ namespace xmvsf::hal {
 namespace {
 
 // ============================================================================
-// Verified XMVSF (Euro 961023) CPS-2 Work RAM & ROM Table Addresses (A5 = 0xFF8000)
+// Verified XMVSF (Euro 961004) CPS-2 Work RAM & ROM Table Addresses (A5 = 0xFF8000)
 // ============================================================================
 constexpr u32 kAddrRoundState     = 0xFF5000u; // -$3000(A5): 0x08 = active fighting round
 constexpr u32 kAddrActivePlayers  = 0xFF5101u; // -$2EFF(A5): bit 0 = P1 joined, bit 1 = P2 joined
