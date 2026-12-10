@@ -308,7 +308,8 @@ Os endereços acima são **confirmados por referência no código**, mas o valor
 ### Fase P0 — Correções Críticas de Bugs (Imediato)
 - [x] Criar `include/xmvsf/hal/xmvsf_ram_map.hpp` centralizando os endereços verificados.
 - [x] Corrigir **BUG-01** (`+0x220` / `find_active_fighter_slot`) em `parry_system.cpp`, `training_mode.cpp` e `secret_roster.cpp`.
-- [ ] Corrigir **BUG-02** (`+0x4B` invertido, `$06`/`$D5` e câmera fallback) em `air_dash.cpp`. *(bloqueado: verificar na 961004)*
+- [x] Corrigir **BUG-02** em `air_dash.cpp`: polaridade de `+0x4B` (bit0 = direita), hurt em `0x0006` e hitstun em `0x00D5` (commit de correção do air dash, com testes de facing).
+- [ ] BUG-02, câmera fallback (`kAddrCameraX` / layer `0x0030`): **pendente.** A tabela de câmera por estágio está em `0x2182`, mas o índice do estágio ainda não foi confirmado.
 - [ ] Corrigir **BUG-03** e **BUG-04** (Hitboxes + Pushbox `0xA4`/`0x08B022` + gates `0x82`/`0x83` + projéteis + Frame Data `0x64`/`0x85`/`CanAct`) em `training_mode.cpp`. *(bloqueado: verificar na 961004)*
 - [x] Corrigir **BUG-05** (`kOffHitstop = 0x85`) em `secret_roster.cpp`.
 - [ ] Adicionar testes unitários cobrindo todos os cenários acima em `tests/test_core_hal.cpp`.
