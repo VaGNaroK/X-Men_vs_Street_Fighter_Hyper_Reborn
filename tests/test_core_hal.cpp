@@ -2106,6 +2106,8 @@ int test_training_mode_pro() {
     bus.write16(0xFF4074u, 1u);      // Head hurtbox
     bus.write16(0xFF4070u, 2u);      // Active attack hitbox
     bus.write16(0xFF407Cu, 3u);      // Pushbox
+    bus.write8(0xFF4082u, 0x80u);    // CanHit gate
+    bus.write8(0xFF4083u, 0x80u);    // CanBeHit gate
 
     hal::TrainingSystem tr;
     tr.set_mode(hal::TrainingMode::Full);
@@ -2123,6 +2125,35 @@ int test_training_mode_pro() {
     CHECK(tr.input_history_at(0).dir_mask == 1u);
     CHECK(tr.input_history_at(0).btn_mask == 1u);
     CHECK(tr.collision_box_count() == 3u); // Push + Hurt + Hit
+
+    // 1b. BUG-03: 2nd attack box (0x72) and 4th hurtbox (0x7A) are emitted;
+    //     bit15 on an attack box means throw range (not a hitbox) and must be skipped.
+    bus.write16(0xFF4072u, 3u);
+    bus.write16(0xFF407Au, 1u);
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    CHECK(tr.collision_box_count() == 5u); // Push + 2 Hurt (0x74,0x7A) + 2 Hit (0x70,0x72)
+    bus.write16(0xFF4072u, 0x8001u);       // bit15 set -> throw range, ignored as hitbox
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    CHECK(tr.collision_box_count() == 4u);
+    bus.write16(0xFF4072u, 0u);
+    bus.write16(0xFF407Au, 0u);
+
+    // 1c. Gates: 0x83 == 0 hides hurtboxes, 0x82 == 0 hides attack boxes
+    bus.write8(0xFF4083u, 0u);
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    CHECK(tr.collision_box_count() == 2u); // Push + Hit
+    bus.write8(0xFF4083u, 0x80u);
+    bus.write8(0xFF4082u, 0u);
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    CHECK(tr.collision_box_count() == 2u); // Push + Hurt
+    bus.write8(0xFF4082u, 0x80u);
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    CHECK(tr.collision_box_count() == 3u);
 
     // 2. Frame Data: 2f startup -> 2f active -> P1 recovers 3f before P2 -> ADV +3F!
     bus.write16(0xFF4070u, 0u);

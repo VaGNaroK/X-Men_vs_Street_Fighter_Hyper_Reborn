@@ -27,14 +27,18 @@ constexpr u32 kOffHurtState    = 0x0006u; // word: 0x08 / 0x0C = hurt / dizzy
 constexpr u32 kOffPosX         = 0x000Cu; // word: signed world X
 constexpr u32 kOffPosY         = 0x0010u; // word: signed world Y
 constexpr u32 kOffCamLayer     = 0x0030u; // byte: camera layer index into 0x01E7EC
-constexpr u32 kOffSpriteFlip   = 0x004Bu; // byte: 1 = facing right, 0 = facing left
+constexpr u32 kOffSpriteFlip   = 0x004Bu; // byte: bit0 = 1 facing right, bit1 = vertical flip (runtime-verified 961004)
 constexpr u32 kOffAttackBoxIdx = 0x0060u; // word: active attack hitbox flag
 constexpr u32 kOffBoxGeomTbl   = 0x006Cu; // long: ROM 8-byte box geometry table (0x356000..)
-constexpr u32 kOffBoxHitIdx    = 0x0070u; // word: active Attack Hitbox index (verified ROM)
+constexpr u32 kOffBoxHitIdx    = 0x0070u; // word: 1st Attack Hitbox index (nonzero only on active frames)
+constexpr u32 kOffBoxHitIdx2   = 0x0072u; // word: 2nd Attack Hitbox index (bit15 = throw range, not a hitbox)
 constexpr u32 kOffBoxHurtHead  = 0x0074u; // word: Head Hurtbox index
 constexpr u32 kOffBoxHurtBody  = 0x0076u; // word: Body Hurtbox index
 constexpr u32 kOffBoxHurtLegs  = 0x0078u; // word: Legs Hurtbox index
-constexpr u32 kOffBoxPushIdx   = 0x007Cu; // word: Pushbox index (verified box[0xF0])
+constexpr u32 kOffBoxHurtExtra = 0x007Au; // word: 4th Hurtbox index (bits 13/14 flags; mask 0x1FFF)
+constexpr u32 kOffBoxPushIdx   = 0x007Cu; // word: Pushbox index (posture-dependent, 0 when downed)
+constexpr u32 kOffCanHit       = 0x0082u; // byte: attack-box enable (0x80 in practice)
+constexpr u32 kOffCanBeHit     = 0x0083u; // byte: hurtbox enable (0 = invincible this frame)
 constexpr u32 kOffAttackPhase  = 0x0064u; // byte: 0x80 = attack startup/active, 0x40 = recovery (runtime-verified 961004)
 constexpr u32 kOffHitstop      = 0x0085u; // byte: hitstop freeze timer (0 = not frozen)
 constexpr u32 kOffActionState  = 0x00A0u; // byte: action (00 stand, 02 walk, 0C crouch, 28 attack, 36 hit, ...)
@@ -412,7 +416,11 @@ void TrainingSystem::collect_collision_boxes(const MemoryBus& bus) noexcept {
 
         const i32 pos_x = static_cast<i32>(static_cast<i16>(bus.read16(fbase + kOffPosX)));
         const i32 pos_y = static_cast<i32>(static_cast<i16>(bus.read16(fbase + kOffPosY)));
-        const bool facing_right = (bus.read8(fbase + kOffSpriteFlip) != 0u);
+        const u8 flip_byte = bus.read8(fbase + kOffSpriteFlip);
+        const bool facing_right = (flip_byte & 1u) != 0u;
+        const bool flip_y = (flip_byte & 2u) != 0u;
+        const bool can_hit = bus.read8(fbase + kOffCanHit) != 0u;
+        const bool can_be_hit = bus.read8(fbase + kOffCanBeHit) != 0u;
 
         // Live camera X/Y from sub_01E800's layer table at 0x01E7EC
         i32 cam_x = 0;
@@ -426,9 +434,11 @@ void TrainingSystem::collect_collision_boxes(const MemoryBus& bus) noexcept {
             }
         }
 
-        auto emit_box = [&](u32 idx_off, BoxKind kind) noexcept {
+        auto emit_box = [&](u32 idx_off, BoxKind kind, bool apply_flip_y, u32 skip_mask) noexcept {
             if (box_count_ >= kMaxCollisionBoxes) return;
-            const u32 idx = static_cast<u32>(bus.read16(fbase + idx_off) & 0x03FFu);
+            const u32 raw = bus.read16(fbase + idx_off);
+            if ((raw & skip_mask) != 0u) return;      // e.g. bit15 on attack boxes = throw range
+            const u32 idx = raw & 0x1FFFu;
             if (idx == 0u) return;
             const u32 entry = box_tbl + (idx << 3u);
             if (entry + 8u > 0x3F0000u) return;
@@ -440,7 +450,7 @@ void TrainingSystem::collect_collision_boxes(const MemoryBus& bus) noexcept {
             if (hw <= 0 || hh <= 0 || hw > 240 || hh > 200) return;
 
             const i32 world_cx = facing_right ? (pos_x - cx) : (pos_x + cx);
-            const i32 world_cy = pos_y + cy;
+            const i32 world_cy = pos_y + ((apply_flip_y && flip_y) ? -cy : cy);
             const i32 rx = (world_cx - cam_x) + xoffs;
             const i32 ry = (world_cy - cam_y) + yoffs;
             boxes_[box_count_++] = ScreenBox{
@@ -452,11 +462,17 @@ void TrainingSystem::collect_collision_boxes(const MemoryBus& bus) noexcept {
             };
         };
 
-        emit_box(kOffBoxPushIdx,  BoxKind::Push);
-        emit_box(kOffBoxHurtHead, BoxKind::Hurt);
-        emit_box(kOffBoxHurtBody, BoxKind::Hurt);
-        emit_box(kOffBoxHurtLegs, BoxKind::Hurt);
-        emit_box(kOffBoxHitIdx,   BoxKind::Hit);
+        emit_box(kOffBoxPushIdx,  BoxKind::Push, false, 0u);
+        if (can_be_hit) {
+            emit_box(kOffBoxHurtHead,  BoxKind::Hurt, true, 0u);
+            emit_box(kOffBoxHurtBody,  BoxKind::Hurt, true, 0u);
+            emit_box(kOffBoxHurtLegs,  BoxKind::Hurt, true, 0u);
+            emit_box(kOffBoxHurtExtra, BoxKind::Hurt, true, 0u);
+        }
+        if (can_hit) {
+            emit_box(kOffBoxHitIdx,  BoxKind::Hit, true, 0x8000u);
+            emit_box(kOffBoxHitIdx2, BoxKind::Hit, true, 0x8000u);
+        }
     }
 }
 
