@@ -471,15 +471,19 @@ bool emit_instruction(
             return true;
 
         case Mnemonic::DIVU:
+            // Long divide: account cycles and allow a pending IRQ (e.g. VBlank calling the RNG)
+            // to be taken before the next instruction, matching the interpreter/hardware order.
             os << "    ctx.d[" << static_cast<u32>(insn.dst.reg) << "] = ctx.divu_op(ctx.d["
                << static_cast<u32>(insn.dst.reg) << "], static_cast<u16>("
-               << emit_ea_read(insn.src, OpSize::Word) << "));\n";
+               << emit_ea_read(insn.src, OpSize::Word) << ")); ctx.check_budget(" << hex24(next_pc)
+               << ", 120u); if (ctx.yield_requested) return;\n";
             return true;
 
         case Mnemonic::DIVS:
             os << "    ctx.d[" << static_cast<u32>(insn.dst.reg) << "] = ctx.divs_op(static_cast<i32>(ctx.d["
                << static_cast<u32>(insn.dst.reg) << "]), static_cast<i16>("
-               << emit_ea_read(insn.src, OpSize::Word) << "));\n";
+               << emit_ea_read(insn.src, OpSize::Word) << ")); ctx.check_budget(" << hex24(next_pc)
+               << ", 140u); if (ctx.yield_requested) return;\n";
             return true;
 
         case Mnemonic::NEG:
