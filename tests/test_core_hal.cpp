@@ -2127,10 +2127,12 @@ int test_training_mode_pro() {
     // 2. Frame Data: 2f startup -> 2f active -> P1 recovers 3f before P2 -> ADV +3F!
     bus.write16(0xFF4070u, 0u);
     bus.write8(0xFF40A0u, 0u);
+    bus.write8(0xFF4064u, 0u);
     tr.pre_frame(bus);
     tr.post_frame(bus);
 
-    bus.write8(0xFF40A0u, 0x10u); // Attack starts (startup f1)
+    bus.write8(0xFF40A0u, 0x28u); // Attack starts (startup f1): action 0x28 + attack phase 0x80
+    bus.write8(0xFF4064u, 0x80u);
     tr.pre_frame(bus);
     tr.post_frame(bus);
     bus.write16(0xFF4070u, 2u);   // Hitbox active (startup = 2f, active f1)
@@ -2141,6 +2143,7 @@ int test_training_mode_pro() {
     tr.post_frame(bus);
     bus.write16(0xFF4070u, 0u);
     bus.write8(0xFF40A0u, 0u);    // P1 recovers!
+    bus.write8(0xFF4064u, 0u);
     tr.pre_frame(bus);
     tr.post_frame(bus);
     for (int i = 0; i < 2; ++i) { // P2 still in hitstun for 2 more frames
@@ -2155,6 +2158,43 @@ int test_training_mode_pro() {
     CHECK(tr.frame_data().last_active == 2u);
     CHECK(tr.frame_data().has_advantage);
     CHECK(tr.frame_data().last_advantage == 3);
+
+    // 2b. Walk/crouch (action != 0, attack phase 0x64 == 0) must not start a measurement (BUG-04)
+    hal::TrainingSystem tr_walk;
+    tr_walk.set_mode(hal::TrainingMode::Full);
+    tr_walk.set_show_frame_data(true);
+    bus.write16(0xFF4070u, 0u);
+    bus.write8(0xFF4064u, 0u);
+    bus.write8(0xFF44D5u, 0u);
+    for (u8 act : {u8{0x02u}, u8{0x0Cu}}) {
+        bus.write8(0xFF40A0u, act);
+        bus.write16(0xFF4070u, 2u);   // hitbox index set, but not an attack (0x64 == 0)
+        tr_walk.pre_frame(bus);
+        tr_walk.post_frame(bus);
+    }
+    CHECK(!tr_walk.frame_data().has_startup);
+
+    // 2c. Hitstop freezes startup: 1f startup, 5f hitstop, then active hitbox -> startup stays 2f (BUG-04)
+    hal::TrainingSystem tr_hs;
+    tr_hs.set_mode(hal::TrainingMode::Full);
+    tr_hs.set_show_frame_data(true);
+    bus.write16(0xFF4070u, 0u);
+    bus.write8(0xFF44D5u, 0u);
+    bus.write8(0xFF40A0u, 0x28u);
+    bus.write8(0xFF4064u, 0x80u);
+    tr_hs.pre_frame(bus);
+    tr_hs.post_frame(bus);            // startup f1
+    bus.write8(0xFF4085u, 6u);        // P1 hitstop
+    for (int i = 0; i < 5; ++i) {
+        tr_hs.pre_frame(bus);
+        tr_hs.post_frame(bus);
+    }
+    bus.write8(0xFF4085u, 0u);
+    bus.write16(0xFF4070u, 2u);       // hitbox active on the unfrozen frame
+    tr_hs.pre_frame(bus);
+    tr_hs.post_frame(bus);
+    CHECK(tr_hs.frame_data().has_startup);
+    CHECK(tr_hs.frame_data().last_startup == 2u);
 
     // 3. P2 Dummy Record -> Loop Playback!
     tr.toggle_dummy_record();

@@ -35,7 +35,9 @@ constexpr u32 kOffBoxHurtHead  = 0x0074u; // word: Head Hurtbox index
 constexpr u32 kOffBoxHurtBody  = 0x0076u; // word: Body Hurtbox index
 constexpr u32 kOffBoxHurtLegs  = 0x0078u; // word: Legs Hurtbox index
 constexpr u32 kOffBoxPushIdx   = 0x007Cu; // word: Pushbox index (verified box[0xF0])
-constexpr u32 kOffActionState  = 0x00A0u; // byte: !=0 during attack/special/hyper
+constexpr u32 kOffAttackPhase  = 0x0064u; // byte: 0x80 = attack startup/active, 0x40 = recovery (runtime-verified 961004)
+constexpr u32 kOffHitstop      = 0x0085u; // byte: hitstop freeze timer (0 = not frozen)
+constexpr u32 kOffActionState  = 0x00A0u; // byte: action (00 stand, 02 walk, 0C crouch, 28 attack, 36 hit, ...)
 constexpr u32 kOffPosture      = 0x00A4u; // byte: 0x06 = downed
 constexpr u32 kOffHitstun      = 0x00D5u; // byte: !=0 when in hitstun
 constexpr u32 kOffGuardFlag    = 0x00F1u; // byte: !=0 when in guardstun
@@ -56,6 +58,13 @@ constexpr u8  kMaxSuperStock   = 3u;
     if (bus.read8(fbase + kOffPosture) == 0x06u) return true;
     const u16 hurt = bus.read16(fbase + kOffHurtState);
     return (hurt == 0x0008u || hurt == 0x000Cu);
+}
+
+[[nodiscard]] bool can_act(const MemoryBus& bus, u32 fbase) noexcept {
+    if (bus.read16(fbase + kOffHurtState) != 0u) return false;
+    if (bus.read8(fbase + kOffHitstun) != 0u) return false;
+    const u8 action = bus.read8(fbase + kOffActionState);
+    return action == 0x00u || action == 0x02u || action == 0x0Cu || action == 0x24u || action == 0x26u;
 }
 
 void set_fighter_full_hp(MemoryBus& bus, int slot, int team, bool sync_hud) noexcept {
@@ -327,10 +336,19 @@ void TrainingSystem::update_frame_data(const MemoryBus& bus) noexcept {
     const u32 p1_base = kAddrFighterBase[static_cast<std::size_t>(ram::point_slot(0))];
     const u32 p2_base = kAddrFighterBase[static_cast<std::size_t>(ram::point_slot(1))];
 
-    const bool p1_atk = (bus.read8(p1_base + kOffActionState) != 0u);
+    const auto ready = [&bus](u32 fbase) noexcept {
+        return can_act(bus, fbase) && !is_fighter_busy(bus, fbase);
+    };
+    const bool p1_atk = (bus.read8(p1_base + kOffAttackPhase) & 0xC0u) != 0u;
     const bool p1_box = ((bus.read16(p1_base + kOffBoxHitIdx) & 0x03FFu) != 0u) ||
                         (bus.read16(p1_base + kOffAttackBoxIdx) != 0u);
-    const bool p2_stun = is_fighter_busy(bus, p2_base);
+    const bool p2_ready = ready(p2_base);
+
+    // Hitstop freezes both fighters: no startup/active/recovery progress while either is frozen.
+    if (bus.read8(p1_base + kOffHitstop) != 0u || bus.read8(p2_base + kOffHitstop) != 0u) {
+        fd_prev_p1_atk_ = p1_atk;
+        return;
+    }
 
     if (p1_atk && !fd_prev_p1_atk_) {
         fd_cur_startup_ = 0u;
@@ -360,9 +378,9 @@ void TrainingSystem::update_frame_data(const MemoryBus& bus) noexcept {
 
     if (fd_tracking_) {
         ++fd_tick_;
-        if (p2_stun) fd_saw_p2_stun_ = true;
-        if (!p1_atk && fd_p1_done_ < 0) fd_p1_done_ = fd_tick_;
-        if (fd_saw_p2_stun_ && !p2_stun && fd_p2_done_ < 0) fd_p2_done_ = fd_tick_;
+        if (!p2_ready) fd_saw_p2_stun_ = true;
+        if (!p1_atk && ready(p1_base) && fd_p1_done_ < 0) fd_p1_done_ = fd_tick_;
+        if (fd_saw_p2_stun_ && p2_ready && fd_p2_done_ < 0) fd_p2_done_ = fd_tick_;
 
         if (fd_p1_done_ >= 0 && fd_p2_done_ >= 0) {
             fd_.last_advantage = static_cast<i16>(std::clamp<i32>(fd_p2_done_ - fd_p1_done_, -99, 99));
