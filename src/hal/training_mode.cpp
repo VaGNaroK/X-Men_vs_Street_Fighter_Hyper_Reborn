@@ -409,23 +409,11 @@ void TrainingSystem::collect_collision_boxes(const MemoryBus& bus) noexcept {
         0xFF4000u, 0xFF4400u, 0xFF4800u, 0xFF4C00u, 0xFE0000u, 0xFE0400u
     };
 
-    for (u32 fbase : kAllFighters) {
-        if (bus.read8(fbase) == 0u) continue;
-        const u32 box_tbl = bus.read32(fbase + kOffBoxGeomTbl);
-        if (box_tbl < 0x000080u || box_tbl >= 0x3F0000u) continue;
-
-        const i32 pos_x = static_cast<i32>(static_cast<i16>(bus.read16(fbase + kOffPosX)));
-        const i32 pos_y = static_cast<i32>(static_cast<i16>(bus.read16(fbase + kOffPosY)));
-        const u8 flip_byte = bus.read8(fbase + kOffSpriteFlip);
-        const bool facing_right = (flip_byte & 1u) != 0u;
-        const bool flip_y = (flip_byte & 2u) != 0u;
-        const bool can_hit = bus.read8(fbase + kOffCanHit) != 0u;
-        const bool can_be_hit = bus.read8(fbase + kOffCanBeHit) != 0u;
-
-        // Live camera X/Y from sub_01E800's layer table at 0x01E7EC
-        i32 cam_x = 0;
-        i32 cam_y = 0;
-        const u8 layer = bus.read8(fbase + kOffCamLayer);
+    // Camera X/Y from sub_01E800's layer table at 0x01E7EC (0 when the struct has no layer).
+    auto camera_for = [&](u32 base, i32& cam_x, i32& cam_y) noexcept {
+        cam_x = 0;
+        cam_y = 0;
+        const u8 layer = bus.read8(base + kOffCamLayer);
         if (layer != 0u) {
             const u32 cam_ptr = bus.read32(0x01E7ECu + static_cast<u32>(layer));
             if (cam_ptr >= 0xFF0000u && cam_ptr < 0x01000000u) {
@@ -433,10 +421,23 @@ void TrainingSystem::collect_collision_boxes(const MemoryBus& bus) noexcept {
                 cam_y = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr + 4u)));
             }
         }
+    };
+
+    auto emit_object_boxes = [&](u32 base, i32 cam_x, i32 cam_y) noexcept {
+        const u32 box_tbl = bus.read32(base + kOffBoxGeomTbl);
+        if (box_tbl < 0x000080u || box_tbl >= 0x3F0000u) return;
+
+        const i32 pos_x = static_cast<i32>(static_cast<i16>(bus.read16(base + kOffPosX)));
+        const i32 pos_y = static_cast<i32>(static_cast<i16>(bus.read16(base + kOffPosY)));
+        const u8 flip_byte = bus.read8(base + kOffSpriteFlip);
+        const bool facing_right = (flip_byte & 1u) != 0u;
+        const bool flip_y = (flip_byte & 2u) != 0u;
+        const bool can_hit = bus.read8(base + kOffCanHit) != 0u;
+        const bool can_be_hit = bus.read8(base + kOffCanBeHit) != 0u;
 
         auto emit_box = [&](u32 idx_off, BoxKind kind, bool apply_flip_y, u32 skip_mask) noexcept {
             if (box_count_ >= kMaxCollisionBoxes) return;
-            const u32 raw = bus.read16(fbase + idx_off);
+            const u32 raw = bus.read16(base + idx_off);
             if ((raw & skip_mask) != 0u) return;      // e.g. bit15 on attack boxes = throw range
             const u32 idx = raw & 0x1FFFu;
             if (idx == 0u) return;
@@ -472,6 +473,44 @@ void TrainingSystem::collect_collision_boxes(const MemoryBus& bus) noexcept {
         if (can_hit) {
             emit_box(kOffBoxHitIdx,  BoxKind::Hit, true, 0x8000u);
             emit_box(kOffBoxHitIdx2, BoxKind::Hit, true, 0x8000u);
+        }
+    };
+
+    for (u32 fbase : kAllFighters) {
+        if (bus.read8(fbase) == 0u) continue;
+        i32 cam_x = 0;
+        i32 cam_y = 0;
+        camera_for(fbase, cam_x, cam_y);
+        emit_object_boxes(fbase, cam_x, cam_y);
+    }
+
+    // Projectiles and other player-owned objects live in a shared pool enumerated by a
+    // per-player pointer registry (confirmed on 961004: 0xFFE3D4 for P1, 0xFFE524 for P2,
+    // growing downward, terminated by the player's point struct pointer). Each object uses
+    // the same box layout as a fighter. Draw only objects that actually carry boxes.
+    static constexpr std::array<u32, 2> kProjRegistry = {0xFFE3D4u, 0xFFE524u};
+    static constexpr std::array<u32, 2> kProjSentinel = {0xFF4000u, 0xFF4400u};
+    static constexpr std::size_t kProjScanSlots = 16u;
+    std::array<u32, 32> seen_objects{};
+    std::size_t seen_count = 0u;
+
+    for (std::size_t team = 0; team < kProjRegistry.size(); ++team) {
+        i32 cam_x = 0;
+        i32 cam_y = 0;
+        camera_for(kProjSentinel[team], cam_x, cam_y);
+        const u32 start = kProjRegistry[team];
+        const u32 sentinel = kProjSentinel[team];
+        for (std::size_t i = 0; i < kProjScanSlots; ++i) {
+            const u32 obj = bus.read32(start - static_cast<u32>(i) * 4u);
+            if (obj == sentinel || obj < 0xFF0000u || obj >= 0x01000000u) break;
+            if (obj >= 0xFF4000u && obj < 0xFF5000u) continue; // never draw a fighter twice
+            bool dup = false;
+            for (std::size_t k = 0; k < seen_count; ++k) {
+                if (seen_objects[k] == obj) { dup = true; break; }
+            }
+            if (dup) continue;
+            if (seen_count < seen_objects.size()) seen_objects[seen_count++] = obj;
+            emit_object_boxes(obj, cam_x, cam_y);
         }
     }
 }

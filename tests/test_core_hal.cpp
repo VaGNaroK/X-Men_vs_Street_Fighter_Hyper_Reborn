@@ -2155,6 +2155,28 @@ int test_training_mode_pro() {
     tr.post_frame(bus);
     CHECK(tr.collision_box_count() == 3u);
 
+    // 1d. BUG-03: player-owned objects (projectiles) are enumerated through the per-player
+    //     registry (0xFFE3D4 for P1, terminated by the P1 point pointer 0xFF4000).
+    bus.write32(0xFFE3D4u, 0xFFE000u);   // P1 registry slot -> object
+    bus.write32(0xFFE3D0u, 0xFF4000u);   // sentinel terminates the list
+    bus.write32(0xFFE524u, 0xFF4400u);   // P2 registry empty
+    bus.write8(0xFFE000u + 0x00u, 1u);
+    bus.write16(0xFFE000u + 0x0Cu, 200u);
+    bus.write16(0xFFE000u + 0x10u, 200u);
+    bus.write8(0xFFE000u + 0x4Bu, 1u);
+    bus.write32(0xFFE000u + 0x6Cu, 0x35A800u);
+    bus.write16(0xFFE000u + 0x70u, 2u);  // projectile hitbox
+    bus.write16(0xFFE000u + 0x74u, 1u);  // projectile hurtbox
+    bus.write8(0xFFE000u + 0x82u, 0x80u);
+    bus.write8(0xFFE000u + 0x83u, 0x80u);
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    CHECK(tr.collision_box_count() == 5u); // P1 Push+Hurt+Hit + projectile Hurt+Hit
+    bus.write32(0xFFE3D4u, 0xFF4000u);     // despawn projectile
+    tr.pre_frame(bus);
+    tr.post_frame(bus);
+    CHECK(tr.collision_box_count() == 3u);
+
     // 2. Frame Data: 2f startup -> 2f active -> P1 recovers 3f before P2 -> ADV +3F!
     bus.write16(0xFF4070u, 0u);
     bus.write8(0xFF40A0u, 0u);
