@@ -29,12 +29,12 @@ constexpr u32 kOffVelX          = 0x0014u; // long (16.16 fixed-point)
 constexpr u32 kOffAccX          = 0x0018u; // long (16.16 fixed-point)
 constexpr u32 kOffVelY          = 0x001Cu; // long (16.16 fixed-point: NEGATIVE = UP, POSITIVE = DOWN!)
 constexpr u32 kOffAccY          = 0x0020u; // long (16.16 fixed-point: POSITIVE = downward gravity, e.g. +0xC000!)
-constexpr u32 kOffFacing        = 0x004Bu; // byte (0=right, 1=left)
+constexpr u32 kOffFacing        = 0x004Bu; // byte: bit0 = 1 facing right, bit1 = vertical flip (runtime-verified 961004)
 constexpr u32 kOffCharId2       = 0x0052u; // word (0x00..0x24 even)
 constexpr u32 kOffActionState   = 0x00A0u; // byte (0x2A=special/hyper, 0x1E=air recovery)
 constexpr u32 kOffAirState      = 0x00A4u; // byte (0=ground, 2=crouch, 4/6=airborne)
-constexpr u32 kOffHurtState     = 0x0100u; // word (!=0 when hurt/thrown)
-constexpr u32 kOffHitstun       = 0x0148u; // byte (!=0 in hitstun/blockstun)
+constexpr u32 kOffHurtState     = 0x0006u; // word: control (0 = own control, !=0 = hit/reeling)
+constexpr u32 kOffHitstun       = 0x00D5u; // byte: !=0 in hitstun/blockstun (same offset as mvc2/training/secret roster)
 constexpr u32 kOffGroundY       = 0x0254u; // word fighter ground Y (00F08C: MOVE.W $254(A6), D0)
 
 // Spec 014 physics constants (16.16 fixed-point px/frame, verified polarity from 00F060..00F082)
@@ -63,6 +63,10 @@ constexpr u32 kFallbackGravity  = 0x0000C000u; // Authentic Capcom +0.75 px/fram
 
 [[nodiscard]] bool is_airborne_state(u8 air_state) noexcept {
     return air_state == 4u || air_state == 6u;
+}
+
+[[nodiscard]] bool is_facing_right(const MemoryBus& bus, u32 slot_base) noexcept {
+    return (bus.read8(slot_base + kOffFacing) & 1u) != 0u;
 }
 
 void restore_gravity(MemoryBus& bus, u32 slot_base, AirDashSystem::PlayerState& ps) noexcept {
@@ -96,8 +100,7 @@ void AirDashSystem::apply_burst_velocity(MemoryBus& bus, u32 slot_base, const Pl
         vx = (ps.dir_x > 0) ? kDiagSpeedX : -kDiagSpeedX;
         vy = (ps.dir_y > 0) ? -kDiagSpeedY : kDiagSpeedY;
     } else if (ps.dir_x != 0) {
-        const u8 facing = bus.read8(slot_base + kOffFacing);
-        const bool is_fwd = (facing == 0u) ? (ps.dir_x > 0) : (ps.dir_x < 0);
+        const bool is_fwd = is_facing_right(bus, slot_base) ? (ps.dir_x > 0) : (ps.dir_x < 0);
         const i32 spd = is_fwd ? kFwdSpeedX : kBackSpeedX;
         vx = (ps.dir_x > 0) ? spd : -spd;
     } else if (ps.dir_y != 0) {
@@ -261,18 +264,16 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                         trig_x = cur_dir_x;
                         trig_y = cur_dir_y;
                     } else {
-                        const u8 facing = bus.read8(slot_base + kOffFacing);
                         triggered = true;
-                        trig_x = (facing == 0u) ? 1 : -1;
+                        trig_x = is_facing_right(bus, slot_base) ? 1 : -1;
                         trig_y = 0;
                     }
                 }
             }
 
             if (triggered) {
-                const u8 facing = bus.read8(slot_base + kOffFacing);
-                const bool is_back_only = (trig_y == 0) &&
-                    ((facing == 0u && trig_x < 0) || (facing != 0u && trig_x > 0));
+                const bool is_back_only = (trig_y == 0) && (trig_x != 0) &&
+                    ((trig_x > 0) != is_facing_right(bus, slot_base));
                 ps.saved_acc_y   = bus.read32(slot_base + kOffAccY);
                 if (ps.saved_acc_y == 0u) ps.saved_acc_y = kFallbackGravity;
                 ps.used          = 1u;

@@ -2793,7 +2793,7 @@ int test_air_dash_phase1() {
     hal::MemoryBus bus;
     hal::AirDashSystem ad;
 
-    auto setup_p1 = [&](u16 char_id, u8 air_state, u8 facing = 0u) {
+    auto setup_p1 = [&](u16 char_id, u8 air_state, u8 facing = 0x01u /* facing right: +0x4B bit0 */) {
         bus.write16(0x00FFFA9Cu, 1u); // Battle HUD active
         bus.write8(0x00FF500Au, 0u);  // No Super Freeze
         bus.write8(0x00FF4000u + 0x00u, 1u);      // Active
@@ -2807,8 +2807,8 @@ int test_air_dash_phase1() {
         bus.write16(0x00FF4000u + 0x52u, char_id);
         bus.write8(0x00FF4000u + 0xA0u, 0u);      // Normal action
         bus.write8(0x00FF4000u + 0xA4u, air_state);
-        bus.write16(0x00FF4000u + 0x100u, 0u);    // No hurt
-        bus.write8(0x00FF4000u + 0x148u, 0u);     // No hitstun
+        bus.write16(0x00FF4000u + 0x06u, 0u);     // Control = own (0 = no hit/reeling)
+        bus.write8(0x00FF4000u + 0xD5u, 0u);      // No hitstun
         bus.input().p1 = {};
     };
 
@@ -2935,7 +2935,7 @@ int test_air_dash_phase1() {
     // 7. Hitstun / Special lockout
     ad.reset();
     setup_p1(0x0014u /* Ken */, 4u);
-    bus.write8(0x00FF4000u + 0x148u, 12u); // Hitstun
+    bus.write8(0x00FF4000u + 0xD5u, 12u); // Hitstun
     bus.input().p1.right = true;
     bus.input().p1.assist1 = true;
     ad.pre_frame(bus);
@@ -2978,6 +2978,44 @@ int test_air_dash_phase1() {
     const double centroid_after = vfx_centroid_x();
     CHECK(centroid_before >= 0.0 && centroid_after >= 0.0);
     CHECK(centroid_after - centroid_before > 20.0);
+
+    // 10. Facing polarity: +0x4B bit0 = 1 -> facing right (runtime-verified on 961004).
+    //     Forward = same side as the input; bit1 (vertical flip) must not change it.
+    ad.reset();
+    ad.set_mode(hal::AirDashMode::EightWay);
+    setup_p1(0x0012u /* Ryu */, 4u, 0x01u /* facing right */);
+    bus.input().p1.right = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x00088000); // kFwdSpeedX (+8.5 px/f)
+
+    ad.reset();
+    setup_p1(0x0012u, 4u, 0x03u /* facing right + flipped vertically */);
+    bus.input().p1.right = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x00088000);
+
+    ad.reset();
+    setup_p1(0x0012u, 4u, 0x00u /* facing left */);
+    bus.input().p1.right = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x00078000); // kBackSpeedX (+7.5 px/f)
+
+    // Neutral 8-Way defaults to forward: facing left (bit0=0) with flip bit set -> dash toward -X
+    ad.reset();
+    setup_p1(0x0012u, 4u, 0x02u /* facing left + flipped */);
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames > 0u);
+    CHECK(ad.player(0).dir_x == -1);
+
+    ad.reset();
+    setup_p1(0x0012u, 4u, 0x01u /* facing right */);
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).dir_x == 1);
     return 0;
 }
 
@@ -3032,6 +3070,7 @@ int test_air_dash_phase2() {
     bus.write16(0x00FFFA9Cu, 1u);
     bus.write8(0x00FF4000u + 0x00u, 1u);
     bus.write16(0x00FF4000u + 0x52u, 0x0012u); // Ryu
+    bus.write8(0x00FF4000u + 0x4Bu, 0x01u);    // Facing right (+0x4B bit0)
     bus.write8(0x00FF4000u + 0xA4u, 4u);
     bus.input().p1.right = true;
     bus.input().p1.assist1 = true;
