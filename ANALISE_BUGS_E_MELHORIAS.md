@@ -112,7 +112,7 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
 
 ### BUG-04 — Cálculo de Frame Data com falsos positivos em `training_mode.cpp`
 
-> **Status: bloqueado — verificar na 961004.** Valores de `0xA0`, `0x64` e `can_act` vieram do `cps2recomp`. Ver `docs/VERIFICACAO_ENDERECOS_961004.md`.
+> **Status: corrigido (commit `3053d13`).** Verificado em runtime na 961004. O item de hitboxes ativas (`0x70`/`0x72`) foi descartado: ver nota abaixo.
 - **Arquivo afetado:** `src/hal/training_mode.cpp` (linhas 37, 332–385)
 - **Causa raiz:**
   - `kOffActionState (0xA0)` assume valores diferentes de zero para **andar (`0x02`)**, **pular (`0x06`)**, **agachar (`0x0C`)**, **defender (`0x24`/`0x26`)** e **apanhar (`0x36`)**. Portanto, `bus.read8(p1_base + 0xA0) != 0u` dispara medições de startup/advantage em movimentação comum!
@@ -121,6 +121,12 @@ Ao auditar [src/core/rom_manifest.cpp](src/core/rom_manifest.cpp), verificou-se 
   - Detectar ataque via `kAttackPhase = 0x64` (`0x80` = ataque em andamento, `0x40` = recovery) e frames ativos via `kCanHit (0x82) != 0 && ((read16(0x70) & 0x1FFF) != 0 || (read16(0x72) & 0x1FFF) != 0)`.
   - Congelar incremento de startup/active/recovery enquanto `read8(base + 0x85) != 0` (hitstop).
   - Definir `can_act(base)` como `read16(base + 0x06) == 0 && action in {0x00, 0x02, 0x0C, 0x24, 0x26}` para calcular a vantagem (`ADV: +/-XF`) com precisão real de frame.
+
+- **Resultado da verificação em runtime (961004):**
+  - `0x64` confirmado: `0x80` durante o golpe e `0x40` na recuperação; `0x00` fora dele.
+  - `0x85` confirmado como timer de hitstop.
+  - **`0x70`/`0x72` não marcam "hitbox ativa" como a análise supunha.** Durante um golpe completo (1400–1410) `0x70` ficou `0000`; e `0x72` fica não-zero (`0x800B`) com o lutador **parado** (`A0=0x00`). A regra `kCanHit && (0x70|0x72) != 0` marcaria frames ociosos como ativos.
+  - Por isso a correção usa `0x64` para detectar ataque e `0x64` + `0x82`/hitbox para os frames ativos (comportamento anterior mantido), em vez da regra proposta. Separar exatamente startup de active ainda exige descobrir o contador real de duração do golpe na ROM.
 
 ---
 
@@ -310,7 +316,8 @@ Os endereços acima são **confirmados por referência no código**, mas o valor
 - [x] Corrigir **BUG-01** (`+0x220` / `find_active_fighter_slot`) em `parry_system.cpp`, `training_mode.cpp` e `secret_roster.cpp`.
 - [x] Corrigir **BUG-02** em `air_dash.cpp`: polaridade de `+0x4B` (bit0 = direita), hurt em `0x0006` e hitstun em `0x00D5` (commit de correção do air dash, com testes de facing).
 - [ ] BUG-02, câmera fallback (`kAddrCameraX` / layer `0x0030`): **pendente.** A tabela de câmera por estágio está em `0x2182`, mas o índice do estágio ainda não foi confirmado.
-- [ ] Corrigir **BUG-03** e **BUG-04** (Hitboxes + Pushbox `0xA4`/`0x08B022` + gates `0x82`/`0x83` + projéteis + Frame Data `0x64`/`0x85`/`CanAct`) em `training_mode.cpp`. *(bloqueado: verificar na 961004)*
+- [x] Corrigir **BUG-04** (Frame Data `0x64`/`0x85`/`CanAct`) em `training_mode.cpp` (commit `3053d13`).
+- [ ] Corrigir **BUG-03** (Hitboxes + Pushbox `0xA4`/`0x08B022` + gates `0x82`/`0x83` + projéteis) em `training_mode.cpp`. *(`0x70`/`0x72` não são "hitbox ativa"; falta descobrir os contadores de caixa.)*
 - [x] Corrigir **BUG-05** (`kOffHitstop = 0x85`) em `secret_roster.cpp`.
 - [ ] Adicionar testes unitários cobrindo todos os cenários acima em `tests/test_core_hal.cpp`.
 
