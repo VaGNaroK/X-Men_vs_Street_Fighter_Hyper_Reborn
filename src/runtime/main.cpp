@@ -49,6 +49,7 @@ void print_usage(const char* argv0) {
         << "Options:\n"
         << "  --assets <dir>                    Directory produced by xmvsf_extract\n"
         << "  --widescreen                      Expand logical viewport from 384x224 to 480x224\n"
+        << "  --ws-width <480|512>              Widescreen logical width (implies --widescreen)\n"
         << "  --fullscreen                      Start in borderless desktop fullscreen (toggle: F11 / Alt+Enter)\n"
         << "  --crt [scanlines|cabinet|off]     Select CRT/Scanlines shader mode (toggle: F3)\n"
         << "  --filter <nearest|bilinear|sharp> Select pixel smoothing filter (toggle: F8)\n"
@@ -191,6 +192,7 @@ int main(int argc, char** argv) {
     hal::RuntimeConfig rt_cfg{};
     bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false, cli_training = false, cli_3v3 = false, cli_air_dash = false;
     bool widescreen = false;
+    int ws_width = 480; // widescreen logical width: 480 (default) or 512 (full raster)
     bool fullscreen = false;
     hal::AirDashMode air_dash_mode = hal::AirDashMode::Off;
     hal::CrtMode crt_mode = hal::CrtMode::Off;
@@ -232,6 +234,15 @@ int main(int argc, char** argv) {
         } else if (arg == "--assets" && i + 1 < argc) {
             assets_dir = argv[++i];
         } else if (arg == "--widescreen") {
+            widescreen = true;
+            cli_widescreen = true;
+        } else if (arg == "--ws-width" && i + 1 < argc) {
+            const int v = std::stoi(argv[++i]);
+            if (v != 480 && v != 512) {
+                std::cerr << "--ws-width must be 480 or 512\n";
+                return 1;
+            }
+            ws_width = v;
             widescreen = true;
             cli_widescreen = true;
         } else if (arg == "--fullscreen") {
@@ -440,7 +451,10 @@ int main(int argc, char** argv) {
     if (cli_3v3)        rt_cfg.team_mode = team_mode;
     if (cli_air_dash)   rt_cfg.air_dash_mode = air_dash_mode;
 
-    int logical_w = rt_cfg.widescreen ? 480 : hal::kCps2NativeWidth;
+    auto logical_width_for_cfg = [&]() -> int {
+        return rt_cfg.widescreen ? ws_width : static_cast<int>(hal::kCps2NativeWidth);
+    };
+    int logical_w = logical_width_for_cfg();
     const int logical_h = hal::kCps2NativeHeight;
 
     std::printf("HAL initialized: rom_data=%zu bytes, rom_opcodes=%zu bytes, gfx=%zu bytes (%dx%d)\n",
@@ -635,7 +649,7 @@ int main(int argc, char** argv) {
         int pal_viewer_page   = 0;
 
         auto apply_and_save_cfg = [&]() {
-            const int new_w = rt_cfg.widescreen ? 480 : hal::kCps2NativeWidth;
+            const int new_w = logical_width_for_cfg();
             if (new_w != logical_w) {
                 logical_w = new_w;
                 video.set_logical_size(logical_w, logical_h);

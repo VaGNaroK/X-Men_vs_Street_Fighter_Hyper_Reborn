@@ -370,6 +370,19 @@ int test_eeprom_and_interpreter() {
     CHECK(pstats.sprite_pixels == 256u);
     CHECK(fb[0] == 0x0103u); // Entry 1 (pal=1) occluded Entry 0 (pal=2) despite lower spr_prio!
     CHECK(fb[16] == 0x000Fu); // transparent outside 16x16 sprite
+
+    // 4. Widescreen widths expand symmetrically around raster X=256 (BUG-07/RF-04).
+    //    The sprite (raster x=64) moves right by the origin shift: 384->0, 480->48, 512->64.
+    for (const int w : {480, 512}) {
+        std::vector<u16> wfb;
+        const auto ws = ppu_rend.render_frame(bus, dummy_gfx, w, 224, wfb);
+        CHECK(wfb.size() == static_cast<std::size_t>(w) * 224u);
+        const int sx = 64 - (256 - w / 2);
+        CHECK(ws.sprites_drawn == 1u);
+        CHECK(ws.sprite_pixels == 256u);
+        CHECK(wfb[static_cast<std::size_t>(sx)] == 0x0103u);
+        if (sx > 0) CHECK(wfb[0] == 0x000Fu); // left of the sprite stays backdrop
+    }
     return 0;
 }
 
