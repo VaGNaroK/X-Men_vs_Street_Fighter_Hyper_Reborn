@@ -192,6 +192,7 @@ def build_runtime_command(
     mode_3v3: bool = True,
     fullscreen: bool = False,
     training: bool = False,
+    free_play: bool = False,
     air_dash_mode: str = "off",
 ) -> list[str]:
     """Construct argv for launching xmvsf_runtime."""
@@ -202,6 +203,8 @@ def build_runtime_command(
         cmd.append("--fullscreen")
     if training:
         cmd.append("--training")
+    if free_play:
+        cmd.append("--free-play")
     if air_dash_mode in ("off", "2way", "8way"):
         cmd.extend(["--air-dash", air_dash_mode])
     return cmd
@@ -494,7 +497,18 @@ def launch_gui() -> int:
         button_color=FG,
         fg_color="#24365E",
     )
-    training_sw.pack(side="left")
+    training_sw.pack(side="left", padx=(0, 18))
+
+    free_play_sw = ctk.CTkSwitch(
+        opt_inner,
+        text="Free Play",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        text_color=FG,
+        progress_color=ACCENT,
+        button_color=FG,
+        fg_color="#24365E",
+    )
+    free_play_sw.pack(side="left")
 
     opt_row2 = ctk.CTkFrame(opt_card, fg_color="transparent")
     opt_row2.pack(fill="x", padx=14, pady=(0, 10))
@@ -692,6 +706,7 @@ def launch_gui() -> int:
             mode_3v3=(mode_seg.get() == "3v3 MvC2"),
             fullscreen=bool(fullscreen_sw.get()),
             training=bool(training_sw.get()),
+            free_play=bool(free_play_sw.get()),
             air_dash_mode=ad_map.get(air_dash_seg.get(), "off"),
         )
         busy = True
@@ -864,6 +879,7 @@ def _launch_tk_fallback_gui() -> int:
     mode_var = tk.StringVar(value="3v3")
     fullscreen_var = tk.BooleanVar(value=False)
     training_var = tk.BooleanVar(value=False)
+    free_play_var = tk.BooleanVar(value=False)
 
     opts_left = tk.Frame(opt_card, bg=PANEL)
     opts_left.pack(side=tk.LEFT, fill=tk.X, expand=True)
@@ -872,6 +888,7 @@ def _launch_tk_fallback_gui() -> int:
     tk.Radiobutton(opts_left, text="2v2 Arcade", variable=mode_var, value="2v2", bg=PANEL, fg=FG, selectcolor="#0A1020", activebackground=PANEL, activeforeground=ACCENT).pack(side=tk.LEFT, padx=4)
     tk.Checkbutton(opts_left, text="Tela Cheia", variable=fullscreen_var, bg=PANEL, fg=FG, selectcolor="#0A1020", activebackground=PANEL, activeforeground=ACCENT).pack(side=tk.LEFT, padx=10)
     tk.Checkbutton(opts_left, text="Treino", variable=training_var, bg=PANEL, fg=FG, selectcolor="#0A1020", activebackground=PANEL, activeforeground=ACCENT).pack(side=tk.LEFT, padx=4)
+    tk.Checkbutton(opts_left, text="Free Play", variable=free_play_var, bg=PANEL, fg=FG, selectcolor="#0A1020", activebackground=PANEL, activeforeground=ACCENT).pack(side=tk.LEFT, padx=4)
 
     # Action Buttons
     btn_row = tk.Frame(root, bg=BG, padx=14, pady=4)
@@ -1027,6 +1044,7 @@ def _launch_tk_fallback_gui() -> int:
             mode_3v3=(mode_var.get() == "3v3"),
             fullscreen=fullscreen_var.get(),
             training=training_var.get(),
+            free_play=free_play_var.get(),
         )
         busy = True
         refresh_status()

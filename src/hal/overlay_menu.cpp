@@ -492,6 +492,8 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
                 else out.aspect_mode = AspectMode::Native;
             } else if (k == "widescreen") {
                 out.widescreen = (v == "1" || v == "true");
+            } else if (k == "free_play") {
+                out.free_play = (v == "1" || v == "true");
             } else if (k == "fullscreen") {
                 out.fullscreen = (v == "1" || v == "true");
             } else if (k == "audio_muted") {
@@ -602,6 +604,7 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "crt=" << cr << "\n"
                 << "aspect=" << as << "\n"
                 << "widescreen=" << (cfg.widescreen ? 1 : 0) << "\n"
+                << "free_play=" << (cfg.free_play ? 1 : 0) << "\n"
                 << "fullscreen=" << (cfg.fullscreen ? 1 : 0) << "\n"
                 << "audio_muted=" << (cfg.audio_muted ? 1 : 0) << "\n"
                 << "swap_pads=" << (cfg.swap_pads ? 1 : 0) << "\n"
@@ -802,33 +805,37 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             return MenuAction::SettingsChanged;
         }
 
-        case 18: // Save State
+        case 18: // Board Free Play (verified on 961004: writes 0xFF5460 while enabled)
+            cfg.free_play = !cfg.free_play;
+            return MenuAction::SettingsChanged;
+
+        case 19: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 19: // Load State
+        case 20: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 20: // Screenshot
+        case 21: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 21: // CPS-2 Test Menu
+        case 22: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 22: // Reset Game
+        case 23: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 23: // Quit
+        case 24: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -1256,6 +1263,7 @@ void OverlayMenu::render_rgba(
         {ls.m_team_mode,     team_str},
         {"RAM PATCHES",      patch_val},
         {ad_label,           ad_str},
+        {"FREE PLAY",        cfg.free_play ? "< ON >" : "< OFF >"},
         {ls.m_save_state,    ls.v_capture},
         {ls.m_load_state,    load_val},
         {ls.m_screenshot,    ls.v_save_ppm},
@@ -1264,7 +1272,7 @@ void OverlayMenu::render_rgba(
         {ls.m_quit,          ls.v_exit},
     }};
 
-    // Smooth scrolling viewport so all 22 items breathe cleanly with 10px rows and never touch the footer
+    // Smooth scrolling viewport so all items breathe cleanly with 10px rows and never touch the footer
     if (selected_ < scroll_offset_) {
         scroll_offset_ = selected_;
     } else if (selected_ >= scroll_offset_ + kVisibleRows) {

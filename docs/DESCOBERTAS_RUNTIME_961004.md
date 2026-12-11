@@ -177,6 +177,23 @@ Nos frames `2027..2031` o Training reporta 17–19 caixas; fora disso, 8.
 
 ---
 
+## 8.1. Opções de placa (verificado parcialmente)
+
+- **Free Play (`0xFF5460`) — CONFIRMADO.** Baseline sem moeda: Start (`540`) não inicia
+  (permanece em atract; `0xFF5100=0`). Escrevendo `0xFF5460=1` a cada frame, Start vai para a
+  seleção (`0xFF5100=1`, `0xFF5104=4`, `0xFF5180=1`) **sem créditos**. `0xFF5469=0x12` **não**
+  ativou free play. Implementado no menu, launcher, `--free-play` e chave `free_play` do INI.
+- **Bloco de configuração `0xFFFCF2..0xFFFCFF` — estável e gravável.** Valores observados na
+  961004: `01 01 00 00 00 00 00 01 01 00 04 00 00 00`. Um poke em `0xFFFCF2=0x06` persistiu por
+  30+ frames (o jogo não reescreve o bloco durante a partida). **Ranges/semântica de cada campo
+  não foram confirmados**, então não foram expostos ainda.
+- **Estágio (`0xFF5113`) — confirmado** (`1` durante a partida). Alterá-lo sozinho não garante
+  recarregar os tiles do estágio; o Stage Select do treino depende do hook de pós-seleção
+  (não verificado).
+- **Hooks da análise (961023) não batem com a 961004:** os bytes em `0x000E26`, `0x00BAEA` e
+  `0x075BF2` não correspondem às descrições (EEPROM/Stage/Title). Por isso Board Settings via
+  hook, Straight to Title e Stage Select seguem bloqueados.
+
 ## 9. Armadilhas de teste e reprodutibilidade
 
 - **O cenário padrão do `xmvsf_rollback_bench` não chega à luta:** a seleção de P1 fica presa no

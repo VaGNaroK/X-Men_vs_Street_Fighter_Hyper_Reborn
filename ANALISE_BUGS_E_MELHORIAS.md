@@ -181,7 +181,7 @@ Os bugs **BUG-01**, **BUG-02**, **BUG-03**, **BUG-04** e **BUG-05** têm uma cau
 | | `0xFF5180` / `0xFF51A0` | `0x20` B | Registros de seleção P1/P2 (`+0x00`=step `7`=done, `+0x03`=picks, `+0x0C`=cursor) |
 | | `0xFF53E8` | `u8` | Modo de câmera (`0` = ambos lutadores, `4` = apenas P1) |
 | | `0xFF5416` / `0xFF5418` | `u16` | Leitura atual do painel de controles P1 / P2 |
-| | `0xFF545F` / `0xFF5460` / `0xFF5469` | `u8` | Créditos / flag Free Play / Coin Mode (`0x12`=Free Play) |
+| | `0xFF545F` / `0xFF5460` / `0xFF5469` | `u8` | Créditos / **flag Free Play (verificado)** / Coin Mode (`0x12` não ativou free play) |
 | | `0xFF2642` / `0xFF2648` | `u16` / `0x400` B | Fila de som (índice / ring buffer de 16 B por comando) |
 | | `0xFFE3D8` (`+0x150` P2) | `u32[]` | Fim da lista de ponteiros de projéteis ativos |
 | **Config da Placa** | `0xFFFCF2`..`0xFFFCFF` | `u8` | Dificuldade (`F2`), DemoSound (`F3`), Continue (`F5`), Timer (`F9`), Damage (`FA`), Event (`FB`), Speed (`FC`), JoinIn (`FD`), AutoGuard (`FF`) |
@@ -231,7 +231,7 @@ Os bugs **BUG-01**, **BUG-02**, **BUG-03**, **BUG-04** e **BUG-05** têm uma cau
 - **Melhoria proposta:** Adicionar opção experimental `Low Latency (-1 Frame)` no Menu de Pausa e no Launcher, espelhando o mecanismo de `early_picture.cpp` sem alterar o estado determinístico pós-VBlank (e preservando compatibilidade com rollback).
 
 ### 5.3. Qualidade de Vida (QoL) e Configurações de Placa no Menu/Launcher
-- **Free Play nativo (`0xFF5460`):** toggle no Menu/Launcher que ativa o Free Play oficial da placa sem precisar apertar Ficha.
+- **Free Play nativo (`0xFF5460`):** **feito e verificado na 961004.** Sem moeda, Start não inicia; escrevendo `0xFF5460=1` a cada frame, Start vai para a seleção sem créditos. `0xFF5469=0x12` **não** ativou free play. Toggle no Menu, Launcher, `--free-play` e `free_play` no INI.
 - **Straight to Title (Pular Boot/Intro):** ao iniciar ou resetar, executar sem render/áudio em velocidade máxima até o hook `0x075BF2` (ou inserção de crédito), entrando direto na tela de título em < 1 segundo.
 - **Configurações da Placa CPS-2 (Board Settings):** expor Dificuldade, Dano, Timer, Velocidade do Jogo (Normal / Turbo 1 / Turbo 2 / Free Select), Auto-Guard, Join-In, Continue e Demo Sound na interface de configuração (`xmvsf_config.ini`), aplicando no hook `0x000E26` e restaurando automaticamente caso o usuário abra o Test Menu (`F2`).
 - **Seletor de Estágio no Modo Treino:** usar o hook `0x00BAEA` para gravar `0xFF5113` com o estágio escolhido (`0..10`), evitando depender do estágio aleatório do arcade.
@@ -347,7 +347,8 @@ Os endereços acima são **confirmados por referência no código**, mas o valor
 - [x] `512×224` no runtime (`--ws-width`) + testes de largura do renderer (commit `6383349`).
 - [x] Verificar widescreen 480/512 sem colunas pretas e centralização por expansão simétrica (estágio 1, 400 frames).
 - [ ] `ViewShift` + `FarPlanes` (`kWideStages[11]`) + `ThePanel` + Paredes Invisíveis — **bloqueado: confirmar dados por estágio e hooks.**
-- [ ] `Free Play`, `Straight to Title`, `Board Settings`, `Stage Select (Training)` — **bloqueado.**
+- [x] `Free Play` (`0xFF5460`) — verificado e implementado (menu, launcher, CLI, INI).
+- [ ] `Straight to Title` (`0x075BF2`), `Board Settings` (`0xFFFCF2..FF`, ranges desconhecidos) e `Stage Select (Training)` (`0x00BAEE`/`0xFF5113`) — **bloqueado**: padrões/hooks da 961023 não batem com a 961004.
 - [ ] `One Frame Less` experimental — **bloqueado.**
 
 ### Fase P3 — Recursos Avançados

@@ -44,6 +44,7 @@ struct RuntimeConfig {
     CrtMode crt_mode = CrtMode::Off;
     AspectMode aspect_mode = AspectMode::Native;
     bool widescreen = false;
+    bool free_play = false; ///< Board Free Play (writes 0xFF5460 each frame; verified on 961004)
     bool fullscreen = false;
     bool audio_muted = false;
     bool swap_pads = false;
@@ -152,7 +153,7 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 24;
+    static constexpr int kItemCount = 25;
     static constexpr int kVisibleRows = 17;
     static constexpr int kBtnConfigItemCount = 13; // Player + 10 actions + Reset + Back
     static constexpr int kCaptureTimeoutFrames = 300; // 5.0 seconds @ ~60 Hz

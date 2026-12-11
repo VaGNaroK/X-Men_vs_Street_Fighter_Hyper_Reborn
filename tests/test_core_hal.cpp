@@ -634,6 +634,7 @@ int test_gamepad_and_2p_input() {
     cfg.crt_mode = hal::CrtMode::CrtCabinet;
     cfg.aspect_mode = hal::AspectMode::Arcade4x3;
     cfg.widescreen = true;
+    cfg.free_play = true;
     cfg.audio_muted = true;
     cfg.secret_roster = false;
     cfg.secret_boost = false;
@@ -646,7 +647,7 @@ int test_gamepad_and_2p_input() {
     CHECK(loaded.filter_mode == hal::FilterMode::Bilinear);
     CHECK(loaded.crt_mode == hal::CrtMode::CrtCabinet);
     CHECK(loaded.aspect_mode == hal::AspectMode::Arcade4x3);
-    CHECK(loaded.widescreen && loaded.audio_muted && !loaded.fullscreen);
+    CHECK(loaded.widescreen && loaded.free_play && loaded.audio_muted && !loaded.fullscreen);
     CHECK(!loaded.secret_roster && !loaded.secret_boost && loaded.parry_mode == hal::ParryMode::Easy);
     std::error_code ec;
     std::filesystem::remove(tmp_ini, ec);

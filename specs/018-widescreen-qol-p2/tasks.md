@@ -17,7 +17,8 @@
 - [ ] Modo "Paredes Invisíveis" como padrão de netplay *(verificado sem colunas pretas em 480/512 no estágio 1; falta os 11 estágios)*
 - [ ] Modo "Wide Play" opcional (padrão desligado) *(bloqueado: hooks de ROM)*
 - [x] Resolução `512×224` (`--ws-width 480|512`, commit `6383349`) + testes de largura do renderer
-- [ ] Free Play, Straight to Title, Board Settings e Stage Select no `OverlayMenu` e no launcher
+- [x] Free Play (`0xFF5460`) no `OverlayMenu`, launcher, CLI (`--free-play`) e INI — verificado na 961004
+- [ ] Straight to Title, Board Settings e Stage Select — **bloqueado** (hooks/ranges da 961023 não batem com a 961004)
 - [ ] `One Frame Less` experimental
 
 ## Fase 3 — Testes e Verificação (Linux)

@@ -48,6 +48,7 @@ void print_usage(const char* argv0) {
         << "Usage: " << argv0 << " --assets <extracted_dir> [options]\n\n"
         << "Options:\n"
         << "  --assets <dir>                    Directory produced by xmvsf_extract\n"
+        << "  --free-play                       Enable the CPS-2 board Free Play flag (0xFF5460)\n"
         << "  --widescreen                      Expand logical viewport from 384x224 to 480x224\n"
         << "  --ws-width <480|512>              Widescreen logical width (implies --widescreen)\n"
         << "  --fullscreen                      Start in borderless desktop fullscreen (toggle: F11 / Alt+Enter)\n"
@@ -190,9 +191,10 @@ void print_controls_help(const hal::InputManager& input_mgr) {
 int main(int argc, char** argv) {
     fs::path assets_dir = "extracted";
     hal::RuntimeConfig rt_cfg{};
-    bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false, cli_training = false, cli_3v3 = false, cli_air_dash = false;
+    bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false, cli_training = false, cli_3v3 = false, cli_air_dash = false, cli_free_play = false;
     bool widescreen = false;
     int ws_width = 480; // widescreen logical width: 480 (default) or 512 (full raster)
+    bool free_play = false;
     bool fullscreen = false;
     hal::AirDashMode air_dash_mode = hal::AirDashMode::Off;
     hal::CrtMode crt_mode = hal::CrtMode::Off;
@@ -233,6 +235,9 @@ int main(int argc, char** argv) {
             return 0;
         } else if (arg == "--assets" && i + 1 < argc) {
             assets_dir = argv[++i];
+        } else if (arg == "--free-play") {
+            free_play = true;
+            cli_free_play = true;
         } else if (arg == "--widescreen") {
             widescreen = true;
             cli_widescreen = true;
@@ -442,6 +447,7 @@ int main(int argc, char** argv) {
         }
     }
     if (cli_widescreen) rt_cfg.widescreen = widescreen;
+    if (cli_free_play) rt_cfg.free_play = free_play;
     if (cli_fullscreen) rt_cfg.fullscreen = fullscreen;
     if (cli_crt)        rt_cfg.crt_mode = crt_mode;
     if (cli_filter)     rt_cfg.filter_mode = filter_mode;
@@ -486,6 +492,7 @@ int main(int argc, char** argv) {
         for (i64 f = 0; f < screenshot_frame; ++f) {
             bus.input().p1.coin  = (coin_frame >= 0 && f >= coin_frame && f < coin_frame + 6);
             bus.input().p1.start = (start_frame >= 0 && f >= start_frame && f < start_frame + 6);
+            if (rt_cfg.free_play) bus.write8(0xFF5460u, 1u); // board Free Play (verified 961004)
             step_one_cps2_frame(bus, interp);
             if (audio_active) {
                 audio_sys.step_frame(wav_path.empty() ? nullptr : &wav_capture);
@@ -969,6 +976,7 @@ int main(int argc, char** argv) {
                         } else {
                             runner.interpreter().set_write_watch(nullptr, nullptr);
                         }
+                        if (rt_cfg.free_play) bus.write8(0xFF5460u, 1u); // board Free Play (verified 961004)
                         runner.step_frame();
                         // Virtual Partner 2 is outside Capcom's 4 hardware fighter slots, so the
                         // native per-frame loops never tick it. The draw half runs inside the frame
