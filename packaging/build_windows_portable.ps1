@@ -62,7 +62,7 @@ Copy-BuiltExe "xmvsf_recomp"
 Copy-BuiltExe "xmvsf_runtime"
 Copy-Item (Join-Path $RootDir "VERSION") -Destination $StageDir -Force
 
-# Copy SDL2.dll and MinGW runtime DLLs if present on PATH or MSYS2 mingw64\bin
+# Copy SDL2.dll (+ SDL3.dll for MSYS2 sdl2-compat) and MinGW runtime DLLs if present on PATH or MSYS2 mingw64\bin
 $DllSearchDirs = @(
     $BuildDir,
     (Join-Path $BuildDir "Release"),
@@ -70,7 +70,7 @@ $DllSearchDirs = @(
     "C:\msys64\mingw64\bin"
 ) + ($env:PATH -split ";")
 
-$RuntimeDlls = @("SDL2.dll", "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll")
+$RuntimeDlls = @("SDL2.dll", "SDL3.dll", "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll")
 foreach ($dll in $RuntimeDlls) {
     foreach ($dir in $DllSearchDirs) {
         if ([string]::IsNullOrWhiteSpace($dir)) { continue }
@@ -81,6 +81,17 @@ foreach ($dll in $RuntimeDlls) {
             break
         }
     }
+}
+
+$StagedSdl2 = Join-Path $StageDir "SDL2.dll"
+$StagedSdl3 = Join-Path $StageDir "SDL3.dll"
+if (-not (Test-Path $StagedSdl2)) {
+    throw "Missing required runtime DLL: SDL2.dll was not found in DLL search paths."
+}
+$Sdl2Bytes = [System.IO.File]::ReadAllBytes($StagedSdl2)
+$Sdl2Ascii = [System.Text.Encoding]::ASCII.GetString($Sdl2Bytes)
+if ($Sdl2Ascii.Contains("SDL3.dll") -and -not (Test-Path $StagedSdl3)) {
+    throw "Bundled SDL2.dll uses sdl2-compat (references SDL3.dll), but SDL3.dll was not found!"
 }
 
 Write-Host "=== [3/5] Freezing Standalone Portable xmvsf_launcher.exe (PyInstaller) ==="
