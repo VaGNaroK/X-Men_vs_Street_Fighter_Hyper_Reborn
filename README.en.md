@@ -1,8 +1,8 @@
-# X-Men vs. Street Fighter: Hyper Reborn `v0.1.0-alpha.4`
+# X-Men vs. Street Fighter: Hyper Reborn `v0.1.0-alpha.5`
 
 [🇧🇷 Português](README.md) | **🇺🇸 English**
 
-> **Alpha Status (`v0.1.0-alpha.4`):** This project is currently in **Alpha** — fully playable end-to-end, actively evolving, and open for community testing and bug reports! Use the **"Reportar Bug (GitHub)"** button inside the Launcher (or open a [GitHub Issue](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) to report any gameplay, visual, or platform issues.
+> **Alpha Status (`v0.1.0-alpha.5`):** This project is currently in **Alpha** — fully playable end-to-end, actively evolving, and open for community testing and bug reports! Use the **"Reportar Bug (GitHub)"** button inside the Launcher (or open a [GitHub Issue](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) to report any gameplay, visual, or platform issues.
 
 A **Clean-Room Native C++20 PC Port & Static Recompilation Engine** for *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961004`), expanded with **Marvel vs. Capcom 2–style 3v3 teams**, **Universal Air Dash**, **Street Fighter III: 3rd Strike Parry**, **Training Mode Pro**, **Secret Roster**, **Widescreen & CRT shaders**, **Visual Debug Toolkit**, **Clean-Room GUI Launcher**, and **100% bit-exact GGPO Rollback determinism**.
 
@@ -99,11 +99,11 @@ cmake --build build
 ### 6. Build Clean-Room Portable Distributions (Alpha Releases)
 Portable builds compile with `-DXMVSF_ENABLE_RECOMP=OFF` and contain **zero** Capcom ROMs, keys, or generated C++:
 ```bash
-# Linux x86_64 AppImage -> dist/XMVSF-Hyper-Reborn-v0.1.0-alpha.4-x86_64.AppImage
+# Linux x86_64 AppImage -> dist/XMVSF-Hyper-Reborn-v0.1.0-alpha.5-x86_64.AppImage
 ./packaging/build_appimage.sh
 ```
 ```powershell
-# Windows x64 Portable (.exe) -> dist\XMVSF-Hyper-Reborn-v0.1.0-alpha.4-win64-portable.zip
+# Windows x64 Portable (.exe) -> dist\XMVSF-Hyper-Reborn-v0.1.0-alpha.5-win64-portable.zip
 .\packaging\build_windows_portable.ps1
 ```
 Automated **GitHub Actions** builds for both **Linux `.AppImage`** and **Windows Portable `.exe`** are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml).
