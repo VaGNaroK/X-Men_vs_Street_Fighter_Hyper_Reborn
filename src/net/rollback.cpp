@@ -268,6 +268,8 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
             append_raw(&p.crouch_seq_addr, sizeof(p.crouch_seq_addr));
             append_raw(&p.recover_seq_addr, sizeof(p.recover_seq_addr));
             append_raw(&p.box_table_addr, sizeof(p.box_table_addr));
+            append_raw(&p.saved_sprite_ptr, sizeof(p.saved_sprite_ptr));
+            append_raw(&p.saved_anim_timer, sizeof(p.saved_anim_timer));
             append_raw(&p.vfx_timer, sizeof(p.vfx_timer));
             append_raw(&p.vfx_guard, sizeof(p.vfx_guard));
             append_raw(&p.vfx_x, sizeof(p.vfx_x));

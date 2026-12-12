@@ -120,28 +120,18 @@ struct AnimSequenceInfo {
 }
 
 void stamp_anim_keyframe(
-    MemoryBus& bus, u32 slot_base, u32 seq_addr, u16 kf_idx, u32 box_table_addr) noexcept {
+    MemoryBus& bus, u32 slot_base, u32 seq_addr, u16 kf_idx) noexcept {
     if (seq_addr < 0x00010000u || seq_addr + static_cast<u32>(kf_idx) * 16u + 16u >= kRomLimit) {
         return;
     }
     const u32 frame_addr = seq_addr + static_cast<u32>(kf_idx) * 16u;
-    const u16 flags      = bus.read16(frame_addr + 0u);
     const u32 spr_ptr    = bus.read32(frame_addr + 4u);
-    const u32 meta0      = bus.read32(frame_addr + 8u);
-    const u16 meta1      = bus.read16(frame_addr + 12u);
-
     if (spr_ptr < 0x00010000u || spr_ptr >= kRomLimit) return;
 
-    bus.write32(slot_base + kOffAnimCur, frame_addr);
-    bus.write32(slot_base + kOffAnimNext, frame_addr + 16u);
-    bus.write16(slot_base + kOffAnimFlags, flags);
-    bus.write16(slot_base + kOffAnimTimer, 0x0010u); // Hold so sub_001AC2 does not overwrite $40 mid-frame
+    // ONLY update $3E (hold timer so sub_001AC2 never advances $34/$38) and $40 (sprite ptr).
+    // Leaving $34/$38/$3C/$62/$66/$68 untouched guarantees Capcom resumes idle cleanly on exit!
+    bus.write16(slot_base + kOffAnimTimer, 0x0010u);
     bus.write32(slot_base + kOffSpritePtr, spr_ptr);
-    bus.write32(slot_base + kOffAnimMeta0, meta0);
-    bus.write16(slot_base + kOffAnimMeta1, meta1);
-    if (box_table_addr >= 0x00010000u && box_table_addr < kRomLimit) {
-        bus.write32(slot_base + kOffBoxTablePtr, box_table_addr);
-    }
 }
 
 } // namespace
@@ -216,8 +206,7 @@ void RollSystem::apply_roll_frame_to_bus(
                 (static_cast<u32>(ps.frame - 1u) * static_cast<u32>(ps.crouch_kf_count)) /
                 static_cast<u32>(kCrouchStartupEnd));
             stamp_anim_keyframe(bus, slot_base, ps.crouch_seq_addr,
-                                static_cast<u16>(std::min<u16>(kf, static_cast<u16>(ps.crouch_kf_count - 1u))),
-                                ps.box_table_addr);
+                                static_cast<u16>(std::min<u16>(kf, static_cast<u16>(ps.crouch_kf_count - 1u))));
         }
     } else if (ps.frame <= kRollAnimEnd) {
         if (ps.roll_seq_addr != 0u && ps.roll_kf_count > 0u) {
@@ -225,12 +214,11 @@ void RollSystem::apply_roll_frame_to_bus(
             const u32 rel = static_cast<u32>(ps.frame - kCrouchStartupEnd - 1u);
             const u16 kf = static_cast<u16>((rel * static_cast<u32>(ps.roll_kf_count)) / roll_span);
             stamp_anim_keyframe(bus, slot_base, ps.roll_seq_addr,
-                                static_cast<u16>(std::min<u16>(kf, static_cast<u16>(ps.roll_kf_count - 1u))),
-                                ps.box_table_addr);
+                                static_cast<u16>(std::min<u16>(kf, static_cast<u16>(ps.roll_kf_count - 1u))));
         }
     } else {
         if (ps.recover_seq_addr != 0u) {
-            stamp_anim_keyframe(bus, slot_base, ps.recover_seq_addr, 0u, ps.box_table_addr);
+            stamp_anim_keyframe(bus, slot_base, ps.recover_seq_addr, 0u);
         }
     }
 }
@@ -296,7 +284,11 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                     bus.write16(slot_base + kOffPushBox, 4u);
                     bus.write8(slot_base + kOffCanBeHit, 0x80u);
                     bus.write16(slot_base + kOffInvulnFlag, 0u);
-                    bus.write16(slot_base + kOffAnimTimer, 1u); // Let Capcom resume normal idle next frame
+                    if (ps.saved_sprite_ptr >= 0x00010000u && ps.saved_sprite_ptr < kRomLimit) {
+                        bus.write32(slot_base + kOffSpritePtr, ps.saved_sprite_ptr);
+                    }
+                    bus.write16(slot_base + kOffAnimTimer,
+                                (ps.saved_anim_timer > 0u && ps.saved_anim_timer < 60u) ? ps.saved_anim_timer : 1u);
 
                     if (bus.read8(opp_base + kOffActive) != 0u) {
                         const i16 my_x  = static_cast<i16>(bus.read16(slot_base + kOffPosX));
@@ -405,6 +397,8 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         ps.roll_seq_addr    = roll_info.seq_addr;
         ps.roll_kf_count    = roll_info.kf_count;
         ps.box_table_addr   = bus.read32(kRomBoxTable + static_cast<u32>(char_id2) * 2u);
+        ps.saved_sprite_ptr = bus.read32(slot_base + kOffSpritePtr);
+        ps.saved_anim_timer = bus.read16(slot_base + kOffAnimTimer);
 
         // Output-only KOF visual flash/trail VFX
         ps.vfx_timer = kVfxFrames;
