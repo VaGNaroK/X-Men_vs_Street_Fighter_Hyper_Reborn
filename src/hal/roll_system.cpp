@@ -32,6 +32,8 @@ constexpr u32 kAnimRollForward                = 0x0004u; // Ground Tech Roll For
 // Verified fighter struct offsets
 constexpr u32 kOffActive                      = 0x0000u; // byte
 constexpr u32 kOffControl                     = 0x0006u; // word (0 = own control, !=0 = hit/reeling)
+constexpr u32 kOffSubState                    = 0x0008u; // word ($08: action substate)
+constexpr u32 kOffSubSubState                 = 0x000Au; // word ($0A: action sub-substate)
 constexpr u32 kOffPosX                        = 0x000Cu; // word (i16 world X)
 constexpr u32 kOffPosY                        = 0x0010u; // word (i16 world Y)
 constexpr u32 kOffVelX                        = 0x0014u; // long (16.16)
@@ -54,6 +56,7 @@ constexpr u32 kOffPushBox                     = 0x007Cu; // word (0 = disabled -
 constexpr u32 kOffCanBeHit                    = 0x0083u; // byte (0x00 = invincible, 0x80 = vulnerable)
 constexpr u32 kOffHitstop                     = 0x0085u; // byte
 constexpr u32 kOffActionState                 = 0x00A0u; // byte (00=idle, 02=walk, 0C=crouch, 24/26=guard)
+constexpr u32 kOffActionSubFlag               = 0x00A2u; // byte (0xFF=idle, 0=walk fwd, 1=walk back — sub_01291E)
 constexpr u32 kOffPosture                     = 0x00A4u; // byte (0=stand, 2=crouch, 4=air, 6=down)
 constexpr u32 kOffHitstun                     = 0x00D5u; // byte
 constexpr u32 kOffInvulnFlag                  = 0x00F6u; // word (1 during tech roll in sub_012CAA)
@@ -147,9 +150,12 @@ bool RollSystem::is_roll_eligible_char(u16 char_id2) noexcept {
 
 void RollSystem::apply_roll_frame_to_bus(
     MemoryBus& bus, u32 slot_base, u32 opp_base, const PlayerState& ps) const noexcept {
-    // 1. Keep fighter grounded in controlled crouch/roll posture with zero native velocity
+    // 1. Keep fighter grounded in controlled idle/crouch posture with zero native velocity
     bus.write16(slot_base + kOffControl, 0u);
+    bus.write16(slot_base + kOffSubState, 0u);
+    bus.write16(slot_base + kOffSubSubState, 0u);
     bus.write8(slot_base + kOffActionState, 0x00u);
+    bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
     bus.write8(slot_base + kOffPosture, 2u);
     bus.write8(slot_base + kOffHitstun, 0u);
     bus.write32(slot_base + kOffVelX, 0u);
@@ -274,21 +280,44 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
             if (!super_freeze) {
                 ++ps.frame;
                 if (ps.frame > kTotalFrames) {
-                    // Roll completed: restore standing posture, pushbox, vulnerability, and auto-face opponent
+                    // Roll completed: replicate Capcom's sub_01291E Idle reset cleanly!
                     ps.active = 0u;
                     ps.frame = 0u;
                     ps.cooldown = kCooldownFrames;
+                    bus.write16(slot_base + kOffControl, 0u);
+                    bus.write16(slot_base + kOffSubState, 0u);
+                    bus.write16(slot_base + kOffSubSubState, 0u);
+                    bus.write32(slot_base + kOffVelX, 0u);
+                    bus.write32(slot_base + kOffAccX, 0u);
+                    bus.write32(slot_base + kOffVelY, 0u);
+                    bus.write32(slot_base + kOffAccY, 0u);
                     bus.write8(slot_base + kOffPosture, 0u);
                     bus.write8(slot_base + kOffActionState, 0x00u);
-                    bus.write16(slot_base + kOffControl, 0u);
+                    bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
                     bus.write16(slot_base + kOffPushBox, 4u);
                     bus.write8(slot_base + kOffCanBeHit, 0x80u);
                     bus.write16(slot_base + kOffInvulnFlag, 0u);
-                    if (ps.saved_sprite_ptr >= 0x00010000u && ps.saved_sprite_ptr < kRomLimit) {
-                        bus.write32(slot_base + kOffSpritePtr, ps.saved_sprite_ptr);
+
+                    // Load authentic standing Idle animation (Bank 0x00, D1=0x00) so a roll
+                    // started from Walking never resumes the Walk animation/velocity loop!
+                    const u16 cid2 = bus.read16(slot_base + kOffCharId2);
+                    const auto idle_info = resolve_rom_anim(bus, cid2, 0x0000u, 0x0000u);
+                    if (idle_info.seq_addr >= 0x00010000u && idle_info.kf_count >= 2u) {
+                        const u16 flg = bus.read16(idle_info.seq_addr + 0u);
+                        const u16 dur = static_cast<u16>(bus.read16(idle_info.seq_addr + 2u) & 0x7FFFu);
+                        const u32 spr = bus.read32(idle_info.seq_addr + 4u);
+                        bus.write32(slot_base + kOffAnimCur, idle_info.seq_addr);
+                        bus.write32(slot_base + kOffAnimNext, idle_info.seq_addr + 16u);
+                        bus.write16(slot_base + kOffAnimFlags, flg);
+                        bus.write16(slot_base + kOffAnimTimer, dur > 0u ? dur : 4u);
+                        bus.write32(slot_base + kOffSpritePtr, spr);
+                    } else {
+                        if (ps.saved_sprite_ptr >= 0x00010000u && ps.saved_sprite_ptr < kRomLimit) {
+                            bus.write32(slot_base + kOffSpritePtr, ps.saved_sprite_ptr);
+                        }
+                        bus.write16(slot_base + kOffAnimTimer,
+                                    (ps.saved_anim_timer > 0u && ps.saved_anim_timer < 60u) ? ps.saved_anim_timer : 1u);
                     }
-                    bus.write16(slot_base + kOffAnimTimer,
-                                (ps.saved_anim_timer > 0u && ps.saved_anim_timer < 60u) ? ps.saved_anim_timer : 1u);
 
                     if (bus.read8(opp_base + kOffActive) != 0u) {
                         const i16 my_x  = static_cast<i16>(bus.read16(slot_base + kOffPosX));
