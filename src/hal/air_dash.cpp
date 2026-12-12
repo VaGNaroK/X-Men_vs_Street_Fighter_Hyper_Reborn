@@ -184,12 +184,14 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
         if (super_freeze) {
             ps.prev_dir_x = cur_dir_x;
             ps.prev_dir_y = cur_dir_y;
-            ps.prev_3p = cur_dash_btn ? 1u : 0u;
+            ps.prev_3p = 0u; // Allow fresh LB/PP trigger immediately when Super Freeze ends
             ps.prev_atk_mask = cur_atk;
             continue;
         }
 
-        const bool stunned_or_special = (hurt != 0u || hitstun != 0u || action == 0x2Au || action == 0x1Eu);
+        const bool stunned_or_special = (hurt != 0u || hitstun != 0u ||
+                                         action == 0x2Au || action == 0x1Eu ||
+                                         action == 0x22u || action == 0x34u || action == 0x36u);
 
         // Active air dash burst management & attack-cancel check
         if (ps.active_frames > 0u) {
@@ -325,7 +327,8 @@ void AirDashSystem::post_frame(MemoryBus& bus) noexcept {
         const bool hit_floor = (ps.dir_y < 0 && ground_y != 0u && pos_y + 8u >= ground_y);
 
         if (!is_airborne_state(air_state) || hurt != 0u || hitstun != 0u ||
-            action == 0x2Au || action == 0x1Eu || hit_floor) {
+            action == 0x2Au || action == 0x1Eu || action == 0x22u ||
+            action == 0x34u || action == 0x36u || hit_floor) {
             restore_gravity(bus, slot_base, ps);
             ps.active_frames = 0u;
             ps.elapsed = 0u;

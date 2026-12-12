@@ -1668,7 +1668,14 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
         if (tm.team_hyper_hit_count >= 8u) {
             const u16 decay = static_cast<u16>((tm.team_hyper_hit_count - 8u) * 2u);
             const u8 hitstun = (decay >= 14u) ? 4u : static_cast<u8>(18u - decay);
-            bus.write8(opp_base + kOffHitstun, hitstun);
+            // Only shorten an ACTIVE hitstun timer when opponent is actually in hit/reeling state!
+            // Writing $D5 on block chip damage or neutral state left $D5 stuck non-zero permanently,
+            // which blocked AirDashSystem / RollSystem for the rest of the round!
+            const u8 cur_hitstun = bus.read8(opp_base + kOffHitstun);
+            const u16 opp_hurt   = bus.read16(opp_base + kOffHurtState);
+            if (opp_hurt != 0u && cur_hitstun > hitstun) {
+                bus.write8(opp_base + kOffHitstun, hitstun);
+            }
         }
     }
     tm.team_hyper_prev_opp_hp = bus.read16(opp_base + kOffFighterHp);

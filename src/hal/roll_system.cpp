@@ -47,6 +47,8 @@ constexpr u32 kOffAnimTimer                   = 0x003Eu; // word ($3E: frames re
 constexpr u32 kOffSpritePtr                   = 0x0040u; // long ($40: sprite pointer)
 constexpr u32 kOffFacing                      = 0x004Bu; // byte: bit0 = 1 facing right
 constexpr u32 kOffCharId2                     = 0x0052u; // word (0x00..0x24 even)
+constexpr u32 kOffAnimBank                    = 0x0060u; // byte ($60: current anim bank — checked by Storm/Magneto cape!)
+constexpr u32 kOffAnimIdx                     = 0x0061u; // byte ($61: current anim index)
 constexpr u32 kOffAnimMeta0                   = 0x0062u; // long ($62)
 constexpr u32 kOffAnimMeta1                   = 0x0066u; // word ($66)
 constexpr u32 kOffBoxTablePtr                 = 0x0068u; // long ($68)
@@ -151,13 +153,17 @@ bool RollSystem::is_roll_eligible_char(u16 char_id2) noexcept {
 
 void RollSystem::apply_roll_frame_to_bus(
     MemoryBus& bus, u32 slot_base, u32 opp_base, const PlayerState& ps) const noexcept {
-    // 1. Keep fighter grounded in controlled idle/crouch posture with zero native velocity
+    // 1. Keep fighter grounded in Capcom's native Tech Roll action (0x22) + bank (0x24)
+    //    so companion objects (e.g. Storm's detached standing cape) hide cleanly during the roll!
     bus.write16(slot_base + kOffControl, 0u);
     bus.write16(slot_base + kOffSubState, 0u);
     bus.write16(slot_base + kOffSubSubState, 0u);
-    bus.write8(slot_base + kOffActionState, 0x00u);
+    bus.write8(slot_base + kOffActionState, 0x22u);
     bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
     bus.write8(slot_base + kOffPosture, 2u);
+    bus.write8(slot_base + kOffAnimBank, static_cast<u8>(kBankTechRoll));
+    bus.write8(slot_base + kOffAnimIdx,
+               ps.is_forward != 0u ? static_cast<u8>(kAnimRollForward) : static_cast<u8>(kAnimRollBack));
     bus.write8(slot_base + kOffHitstun, 0u);
     bus.write32(slot_base + kOffVelX, 0u);
     bus.write32(slot_base + kOffAccX, 0u);
@@ -296,6 +302,8 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                     bus.write8(slot_base + kOffPosture, 0u);
                     bus.write8(slot_base + kOffActionState, 0x00u);
                     bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
+                    bus.write8(slot_base + kOffAnimBank, 0x00u);
+                    bus.write8(slot_base + kOffAnimIdx, 0x00u);
                     bus.write16(slot_base + kOffPushBox, 4u);
                     bus.write8(slot_base + kOffNoPushTimer, 0u);
                     bus.write8(slot_base + kOffCanBeHit, 0x80u);
