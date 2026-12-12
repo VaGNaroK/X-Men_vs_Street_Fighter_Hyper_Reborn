@@ -134,10 +134,11 @@ void stamp_anim_keyframe(
     const u32 spr_ptr    = bus.read32(frame_addr + 4u);
     if (spr_ptr < 0x00010000u || spr_ptr >= kRomLimit) return;
 
-    // ONLY update $3E (hold timer so sub_001AC2 never advances $34/$38) and $40 (sprite ptr).
-    // Leaving $34/$38/$3C/$62/$66/$68 untouched guarantees Capcom resumes idle cleanly on exit!
+    // ONLY update $3E (hold timer so sub_001AC2 never advances $34/$38), $40 (sprite ptr),
+    // and $66 = 0 (clears Storm/Magneto detached standing-cape flag $66=0x0100 during roll!).
     bus.write16(slot_base + kOffAnimTimer, 0x0010u);
     bus.write32(slot_base + kOffSpritePtr, spr_ptr);
+    bus.write16(slot_base + kOffAnimMeta1, 0x0000u);
 }
 
 } // namespace
@@ -153,12 +154,12 @@ bool RollSystem::is_roll_eligible_char(u16 char_id2) noexcept {
 
 void RollSystem::apply_roll_frame_to_bus(
     MemoryBus& bus, u32 slot_base, u32 opp_base, const PlayerState& ps) const noexcept {
-    // 1. Keep fighter grounded in Capcom's native Tech Roll action (0x22) + bank (0x24)
-    //    so companion objects (e.g. Storm's detached standing cape) hide cleanly during the roll!
+    // 1. Keep fighter grounded in controlled Idle action (0x00) with zero native velocity
+    //    (avoiding Action 0x22 which spawns Storm's tech-roll wind-swirl every frame!).
     bus.write16(slot_base + kOffControl, 0u);
     bus.write16(slot_base + kOffSubState, 0u);
     bus.write16(slot_base + kOffSubSubState, 0u);
-    bus.write8(slot_base + kOffActionState, 0x22u);
+    bus.write8(slot_base + kOffActionState, 0x00u);
     bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
     bus.write8(slot_base + kOffPosture, 2u);
     bus.write8(slot_base + kOffAnimBank, static_cast<u8>(kBankTechRoll));
@@ -310,11 +311,13 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                         const u16 flg = bus.read16(idle_info.seq_addr + 0u);
                         const u16 dur = static_cast<u16>(bus.read16(idle_info.seq_addr + 2u) & 0x7FFFu);
                         const u32 spr = bus.read32(idle_info.seq_addr + 4u);
+                        const u16 m1  = bus.read16(idle_info.seq_addr + 12u);
                         bus.write32(slot_base + kOffAnimCur, idle_info.seq_addr);
                         bus.write32(slot_base + kOffAnimNext, idle_info.seq_addr + 16u);
                         bus.write16(slot_base + kOffAnimFlags, flg);
                         bus.write16(slot_base + kOffAnimTimer, dur > 0u ? dur : 4u);
                         bus.write32(slot_base + kOffSpritePtr, spr);
+                        bus.write16(slot_base + kOffAnimMeta1, m1);
                     } else {
                         if (ps.saved_sprite_ptr >= 0x00010000u && ps.saved_sprite_ptr < kRomLimit) {
                             bus.write32(slot_base + kOffSpritePtr, ps.saved_sprite_ptr);
