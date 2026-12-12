@@ -62,7 +62,7 @@ Copy-BuiltExe "xmvsf_recomp"
 Copy-BuiltExe "xmvsf_runtime"
 Copy-Item (Join-Path $RootDir "VERSION") -Destination $StageDir -Force
 
-# Copy SDL2.dll (+ SDL3.dll for MSYS2 sdl2-compat) and MinGW runtime DLLs if present on PATH or MSYS2 mingw64\bin
+# Copy SDL2.dll (+ SDL3.dll for MSYS2 sdl2-compat) and ALL transitive MinGW runtime DLLs
 $DllSearchDirs = @(
     $BuildDir,
     (Join-Path $BuildDir "Release"),
@@ -70,15 +70,59 @@ $DllSearchDirs = @(
     "C:\msys64\mingw64\bin"
 ) + ($env:PATH -split ";")
 
-$RuntimeDlls = @("SDL2.dll", "SDL3.dll", "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll")
-foreach ($dll in $RuntimeDlls) {
+function Find-DllInSearchDirs([string]$DllName) {
     foreach ($dir in $DllSearchDirs) {
         if ([string]::IsNullOrWhiteSpace($dir)) { continue }
-        $candidate = Join-Path $dir $dll
-        if (Test-Path $candidate) {
-            Copy-Item $candidate -Destination $StageDir -Force
-            Write-Host "Bundled DLL: $candidate"
-            break
+        $candidate = Join-Path $dir $DllName
+        if (Test-Path $candidate) { return $candidate }
+    }
+    return $null
+}
+
+$SeedDlls = @("SDL2.dll", "SDL3.dll", "libgcc_s_seh-1.dll", "libstdc++-6.dll", "libwinpthread-1.dll")
+$Queued   = New-Object System.Collections.Generic.Queue[string]
+$Visited  = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::OrdinalIgnoreCase)
+
+foreach ($exe in @("xmvsf_extract.exe", "xmvsf_recomp.exe", "xmvsf_runtime.exe")) {
+    $p = Join-Path $StageDir $exe
+    if (Test-Path $p) {
+        $Queued.Enqueue($p)
+        [void]$Visited.Add($exe)
+    }
+}
+foreach ($dll in $SeedDlls) {
+    $src = Find-DllInSearchDirs $dll
+    if ($src) {
+        $dst = Join-Path $StageDir $dll
+        Copy-Item $src -Destination $dst -Force
+        Write-Host "Bundled DLL: $src"
+        if ($Visited.Add($dll)) { $Queued.Enqueue($dst) }
+    }
+}
+
+# Recursively resolve transitive MinGW64 DLL dependencies via objdump -p
+$Objdump = Get-Command objdump -ErrorAction SilentlyContinue
+if ($Objdump) {
+    $MingwOnlyDirs = @($env:MSYS2_MINGW_BIN, "C:\msys64\mingw64\bin") | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path $_) }
+    while ($Queued.Count -gt 0) {
+        $binPath = $Queued.Dequeue()
+        $outLines = & $Objdump.Source -p $binPath 2>$null
+        foreach ($line in $outLines) {
+            if ($line -match '^\s*DLL Name:\s*(\S+\.dll)\s*$') {
+                $depName = $Matches[1]
+                if ($Visited.Contains($depName)) { continue }
+                foreach ($mdir in $MingwOnlyDirs) {
+                    $depSrc = Join-Path $mdir $depName
+                    if (Test-Path $depSrc) {
+                        $depDst = Join-Path $StageDir $depName
+                        Copy-Item $depSrc -Destination $depDst -Force
+                        Write-Host "Bundled transitive DLL: $depSrc (from $(Split-Path -Leaf $binPath))"
+                        [void]$Visited.Add($depName)
+                        $Queued.Enqueue($depDst)
+                        break
+                    }
+                }
+            }
         }
     }
 }
@@ -92,6 +136,38 @@ $Sdl2Bytes = [System.IO.File]::ReadAllBytes($StagedSdl2)
 $Sdl2Ascii = [System.Text.Encoding]::ASCII.GetString($Sdl2Bytes)
 if ($Sdl2Ascii.Contains("SDL3.dll") -and -not (Test-Path $StagedSdl3)) {
     throw "Bundled SDL2.dll uses sdl2-compat (references SDL3.dll), but SDL3.dll was not found!"
+}
+
+# Verify standalone LoadLibrary of SDL3.dll & SDL2.dll with MSYS2 stripped from PATH
+$OrigPath = $env:PATH
+try {
+    $CleanPathParts = ($OrigPath -split ";") | Where-Object { $_ -and ($_ -notmatch 'msys64|mingw64') }
+    $env:PATH = ($CleanPathParts -join ";")
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class DllProbe {
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern bool SetDllDirectory(string lpPathName);
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern IntPtr LoadLibrary(string lpFileName);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool FreeLibrary(IntPtr hModule);
+}
+"@ -ErrorAction SilentlyContinue
+    [void][DllProbe]::SetDllDirectory($StageDir)
+    foreach ($probeDll in @($StagedSdl3, $StagedSdl2)) {
+        if (-not (Test-Path $probeDll)) { continue }
+        $h = [DllProbe]::LoadLibrary($probeDll)
+        if ($h -eq [IntPtr]::Zero) {
+            $err = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+            throw "Standalone LoadLibrary FAILED for $probeDll (Win32 error $err) - missing transitive DLL!"
+        }
+        [void][DllProbe]::FreeLibrary($h)
+        Write-Host "[PASS] Standalone LoadLibrary OK: $(Split-Path -Leaf $probeDll)"
+    }
+} finally {
+    $env:PATH = $OrigPath
 }
 
 Write-Host "=== [3/5] Freezing Standalone Portable xmvsf_launcher.exe (PyInstaller) ==="

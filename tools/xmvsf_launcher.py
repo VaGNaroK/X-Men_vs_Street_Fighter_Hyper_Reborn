@@ -286,6 +286,7 @@ def run_streaming_command(
     cwd: Path,
     on_line: Callable[[str], None],
     log_file: Optional[Path] = None,
+    env: Optional[dict[str, str]] = None,
 ) -> int:
     """Execute subprocess streaming stdout+stderr line by line to callback (and optional log file)."""
     on_line(f"$ {' '.join(cmd)}")
@@ -293,6 +294,7 @@ def run_streaming_command(
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd),
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -743,7 +745,10 @@ def launch_gui() -> int:
 
         def worker() -> None:
             paths.assets_dir.mkdir(parents=True, exist_ok=True)
-            rc = run_streaming_command(cmd, cwd=paths.assets_dir, on_line=lambda s: emit("log", s), log_file=paths.last_log)
+            run_env = os.environ.copy()
+            bin_dir = str(paths.runtime_bin.parent)
+            run_env["PATH"] = bin_dir + os.pathsep + run_env.get("PATH", "")
+            rc = run_streaming_command(cmd, cwd=paths.assets_dir, on_line=lambda s: emit("log", s), log_file=paths.last_log, env=run_env)
             emit("done", f"Sessao encerrada (codigo {rc}). Log salvo em last_runtime.log.")
 
         threading.Thread(target=worker, daemon=True).start()
@@ -1080,7 +1085,10 @@ def _launch_tk_fallback_gui() -> int:
 
         def worker() -> None:
             paths.assets_dir.mkdir(parents=True, exist_ok=True)
-            rc = run_streaming_command(cmd, cwd=paths.assets_dir, on_line=lambda s: emit("log", s), log_file=paths.last_log)
+            run_env = os.environ.copy()
+            bin_dir = str(paths.runtime_bin.parent)
+            run_env["PATH"] = bin_dir + os.pathsep + run_env.get("PATH", "")
+            rc = run_streaming_command(cmd, cwd=paths.assets_dir, on_line=lambda s: emit("log", s), log_file=paths.last_log, env=run_env)
             emit("done", f"Sessao encerrada (codigo {rc}). Log salvo em last_runtime.log.")
 
         threading.Thread(target=worker, daemon=True).start()
