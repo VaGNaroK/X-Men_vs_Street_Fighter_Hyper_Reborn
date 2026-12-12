@@ -190,23 +190,16 @@ void RollSystem::apply_roll_frame_to_bus(
     const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
     i32 next_x = cur_x + step;
 
-    // Clamp to max opponent separation so camera never breaks
+    // Clamp to max opponent separation so the CPS-2 camera tracks both fighters smoothly,
+    // and let Capcom's own camera panning + stage-wall clamping handle screen scrolling!
     if (bus.read8(opp_base + kOffActive) != 0u) {
         const i32 opp_x = static_cast<i32>(static_cast<i16>(bus.read16(opp_base + kOffPosX)));
         next_x = std::clamp(next_x, opp_x - kMaxPlayerSepX, opp_x + kMaxPlayerSepX);
     }
 
-    // Clamp to visible stage camera window when camera is initialized
-    const u8 cam_layer = bus.read8(slot_base + ram::kOffCamLayer);
-    const u32 cam_rec = ram::camera_base_for_layer(cam_layer);
-    if (cam_layer != 0u && cam_rec != 0u) {
-        const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_rec + ram::kOffCamX)));
-        const i32 min_x = cam_x + 24;
-        const i32 max_x = cam_x + 360;
-        if (cur_x >= min_x - 32 && cur_x <= max_x + 32) {
-            next_x = std::clamp(next_x, min_x, max_x);
-        }
-    }
+    // Broad CPS-2 stage world safety bounds (same envelope as Mvc2TeamSystem; true stage walls
+    // are enforced natively by M68k inside step_frame(), allowing camera scroll behind opponent!).
+    next_x = std::clamp(next_x, 0x0028, 0x05D8);
 
     bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
 
