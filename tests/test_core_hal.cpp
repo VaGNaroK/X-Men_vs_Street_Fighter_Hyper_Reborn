@@ -3281,7 +3281,8 @@ int test_kof_roll_dodge() {
     CHECK(roll.player(0).dir_x == 1);
     CHECK(!bus.input().p1.lp && !bus.input().p1.mp); // Swallowed!
     CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x00u);  // Invincible!
-    CHECK(bus.read16(0x00FF4000u + 0x7Cu) == 0u);    // Pushbox disabled (cross-through!)
+    CHECK(bus.read16(0x00FF4000u + 0x7Cu) == 0u);    // Pushbox disabled
+    CHECK(bus.read8(0x00FF4000u + 0x105u) > 0u);     // Native sub_0104D0 no-push cross-through timer!
     roll.post_frame(bus);
     CHECK(roll.needs_overlay());
 

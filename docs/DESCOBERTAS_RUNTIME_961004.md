@@ -262,3 +262,4 @@ Verificadas diretamente contra `rom_data.bin` e `recomp_out/` (`sub_010380`, `su
   - **`D1 = 0x02`**: **Backward Tech Roll** (6–19 quadros, 30 frames totais em todos os 18 lutadores jogáveis; `0x10` = Apocalypse boss).
   - **`D1 = 0x04`**: **Forward Tech Roll** (6–19 quadros, 30 frames totais em todos os 18 lutadores jogáveis — ordem de rolamento para frente!).
 - **Medidor de Super:** `+0x214` (`u8`, `0..3` estoques; sincronizado entre Point `0xFF4000`/`0xFF4400` e Partner `0xFF4800`/`0xFF4C00`).
+- **Bypass nativo de Pushbox (`+0x0105`):** verificado em `sub_0104D0` (`0x0104D6`/`0x0104E2`: `-$3EFB(A5) = 0xFF4105` para P1 e `-$3AFB(A5) = 0xFF4505` para P2). Enquanto `> 0`, decrementa 1 por frame e pula toda a rotina de colisão de pushbox (`0x01063A`), permitindo atravessar o oponente sem empurrá-lo.

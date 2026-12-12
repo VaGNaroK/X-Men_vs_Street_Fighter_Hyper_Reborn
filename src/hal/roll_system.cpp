@@ -60,6 +60,7 @@ constexpr u32 kOffActionSubFlag               = 0x00A2u; // byte (0xFF=idle, 0=w
 constexpr u32 kOffPosture                     = 0x00A4u; // byte (0=stand, 2=crouch, 4=air, 6=down)
 constexpr u32 kOffHitstun                     = 0x00D5u; // byte
 constexpr u32 kOffInvulnFlag                  = 0x00F6u; // word (1 during tech roll in sub_012CAA)
+constexpr u32 kOffNoPushTimer                 = 0x0105u; // byte: >0 skips pushbox collision in sub_0104D0 (0xFF4105/0xFF4505)
 constexpr u32 kOffSuperLevel                  = 0x0214u; // byte (0..3 Super stocks)
 
 constexpr i32 kMaxPlayerSepX                  = 310;     // Keep within CPS-2 camera separation envelope
@@ -174,6 +175,7 @@ void RollSystem::apply_roll_frame_to_bus(
 
     const bool cross_through = (ps.frame >= 1u && ps.frame <= kCrossThroughEnd);
     bus.write16(slot_base + kOffPushBox, cross_through ? 0u : 4u);
+    bus.write8(slot_base + kOffNoPushTimer, cross_through ? 2u : 0u);
 
     // 4. Advance horizontal world position with smooth KOF deceleration & safe camera/stage clamping
     const std::size_t step_idx = static_cast<std::size_t>(
@@ -295,6 +297,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                     bus.write8(slot_base + kOffActionState, 0x00u);
                     bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
                     bus.write16(slot_base + kOffPushBox, 4u);
+                    bus.write8(slot_base + kOffNoPushTimer, 0u);
                     bus.write8(slot_base + kOffCanBeHit, 0x80u);
                     bus.write16(slot_base + kOffInvulnFlag, 0u);
 
@@ -460,6 +463,7 @@ void RollSystem::post_frame(MemoryBus& bus) noexcept {
         bus.write16(slot_base + kOffInvulnFlag, invuln ? 1u : 0u);
         if (ps.frame >= 1u && ps.frame <= kCrossThroughEnd) {
             bus.write16(slot_base + kOffPushBox, 0u);
+            bus.write8(slot_base + kOffNoPushTimer, 2u);
         }
         bus.write16(slot_base + kOffAttackBox0, 0u);
         bus.write16(slot_base + kOffAttackBox1, 0u);
