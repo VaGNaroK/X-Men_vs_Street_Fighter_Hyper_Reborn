@@ -13,6 +13,7 @@
 #include "xmvsf/hal/patch_system.hpp"
 #include "xmvsf/hal/ppu_regs.hpp"
 #include "xmvsf/hal/ppu_renderer.hpp"
+#include "xmvsf/hal/roll_system.hpp"
 #include "xmvsf/hal/secret_roster.hpp"
 #include "xmvsf/hal/training_mode.hpp"
 #include "xmvsf/hal/video_gl.hpp"
@@ -3218,6 +3219,153 @@ int test_tag_swap_active_slots() {
     return 0;
 }
 
+int test_kof_roll_dodge() {
+    // 1. Character eligibility (18 playable fighters, excludes Boss Apocalypse 0x10)
+    CHECK(hal::RollSystem::is_roll_eligible_char(0x0000u)); // Wolverine
+    CHECK(hal::RollSystem::is_roll_eligible_char(0x0012u)); // Ryu
+    CHECK(hal::RollSystem::is_roll_eligible_char(0x0024u)); // Zero Chun-Li
+    CHECK(!hal::RollSystem::is_roll_eligible_char(0x0010u)); // Apocalypse Boss
+
+    hal::MemoryBus bus;
+    hal::RollSystem roll;
+    roll.set_mode(hal::RollMode::KofGuard);
+
+    // Setup live battle with P1 (Ryu 0x12) at X=120 facing right, P2 (Wolverine 0x00) at X=180 facing left
+    auto setup_fighters = [&]() {
+        bus.write16(0x00FFFA9Cu, 1u);     // Battle HUD ON
+        bus.write8(0x00FF500Au, 0u);      // Super Freeze OFF
+        // P1 Point (0xFF4000)
+        bus.write8(0x00FF4000u + 0x00u, 1u);
+        bus.write16(0x00FF4000u + 0x06u, 0u);     // control = 0
+        bus.write16(0x00FF4000u + 0x0Cu, 120u);   // X = 120
+        bus.write16(0x00FF4000u + 0x10u, 200u);   // Y = 200
+        bus.write8(0x00FF4000u + 0x4Bu, 0x01u);   // facing right (bit0=1)
+        bus.write16(0x00FF4000u + 0x52u, 0x0012u);// Ryu
+        bus.write16(0x00FF4000u + 0x7Cu, 4u);     // standing pushbox
+        bus.write8(0x00FF4000u + 0x83u, 0x80u);   // vulnerable
+        bus.write8(0x00FF4000u + 0xA0u, 0x00u);   // idle
+        bus.write8(0x00FF4000u + 0xA4u, 0u);      // standing
+        bus.write8(0x00FF4000u + 0xD5u, 0u);      // no hitstun
+        bus.write8(0x00FF4000u + 0x214u, 2u);     // 2 Super stocks
+        bus.write8(0x00FF4800u + 0x214u, 2u);     // Partner synced
+        // P2 Point (0xFF4400)
+        bus.write8(0x00FF4400u + 0x00u, 1u);
+        bus.write16(0x00FF4400u + 0x0Cu, 180u);   // X = 180
+        bus.write16(0x00FF4400u + 0x10u, 200u);
+        bus.write8(0x00FF4400u + 0x4Bu, 0x00u);   // facing left (bit0=0)
+        bus.write16(0x00FF4400u + 0x52u, 0x0000u);// Wolverine
+        bus.input().p1 = {};
+        bus.input().p2 = {};
+    };
+
+    setup_fighters();
+
+    // 2. LP+MP+HP (LB / 3P) must NOT trigger Roll (preserves Dash/Air Dash!)
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    bus.input().p1.hp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
+    CHECK(bus.input().p1.lp && bus.input().p1.mp && bus.input().p1.hp);
+
+    // Release buttons
+    bus.input().p1 = {};
+    roll.pre_frame(bus);
+
+    // 3. Neutral LP+MP (without HP) launches Forward Roll, swallows LP & MP (zero stray punches!)
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 1u);
+    CHECK(roll.player(0).is_forward == 1u);
+    CHECK(roll.player(0).dir_x == 1);
+    CHECK(!bus.input().p1.lp && !bus.input().p1.mp); // Swallowed!
+    CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x00u);  // Invincible!
+    CHECK(bus.read16(0x00FF4000u + 0x7Cu) == 0u);    // Pushbox disabled (cross-through!)
+    roll.post_frame(bus);
+    CHECK(roll.needs_overlay());
+
+    // Advance through entire 26-frame roll: check recovery vulnerability on frame 20 and cross-through P2 (X > 180)
+    for (int f = 2; f <= static_cast<int>(hal::RollSystem::kTotalFrames); ++f) {
+        bus.input().p1 = {};
+        roll.pre_frame(bus);
+        roll.post_frame(bus);
+        if (f == static_cast<int>(hal::RollSystem::kInvulnEnd)) {
+            CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x00u); // Still invincible on frame 19
+        }
+        if (f == static_cast<int>(hal::RollSystem::kInvulnEnd) + 1) {
+            CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x80u); // Vulnerable recovery on frame 20!
+        }
+    }
+    // One more frame completes the roll and auto-flips facing because P1 crossed past P2 (X > 180)
+    bus.input().p1 = {};
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
+    const i16 final_x = static_cast<i16>(bus.read16(0x00FF4000u + 0x0Cu));
+    CHECK(final_x > 180); // Crossed through P2!
+    CHECK((bus.read8(0x00FF4000u + 0x4Bu) & 1u) == 0u); // Now facing left toward P2!
+    CHECK(bus.read16(0x00FF4000u + 0x7Cu) == 4u);       // Pushbox restored!
+    CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x80u);     // Vulnerability restored!
+
+    // 4. Guard Cancel Roll: while blocking (action 0x24) with >= 1 Super stock, consumes 1 stock and rolls!
+    roll.reset();
+    setup_fighters();
+    bus.write8(0x00FF4000u + 0xA0u, 0x24u); // Standing Guard (blocking normal or Hyper)
+    bus.write8(0x00FF4000u + 0xD5u, 14u);   // Blockstun active
+    bus.write8(0x00FF4000u + 0x214u, 2u);   // 2 Super stocks
+    bus.input().p1.left = true;             // Back + LP+MP -> Back Guard Cancel Roll
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 1u);
+    CHECK(roll.player(0).is_guard_cancel == 1u);
+    CHECK(roll.player(0).is_forward == 0u);
+    CHECK(roll.player(0).dir_x == -1);
+    CHECK(bus.read8(0x00FF4000u + 0x214u) == 1u); // Deducted 1 Super stock!
+    CHECK(bus.read8(0x00FF4800u + 0x214u) == 1u); // Synced to partner!
+    CHECK(bus.read8(0x00FF4000u + 0xD5u) == 0u);  // Blockstun cleared!
+
+    // Guard Cancel Roll blocked when Super stocks == 0
+    roll.reset();
+    setup_fighters();
+    bus.write8(0x00FF4000u + 0xA0u, 0x26u); // Crouching Guard
+    bus.write8(0x00FF4000u + 0x214u, 0u);   // 0 Super stocks
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
+
+    // 5. GGPO Rollback snapshot + CRC-32 & RuntimeConfig INI round-trip
+    roll.reset();
+    setup_fighters();
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 1u);
+
+    std::vector<u8> dummy_opcodes(256u, 0u);
+    std::unordered_map<u32, m68k::RecompFn> empty_tbl;
+    m68k::HybridRunner runner(bus, dummy_opcodes, empty_tbl);
+    const auto st1 = net::capture_full_state(100u, bus, runner, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &roll);
+    CHECK(st1.has_roll == 1u);
+    roll.reset();
+    CHECK(roll.player(0).active == 0u);
+    CHECK(net::restore_full_state(st1, bus, runner, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &roll));
+    CHECK(roll.player(0).active == 1u);
+    CHECK(roll.player(0).frame == 1u);
+
+    hal::RuntimeConfig cfg{};
+    CHECK(cfg.roll_mode == hal::RollMode::KofGuard); // Default ON!
+    cfg.roll_mode = hal::RollMode::Classic;
+    const auto tmp_ini = std::filesystem::temp_directory_path() / "xmvsf_test_roll_cfg.ini";
+    CHECK(hal::save_runtime_config(tmp_ini, cfg));
+    hal::RuntimeConfig loaded{};
+    CHECK(hal::load_runtime_config(tmp_ini, loaded));
+    CHECK(loaded.roll_mode == hal::RollMode::Classic);
+    std::filesystem::remove(tmp_ini);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -3248,6 +3396,7 @@ int main() {
     if (test_tile_and_palette_viewers() != 0) return 1;
     if (test_air_dash_phase1() != 0) return 1;
     if (test_air_dash_phase2() != 0) return 1;
+    if (test_kof_roll_dodge() != 0) return 1;
     std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, AirDash, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }

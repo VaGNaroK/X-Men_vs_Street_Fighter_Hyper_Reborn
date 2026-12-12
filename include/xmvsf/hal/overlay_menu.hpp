@@ -6,6 +6,7 @@
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/parry_system.hpp"
+#include "xmvsf/hal/roll_system.hpp"
 #include "xmvsf/hal/training_mode.hpp"
 #include "xmvsf/hal/video_gl.hpp"
 
@@ -57,6 +58,7 @@ struct RuntimeConfig {
     bool training_framedata = true;
     TeamMode team_mode = TeamMode::Arcade2v2;
     AirDashMode air_dash_mode = AirDashMode::EightWay;
+    RollMode roll_mode = RollMode::KofGuard; ///< KOF Roll / Guard Cancel Roll (Spec 020; ON by default)
     std::array<GamepadButtonMap, 2> pad_maps{
         GamepadButtonMap::default_capcom(),
         GamepadButtonMap::default_capcom()
@@ -153,7 +155,7 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 25;
+    static constexpr int kItemCount = 26;
     static constexpr int kVisibleRows = 17;
     static constexpr int kBtnConfigItemCount = 13; // Player + 10 actions + Reset + Back
     static constexpr int kCaptureTimeoutFrames = 300; // 5.0 seconds @ ~60 Hz

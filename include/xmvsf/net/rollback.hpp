@@ -9,6 +9,7 @@
 #include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/patch_system.hpp"
+#include "xmvsf/hal/roll_system.hpp"
 #include "xmvsf/hal/secret_roster.hpp"
 #include "xmvsf/hal/training_mode.hpp"
 #include "xmvsf/m68k/hybrid_runner.hpp"
@@ -64,6 +65,7 @@ struct FullMachineState {
     u8 has_mvc2_team = 0;
     u8 has_patches = 0;
     u8 has_air_dash = 0;
+    u8 has_roll = 0;
 
     hal::SaveState bus{};
     hal::Eeprom93C46::Snapshot eeprom{};
@@ -75,6 +77,7 @@ struct FullMachineState {
     hal::Mvc2TeamSystem::Snapshot mvc2_team{};
     hal::PatchSystem::Snapshot patches{};
     hal::AirDashSystem::Snapshot air_dash{};
+    hal::RollSystem::Snapshot roll{};
 
     u32 checksum_crc32 = 0;
 };
@@ -90,7 +93,8 @@ struct FullMachineState {
     const hal::TrainingSystem* training_sys = nullptr,
     const hal::Mvc2TeamSystem* mvc2_team = nullptr,
     const hal::PatchSystem* patch_sys = nullptr,
-    const hal::AirDashSystem* air_dash_sys = nullptr) noexcept;
+    const hal::AirDashSystem* air_dash_sys = nullptr,
+    const hal::RollSystem* roll_sys = nullptr) noexcept;
 
 /// Restores a complete bit-exact machine snapshot. Returns false if CRC-32 validation fails.
 [[nodiscard]] bool restore_full_state(
@@ -103,7 +107,8 @@ struct FullMachineState {
     hal::TrainingSystem* training_sys = nullptr,
     hal::Mvc2TeamSystem* mvc2_team = nullptr,
     hal::PatchSystem* patch_sys = nullptr,
-    hal::AirDashSystem* air_dash_sys = nullptr) noexcept;
+    hal::AirDashSystem* air_dash_sys = nullptr,
+    hal::RollSystem* roll_sys = nullptr) noexcept;
 
 /// Computes deterministic CRC-32 across all mutable fields of `FullMachineState`.
 [[nodiscard]] u32 compute_full_state_crc32(const FullMachineState& state) noexcept;

@@ -239,3 +239,26 @@ Checagem dos scripts de release e do workflow `.github/workflows/release.yml` ap
   `0x000E26`, Stage Select `0x00BAEA`) — endereços a verificar na 961004.
 - Filmes de regressão (`ladder`/`versus`/`corners`) — os do `cps2recomp` são da 961023.
 - Extração multi-região, Custom Soundtrack/Palettes, 4P co-op (spec 019).
+
+---
+
+## 12. Animações Universais de Agachamento e Tech Roll (Spec 020)
+
+Verificadas diretamente contra `rom_data.bin` e `recomp_out/` (`sub_010380`, `sub_001AE6`, `sub_012CAA`):
+
+- **Tabela raiz de animações:** `0x0008A918` (indexada por `char_id2 * 2`, onde `char_id2 = +0x52`, `0x00..0x24` par); tabela de caixas em `0x0008A9D6` (`$68(A6)`).
+- **Formato de cada quadro (16 bytes, `sub_001AE6`):**
+  - `+0x00 (u16)`: flags → `$3C(A6)`
+  - `+0x02 (u16)`: duração em frames (`bit 15 = 0x8000` indica loop/fim de sequência) → `$3E(A6)`
+  - `+0x04 (u32)`: ponteiro do sprite → `$40(A6)`
+  - `+0x08 (u32)`: metadados → `$62(A6)`
+  - `+0x0C (u16)`: metadados → `$66(A6)`
+  - `+0x0E (u16)`: índice de caixas (`×16` em `$68(A6)`) → `$70..$7F(A6)`
+- **Agachamento (Bank `D0 = 0x0A`):**
+  - `D1 = 0x08`: transição descendo para agachar (2–3 quadros).
+  - `D1 = 0x0A`: pose agachada (`sub_00CF98`, `00CFAC`).
+- **Ground Recovery / Tech Roll (Bank `D0 = 0x24`, `sub_012CAA`):**
+  - `D1 = 0x00`: levantar no lugar (*wakeup*).
+  - **`D1 = 0x02`**: **Backward Tech Roll** (6–19 quadros, 30 frames totais em todos os 18 lutadores jogáveis; `0x10` = Apocalypse boss).
+  - **`D1 = 0x04`**: **Forward Tech Roll** (6–19 quadros, 30 frames totais em todos os 18 lutadores jogáveis — ordem de rolamento para frente!).
+- **Medidor de Super:** `+0x214` (`u8`, `0..3` estoques; sincronizado entre Point `0xFF4000`/`0xFF4400` e Partner `0xFF4800`/`0xFF4C00`).

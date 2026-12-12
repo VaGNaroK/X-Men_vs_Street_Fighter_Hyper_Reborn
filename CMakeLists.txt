@@ -63,6 +63,7 @@ add_library(cps2_hal STATIC
     src/hal/parry_system.cpp
     src/hal/patch_system.cpp
     src/hal/ppu_regs.cpp
+    src/hal/roll_system.cpp
     src/hal/ppu_renderer.cpp
     src/hal/secret_roster.cpp
     src/hal/training_mode.cpp

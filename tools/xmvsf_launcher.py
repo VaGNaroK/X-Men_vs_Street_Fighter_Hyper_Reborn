@@ -194,6 +194,7 @@ def build_runtime_command(
     training: bool = False,
     free_play: bool = False,
     air_dash_mode: str = "off",
+    roll_mode: str = "",
 ) -> list[str]:
     """Construct argv for launching xmvsf_runtime."""
     cmd = [str(paths.runtime_bin), "--assets", str(paths.assets_dir)]
@@ -207,6 +208,8 @@ def build_runtime_command(
         cmd.append("--free-play")
     if air_dash_mode in ("off", "2way", "8way"):
         cmd.extend(["--air-dash", air_dash_mode])
+    if roll_mode in ("off", "classic", "kof"):
+        cmd.extend(["--roll", roll_mode])
     return cmd
 
 
@@ -535,6 +538,29 @@ def launch_gui() -> int:
     air_dash_seg.set("8-Way MvC2")
     air_dash_seg.pack(side="left")
 
+    ctk.CTkLabel(
+        opt_row2,
+        text="Esquiva (Roll):",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        text_color=GOLD,
+    ).pack(side="left", padx=(16, 10))
+
+    roll_seg = ctk.CTkSegmentedButton(
+        opt_row2,
+        values=["Off", "Classic", "KOF+Guard"],
+        fg_color=INPUT,
+        selected_color=BLUE,
+        selected_hover_color=BLUE_H,
+        unselected_color="#1B2847",
+        unselected_hover_color="#253761",
+        text_color=FG,
+        font=ctk.CTkFont(size=12, weight="bold"),
+        height=30,
+        corner_radius=8,
+    )
+    roll_seg.set("KOF+Guard")
+    roll_seg.pack(side="left")
+
     # 3. Primary Action Buttons
     btn_row = ctk.CTkFrame(root, fg_color="transparent")
     btn_row.pack(fill="x", padx=20, pady=(0, 10))
@@ -701,6 +727,7 @@ def launch_gui() -> int:
             messagebox.showwarning("Nao esta pronto", msg)
             return
         ad_map = {"Off (Arcade)": "off", "2-Way (F/B)": "2way", "8-Way MvC2": "8way"}
+        rl_map = {"Off": "off", "Classic": "classic", "KOF+Guard": "kof"}
         cmd = build_runtime_command(
             paths,
             mode_3v3=(mode_seg.get() == "3v3 MvC2"),
@@ -708,6 +735,7 @@ def launch_gui() -> int:
             training=bool(training_sw.get()),
             free_play=bool(free_play_sw.get()),
             air_dash_mode=ad_map.get(air_dash_seg.get(), "off"),
+            roll_mode=rl_map.get(roll_seg.get(), "kof"),
         )
         busy = True
         refresh_status()

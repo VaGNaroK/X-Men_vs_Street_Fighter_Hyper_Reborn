@@ -247,6 +247,35 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
         }
     }
 
+    if (state.has_roll) {
+        append_raw(&state.has_roll, sizeof(state.has_roll));
+        append_raw(&state.roll.mode, sizeof(state.roll.mode));
+        for (const auto& p : state.roll.players) {
+            append_raw(&p.active, sizeof(p.active));
+            append_raw(&p.frame, sizeof(p.frame));
+            append_raw(&p.dir_x, sizeof(p.dir_x));
+            append_raw(&p.is_forward, sizeof(p.is_forward));
+            append_raw(&p.is_guard_cancel, sizeof(p.is_guard_cancel));
+            append_raw(&p.cooldown, sizeof(p.cooldown));
+            append_raw(&p.prev_lp, sizeof(p.prev_lp));
+            append_raw(&p.prev_mp, sizeof(p.prev_mp));
+            append_raw(&p.lp_recent, sizeof(p.lp_recent));
+            append_raw(&p.mp_recent, sizeof(p.mp_recent));
+            append_raw(&p.swallow_lp_mp, sizeof(p.swallow_lp_mp));
+            append_raw(&p.roll_kf_count, sizeof(p.roll_kf_count));
+            append_raw(&p.crouch_kf_count, sizeof(p.crouch_kf_count));
+            append_raw(&p.roll_seq_addr, sizeof(p.roll_seq_addr));
+            append_raw(&p.crouch_seq_addr, sizeof(p.crouch_seq_addr));
+            append_raw(&p.recover_seq_addr, sizeof(p.recover_seq_addr));
+            append_raw(&p.box_table_addr, sizeof(p.box_table_addr));
+            append_raw(&p.vfx_timer, sizeof(p.vfx_timer));
+            append_raw(&p.vfx_guard, sizeof(p.vfx_guard));
+            append_raw(&p.vfx_x, sizeof(p.vfx_x));
+            append_raw(&p.vfx_y, sizeof(p.vfx_y));
+            append_raw(&p.vfx_dir_x, sizeof(p.vfx_dir_x));
+        }
+    }
+
     return core::compute_crc32(digest_buf);
 }
 
@@ -260,7 +289,8 @@ FullMachineState capture_full_state(
     const hal::TrainingSystem* training_sys,
     const hal::Mvc2TeamSystem* mvc2_team,
     const hal::PatchSystem* patch_sys,
-    const hal::AirDashSystem* air_dash_sys) noexcept {
+    const hal::AirDashSystem* air_dash_sys,
+    const hal::RollSystem* roll_sys) noexcept {
     FullMachineState s{};
     s.frame_number = frame_number;
     s.bus = bus.capture_state(frame_number);
@@ -294,6 +324,10 @@ FullMachineState capture_full_state(
         s.has_air_dash = 1u;
         s.air_dash = air_dash_sys->capture();
     }
+    if (roll_sys && roll_sys->enabled()) {
+        s.has_roll = 1u;
+        s.roll = roll_sys->capture();
+    }
     s.checksum_crc32 = compute_full_state_crc32(s);
     return s;
 }
@@ -308,7 +342,8 @@ bool restore_full_state(
     hal::TrainingSystem* training_sys,
     hal::Mvc2TeamSystem* mvc2_team,
     hal::PatchSystem* patch_sys,
-    hal::AirDashSystem* air_dash_sys) noexcept {
+    hal::AirDashSystem* air_dash_sys,
+    hal::RollSystem* roll_sys) noexcept {
     if (state.magic != 0x58565242u || state.version != 1u) {
         return false;
     }
@@ -348,6 +383,13 @@ bool restore_full_state(
             air_dash_sys->restore(state.air_dash);
         } else {
             air_dash_sys->reset();
+        }
+    }
+    if (roll_sys) {
+        if (state.has_roll) {
+            roll_sys->restore(state.roll);
+        } else {
+            roll_sys->reset();
         }
     }
     return true;

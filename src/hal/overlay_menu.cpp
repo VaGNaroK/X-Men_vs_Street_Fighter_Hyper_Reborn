@@ -525,6 +525,10 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
                 if (v == "2way" || v == "2" || v == "1") out.air_dash_mode = AirDashMode::TwoWay;
                 else if (v == "8way" || v == "8") out.air_dash_mode = AirDashMode::EightWay;
                 else out.air_dash_mode = AirDashMode::Off;
+            } else if (k == "roll_mode") {
+                if (v == "off" || v == "0" || v == "false") out.roll_mode = RollMode::Off;
+                else if (v == "classic" || v == "1") out.roll_mode = RollMode::Classic;
+                else out.roll_mode = RollMode::KofGuard;
             } else if (k == "patch_sections") {
                 out.enabled_patch_sections.clear();
                 std::size_t start = 0u;
@@ -598,6 +602,8 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
             const char* tm = (cfg.team_mode == TeamMode::Mvc2_3v3) ? "3v3" : "2v2";
             const char* ad = (cfg.air_dash_mode == AirDashMode::TwoWay) ? "2way"
                            : (cfg.air_dash_mode == AirDashMode::EightWay) ? "8way" : "off";
+            const char* rm = (cfg.roll_mode == RollMode::Off) ? "off"
+                           : (cfg.roll_mode == RollMode::Classic) ? "classic" : "kof";
             ofs << "# XMVSF Native Runtime User Settings\n"
                 << "language=" << ui_str(cfg.language).code << "\n"
                 << "filter=" << fl << "\n"
@@ -616,7 +622,8 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "training_inputs=" << (cfg.training_inputs ? 1 : 0) << "\n"
                 << "training_framedata=" << (cfg.training_framedata ? 1 : 0) << "\n"
                 << "team_mode=" << tm << "\n"
-                << "air_dash_mode=" << ad << "\n";
+                << "air_dash_mode=" << ad << "\n"
+                << "roll_mode=" << rm << "\n";
             ofs << "patch_sections=";
             for (std::size_t i = 0u; i < cfg.enabled_patch_sections.size(); ++i) {
                 if (i > 0u) ofs << ",";
@@ -805,37 +812,44 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             return MenuAction::SettingsChanged;
         }
 
-        case 18: // Board Free Play (verified on 961004: writes 0xFF5460 while enabled)
+        case 18: { // KOF Roll / Dodge (Spec 020: Off / Classic / KOF+Guard)
+            const int cur = static_cast<int>(cfg.roll_mode);
+            const int next = step_mod(cur, (dir == 0 ? 1 : dir), 3);
+            cfg.roll_mode = static_cast<RollMode>(next);
+            return MenuAction::SettingsChanged;
+        }
+
+        case 19: // Board Free Play (verified on 961004: writes 0xFF5460 while enabled)
             cfg.free_play = !cfg.free_play;
             return MenuAction::SettingsChanged;
 
-        case 19: // Save State
+        case 20: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 20: // Load State
+        case 21: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 21: // Screenshot
+        case 22: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 22: // CPS-2 Test Menu
+        case 23: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 23: // Reset Game
+        case 24: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 24: // Quit
+        case 25: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -1217,6 +1231,12 @@ void OverlayMenu::render_rgba(
     const char* ad_str   = (cfg.air_dash_mode == AirDashMode::TwoWay) ? "< 2-WAY (F/B) >"
                          : (cfg.air_dash_mode == AirDashMode::EightWay) ? "< 8-WAY MVC2 >"
                          : ls.v_off_arcade;
+    const char* rl_label = (cfg.language == UiLanguage::Portuguese) ? "ESQUIVA ROLL"
+                         : (cfg.language == UiLanguage::Spanish) ? "ESQUIVA ROLL"
+                         : "ROLL DODGE";
+    const char* rl_str   = (cfg.roll_mode == RollMode::Classic) ? "< CLASSIC >"
+                         : (cfg.roll_mode == RollMode::KofGuard) ? "< KOF+GUARD >"
+                         : ls.v_off_arcade;
 
     char patch_val[32]{};
     if (patch_sections_.empty()) {
@@ -1263,6 +1283,7 @@ void OverlayMenu::render_rgba(
         {ls.m_team_mode,     team_str},
         {"RAM PATCHES",      patch_val},
         {ad_label,           ad_str},
+        {rl_label,           rl_str},
         {"FREE PLAY",        cfg.free_play ? "< ON >" : "< OFF >"},
         {ls.m_save_state,    ls.v_capture},
         {ls.m_load_state,    load_val},
