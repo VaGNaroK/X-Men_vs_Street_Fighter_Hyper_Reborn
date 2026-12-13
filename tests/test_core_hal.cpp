@@ -3087,6 +3087,17 @@ int test_air_dash_phase1() {
     CHECK(centroid_before >= 0.0 && centroid_after >= 0.0);
     CHECK(centroid_after - centroid_before > 20.0);
 
+    // 9b. Diagonal air dash must NOT show horizontal dash flashes
+    ad.reset();
+    ad.set_mode(hal::AirDashMode::EightWay);
+    setup_p1(0x0012u, 4u);
+    bus.input().p1.right = true;
+    bus.input().p1.up = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames > 0u);
+    CHECK(!ad.needs_overlay());
+
     // 10. Facing polarity: +0x4B bit0 = 1 -> facing right (runtime-verified on 961004).
     //     Forward = same side as the input; bit1 (vertical flip) must not change it.
     ad.reset();

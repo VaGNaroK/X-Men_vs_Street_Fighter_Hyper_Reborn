@@ -21,11 +21,8 @@ constexpr u32 kOffActive        = 0x0000u; // byte
 constexpr u32 kOffPosX          = 0x000Cu; // word
 constexpr u32 kOffPosY          = 0x0010u; // word (CPS-2 screen-like Y: smaller = higher, larger = ground!)
 
-// Wind-lane VFX (cosmetic, render only): lanes trail the fighter opposite to the dash direction
-constexpr double kWindTrailPx      = 22.0;
-constexpr double kWindBaseLen      = 12.0;
-constexpr double kWindGrowPerFrame = 2.0;
-constexpr std::array<double, 3> kWindLanes = {-8.0, 0.0, 8.0};
+// Authentic Capcom ground-dash white/ice-blue flash streaks (horizontal F/B air dashes only)
+constexpr int kFlashTrailBasePx = 28;
 constexpr u32 kOffVelX          = 0x0014u; // long (16.16 fixed-point)
 constexpr u32 kOffAccX          = 0x0018u; // long (16.16 fixed-point)
 constexpr u32 kOffVelY          = 0x001Cu; // long (16.16 fixed-point: NEGATIVE = UP, POSITIVE = DOWN!)
@@ -284,7 +281,10 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 ps.dir_y         = trig_y;
                 ps.active_frames = is_back_only ? kBackFrames : kForwardFrames;
                 ps.elapsed       = 0u;
-                ps.vfx_timer     = kVfxFrames;
+                // Show authentic white Capcom dash flashes ONLY on horizontal Forward / Back air dashes
+                // (not on diagonals or pure vertical dashes).
+                const bool horiz_only = (trig_x != 0 && trig_y == 0);
+                ps.vfx_timer     = horiz_only ? kVfxFrames : 0u;
                 ps.vfx_x         = bus.read16(slot_base + kOffPosX);
                 ps.vfx_y         = bus.read16(slot_base + kOffPosY);
                 ps.vfx_dir_x     = trig_x;
@@ -367,14 +367,23 @@ void AirDashSystem::render_overlay_rgba(
     }
     if (!needs_overlay()) return;
 
-    const auto put_px = [&](int x, int y, u8 r, u8 g, u8 b, u8 a) noexcept {
-        if (x < 0 || x >= canvas_w || y < 0 || y >= canvas_h) return;
+    const auto blend_px = [&](int x, int y, u8 r, u8 g, u8 b, u8 a) noexcept {
+        if (x < 0 || x >= canvas_w || y < 0 || y >= canvas_h || a == 0u) return;
         const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(canvas_w) +
                                  static_cast<std::size_t>(x)) * 4u;
-        out_rgba[off + 0u] = r;
-        out_rgba[off + 1u] = g;
-        out_rgba[off + 2u] = b;
-        out_rgba[off + 3u] = a;
+        const u32 sa = a;
+        const u32 inv = 255u - sa;
+        if (out_rgba[off + 3u] == 0u || a == 255u) {
+            out_rgba[off + 0u] = r;
+            out_rgba[off + 1u] = g;
+            out_rgba[off + 2u] = b;
+            out_rgba[off + 3u] = a;
+        } else {
+            out_rgba[off + 0u] = static_cast<u8>((r * sa + out_rgba[off + 0u] * inv) / 255u);
+            out_rgba[off + 1u] = static_cast<u8>((g * sa + out_rgba[off + 1u] * inv) / 255u);
+            out_rgba[off + 2u] = static_cast<u8>((b * sa + out_rgba[off + 2u] * inv) / 255u);
+            out_rgba[off + 3u] = static_cast<u8>(std::min<u32>(255u, sa + (out_rgba[off + 3u] * inv) / 255u));
+        }
     };
 
     const int ox = (canvas_w - 384) / 2;
@@ -383,9 +392,23 @@ void AirDashSystem::render_overlay_rgba(
     const i32 xoffs = 64 - obj_xoffs;
     const i32 yoffs = 16 - obj_yoffs;
 
+    struct DashFlashSpec {
+        int dy_off;
+        int trail_extra;
+        double half_len;
+        double max_half_h;
+    };
+    // Two staggered tapered white/ice-blue streaks matching Capcom's ground dash flashes
+    constexpr std::array<DashFlashSpec, 2> kFlashes = {{
+        {-9,  6, 30.0, 2.6}, // Upper long flash streak
+        { 1, -2, 21.0, 2.0}, // Lower shorter flash streak
+    }};
+
     for (int p = 0; p < 2; ++p) {
         const auto& ps = players_[static_cast<std::size_t>(p)];
         if (ps.vfx_timer == 0u) continue;
+        // Horizontal Forward/Back air dashes only (no flashes on diagonals or vertical)
+        if (ps.vfx_dir_x == 0 || ps.vfx_dir_y != 0) continue;
 
         const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
         const u8 layer = bus.read8(slot_base + ram::kOffCamLayer);
@@ -394,43 +417,42 @@ void AirDashSystem::render_overlay_rgba(
         const i32 cam_y = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamY)));
 
         const int age = static_cast<int>(kVfxFrames - ps.vfx_timer);
-        const u8 alpha = static_cast<u8>(std::max(0, 230 - age * 18));
+        const double fade = std::clamp(1.0 - static_cast<double>(age) / static_cast<double>(kVfxFrames), 0.0, 1.0);
+        const int dir = (ps.vfx_dir_x > 0) ? 1 : -1;
 
-        // Exact CPS-2 world-to-screen projection matching TrainingSystem::collect_collision_boxes!
-        // Anchored on the fighter's CURRENT position, not the launch point.
+        // Exact CPS-2 world-to-screen projection anchored on the fighter's CURRENT position
         const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
         const i32 cur_y = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosY)));
         const int body_x = ox + (cur_x - cam_x) + xoffs;
         const int body_y = (cur_y - cam_y) + yoffs - 42;
 
-        const double dir_len = std::sqrt(static_cast<double>(ps.vfx_dir_x * ps.vfx_dir_x +
-                                                             ps.vfx_dir_y * ps.vfx_dir_y));
-        if (dir_len == 0.0) continue;
-        const double nx = static_cast<double>(ps.vfx_dir_x) / dir_len;
-        const double ny = static_cast<double>(ps.vfx_dir_y) / dir_len;
+        for (const auto& fl : kFlashes) {
+            const double half_len = fl.half_len + static_cast<double>(age) * 1.2;
+            const int cx = body_x - dir * (kFlashTrailBasePx + fl.trail_extra + age);
+            const int cy = body_y + fl.dy_off;
+            const int rx = static_cast<int>(std::ceil(half_len));
+            const int ry = static_cast<int>(std::ceil(fl.max_half_h)) + 1;
 
-        // Trail behind the fighter: opposite to the dash direction (back dash -> lanes in front)
-        const int sx = body_x - static_cast<int>(std::lround(nx * kWindTrailPx));
-        const int sy = body_y - static_cast<int>(std::lround(ny * kWindTrailPx));
-        const double length = kWindBaseLen + static_cast<double>(age) * kWindGrowPerFrame;
-        const int reach = static_cast<int>(length) + 2;
+            for (int dy = -ry; dy <= ry; ++dy) {
+                for (int dx = -rx; dx <= rx; ++dx) {
+                    const double t = std::abs(static_cast<double>(dx)) / half_len;
+                    if (t >= 1.0) continue;
+                    // Sharp tapered spindle profile: pointed needle tips, smooth white core + ice-blue halo
+                    const double profile = 1.0 - t * t;
+                    const double local_h = fl.max_half_h * profile;
+                    const double ady = std::abs(static_cast<double>(dy));
+                    if (ady > local_h) continue;
 
-        // Three parallel wind lanes along the dash axis; the leading tip is gold, the rest cyan
-        for (int dy = -reach; dy <= reach; ++dy) {
-            for (int dx = -reach; dx <= reach; ++dx) {
-                const double fx = static_cast<double>(dx);
-                const double fy = static_cast<double>(dy);
-                const double u = fx * nx + fy * ny;
-                const double v = -fx * ny + fy * nx;
-                if (u < -length || u > length) continue;
-                for (const double lane : kWindLanes) {
-                    if (std::abs(v - lane) > 1.0) continue;
-                    if (u >= length - 4.0) {
-                        put_px(sx + dx, sy + dy, 255u, 248u, 168u, alpha);
+                    const double core_h = local_h * 0.52;
+                    const double tip_fade = std::clamp((1.0 - t) * 2.5, 0.25, 1.0);
+                    if (ady <= core_h) {
+                        const u8 a = static_cast<u8>(std::clamp(245.0 * fade * tip_fade, 0.0, 255.0));
+                        blend_px(cx + dx, cy + dy, 255u, 255u, 255u, a);
                     } else {
-                        put_px(sx + dx, sy + dy, 72u, 232u, 255u, alpha);
+                        const double edge_t = 1.0 - (ady - core_h) / std::max(0.25, local_h - core_h);
+                        const u8 a = static_cast<u8>(std::clamp(195.0 * fade * tip_fade * edge_t, 0.0, 255.0));
+                        blend_px(cx + dx, cy + dy, 136u, 206u, 255u, a);
                     }
-                    break;
                 }
             }
         }
