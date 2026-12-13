@@ -5,6 +5,17 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.1.0-alpha.N`).
 
 ---
 
+## [v0.1.0-alpha.6] — 2026-12-13
+
+### Melhorado
+- **Air Dash Universal — Distância e Duração no padrão Magneto/Storm:** calibrado para `16 frames` × `10,5 px/f` (`~168 px` p/ frente), `14 frames` × `9,5 px/f` (`~133 px` p/ trás) e `16 frames` nas diagonais (`8,5 px/f` X / `7,0 px/f` Y), mantendo o cancelamento por ataque a partir do frame 2.
+- **Air Dash Universal — Flashes Brancos Estilo Capcom:** substituídas as antigas barras ciano/douradas por **2 flashes horizontais afilados com núcleo branco puro e halo azul-gelo** (inspirados na corrida do Wolverine), exibidos apenas em dashes horizontais (frente/trás, sem poluição nas diagonais) e perfeitamente alinhados às costas do personagem em ambos os sentidos (subtraindo `origin_x = 64` e `origin_y = 16` do viewport CPS-2).
+
+### Corrigido
+- **Animação do Roll KOF (`abaixa > rola > levanta`):** estendido o Tech Roll nativo (`Bank 0x24`) até o frame 26 (`kRollAnimEnd = 26`), removendo o agachamento duplo extra que ocorria nos últimos 4 frames antes de voltar ao Idle em pé.
+
+---
+
 ## [v0.1.0-alpha.5] — 2026-12-12
 
 ### Adicionado
