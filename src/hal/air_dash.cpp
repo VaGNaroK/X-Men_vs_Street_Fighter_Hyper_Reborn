@@ -398,10 +398,10 @@ void AirDashSystem::render_overlay_rgba(
         double half_len;
         double max_half_h;
     };
-    // Two staggered tapered white/ice-blue streaks matching Capcom's ground dash flashes
+    // Two bold, staggered tapered white/ice-blue streaks matching Capcom's ground dash flashes
     constexpr std::array<DashFlashSpec, 2> kFlashes = {{
-        {-9,  6, 30.0, 2.6}, // Upper long flash streak
-        { 1, -2, 21.0, 2.0}, // Lower shorter flash streak
+        {-11, 8, 46.0, 3.8}, // Upper long flash streak (~92x8 px)
+        {  2, 0, 34.0, 3.0}, // Lower shorter flash streak (~68x6 px)
     }};
 
     for (int p = 0; p < 2; ++p) {
@@ -427,8 +427,11 @@ void AirDashSystem::render_overlay_rgba(
         const int body_y = (cur_y - cam_y) + yoffs - 42;
 
         for (const auto& fl : kFlashes) {
-            const double half_len = fl.half_len + static_cast<double>(age) * 1.2;
-            const int cx = body_x - dir * (kFlashTrailBasePx + fl.trail_extra + age);
+            const double half_len = fl.half_len + static_cast<double>(age) * 1.5;
+            // Place the ENTIRE streak strictly behind the fighter:
+            //   dir = +1 (dashing RIGHT) -> streak fully to the LEFT  of body_x
+            //   dir = -1 (dashing LEFT)  -> streak fully to the RIGHT of body_x
+            const int cx = body_x - dir * (kFlashTrailBasePx + static_cast<int>(half_len * 0.85) + fl.trail_extra);
             const int cy = body_y + fl.dy_off;
             const int rx = static_cast<int>(std::ceil(half_len));
             const int ry = static_cast<int>(std::ceil(fl.max_half_h)) + 1;
