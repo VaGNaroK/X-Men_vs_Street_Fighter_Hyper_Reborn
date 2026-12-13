@@ -22,7 +22,7 @@ constexpr u32 kOffPosX          = 0x000Cu; // word
 constexpr u32 kOffPosY          = 0x0010u; // word (CPS-2 screen-like Y: smaller = higher, larger = ground!)
 
 // Authentic Capcom ground-dash white/ice-blue flash streaks (horizontal F/B air dashes only)
-constexpr int kFlashTrailBasePx = 28;
+constexpr int kFlashTrailBasePx = 18;
 constexpr u32 kOffVelX          = 0x0014u; // long (16.16 fixed-point)
 constexpr u32 kOffAccX          = 0x0018u; // long (16.16 fixed-point)
 constexpr u32 kOffVelY          = 0x001Cu; // long (16.16 fixed-point: NEGATIVE = UP, POSITIVE = DOWN!)
@@ -389,7 +389,8 @@ void AirDashSystem::render_overlay_rgba(
     const int ox = (canvas_w - 384) / 2;
     const i32 obj_xoffs = static_cast<i32>(bus.ppu().obj_x_offset() & 0x3FFu);
     const i32 obj_yoffs = static_cast<i32>(bus.ppu().obj_y_offset() & 0x3FFu);
-    const i32 xoffs = 64 - obj_xoffs;
+    // CPS-2 OBJ space -> 384x224 viewport subtracts origin_x = 64 (so (64 - obj_xoffs) - 64 = -obj_xoffs)
+    const i32 xoffs = -obj_xoffs;
     const i32 yoffs = 16 - obj_yoffs;
 
     struct DashFlashSpec {
