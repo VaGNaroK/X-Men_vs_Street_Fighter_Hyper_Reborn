@@ -204,10 +204,10 @@ void RollSystem::apply_roll_frame_to_bus(
 
     bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
 
-    // 5. Two-stage authentic Capcom animation:
+    // 5. Two-stage authentic Capcom animation (crouch -> roll -> stand up seamlessly):
     //    Stage 1 (frames 1..3)  : Crouch-down transition (Bank 0x0A, D1=0x08)
-    //    Stage 2 (frames 4..22) : Native Tech Roll (Bank 0x24, D1=0x04 Fwd / D1=0x02 Back)
-    //    Stage 3 (frames 23..26): Crouch recovery pose (Bank 0x0A, D1=0x0A)
+    //    Stage 2 (frames 4..26) : Native Tech Roll (Bank 0x24, D1=0x04 Fwd / D1=0x02 Back),
+    //                             whose final keyframes already stand the fighter up into Idle!
     if (ps.frame <= kCrouchStartupEnd) {
         if (ps.crouch_seq_addr != 0u && ps.crouch_kf_count > 0u) {
             const u16 kf = static_cast<u16>(
@@ -216,18 +216,12 @@ void RollSystem::apply_roll_frame_to_bus(
             stamp_anim_keyframe(bus, slot_base, ps.crouch_seq_addr,
                                 static_cast<u16>(std::min<u16>(kf, static_cast<u16>(ps.crouch_kf_count - 1u))));
         }
-    } else if (ps.frame <= kRollAnimEnd) {
-        if (ps.roll_seq_addr != 0u && ps.roll_kf_count > 0u) {
-            const u32 roll_span = static_cast<u32>(kRollAnimEnd - kCrouchStartupEnd);
-            const u32 rel = static_cast<u32>(ps.frame - kCrouchStartupEnd - 1u);
-            const u16 kf = static_cast<u16>((rel * static_cast<u32>(ps.roll_kf_count)) / roll_span);
-            stamp_anim_keyframe(bus, slot_base, ps.roll_seq_addr,
-                                static_cast<u16>(std::min<u16>(kf, static_cast<u16>(ps.roll_kf_count - 1u))));
-        }
-    } else {
-        if (ps.recover_seq_addr != 0u) {
-            stamp_anim_keyframe(bus, slot_base, ps.recover_seq_addr, 0u);
-        }
+    } else if (ps.roll_seq_addr != 0u && ps.roll_kf_count > 0u) {
+        const u32 roll_span = static_cast<u32>(kRollAnimEnd - kCrouchStartupEnd);
+        const u32 rel = static_cast<u32>(ps.frame - kCrouchStartupEnd - 1u);
+        const u16 kf = static_cast<u16>((rel * static_cast<u32>(ps.roll_kf_count)) / roll_span);
+        stamp_anim_keyframe(bus, slot_base, ps.roll_seq_addr,
+                            static_cast<u16>(std::min<u16>(kf, static_cast<u16>(ps.roll_kf_count - 1u))));
     }
 }
 

@@ -26,7 +26,7 @@ class RollSystem {
 public:
     static constexpr u8 kTotalFrames        = 26u; ///< Total roll duration (~0.43s @ 59.64 Hz)
     static constexpr u8 kCrouchStartupEnd   = 3u;  ///< Frames 1..3: crouch-down preparation
-    static constexpr u8 kRollAnimEnd        = 22u; ///< Frames 4..22: native tech-roll animation
+    static constexpr u8 kRollAnimEnd        = 26u; ///< Frames 4..26: native tech-roll -> stand-up animation
     static constexpr u8 kInvulnEnd          = 19u; ///< Frames 1..19: invincible (+0x83 = 0x00)
     static constexpr u8 kCrossThroughEnd    = 21u; ///< Frames 1..21: pushbox disabled (+0x7C = 0)
     static constexpr u8 kCooldownFrames     = 4u;  ///< Anti-spam cooldown after roll ends
