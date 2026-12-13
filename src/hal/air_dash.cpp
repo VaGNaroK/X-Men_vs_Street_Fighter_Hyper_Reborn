@@ -389,9 +389,9 @@ void AirDashSystem::render_overlay_rgba(
     const int ox = (canvas_w - 384) / 2;
     const i32 obj_xoffs = static_cast<i32>(bus.ppu().obj_x_offset() & 0x3FFu);
     const i32 obj_yoffs = static_cast<i32>(bus.ppu().obj_y_offset() & 0x3FFu);
-    // CPS-2 OBJ space -> 384x224 viewport subtracts origin_x = 64 (so (64 - obj_xoffs) - 64 = -obj_xoffs)
+    // CPS-2 OBJ space -> 384x224 viewport subtracts origin_x = 64, origin_y = 16
     const i32 xoffs = -obj_xoffs;
-    const i32 yoffs = 16 - obj_yoffs;
+    const i32 yoffs = -obj_yoffs;
 
     struct DashFlashSpec {
         int dy_off;
@@ -425,7 +425,7 @@ void AirDashSystem::render_overlay_rgba(
         const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
         const i32 cur_y = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosY)));
         const int body_x = ox + (cur_x - cam_x) + xoffs;
-        const int body_y = (cur_y - cam_y) + yoffs - 42;
+        const int body_y = (cur_y - cam_y) + yoffs - 46;
 
         for (const auto& fl : kFlashes) {
             const double half_len = fl.half_len + static_cast<double>(age) * 1.5;
