@@ -35,12 +35,12 @@ constexpr u32 kOffHurtState     = 0x0006u; // word: control (0 = own control, !=
 constexpr u32 kOffHitstun       = 0x00D5u; // byte: !=0 in hitstun/blockstun (same offset as mvc2/training/secret roster)
 constexpr u32 kOffGroundY       = 0x0254u; // word fighter ground Y (00F08C: MOVE.W $254(A6), D0)
 
-// Spec 014 physics constants (16.16 fixed-point px/frame, verified polarity from 00F060..00F082)
-constexpr i32 kFwdSpeedX        = 0x00088000; // +8.5 px/frame
-constexpr i32 kBackSpeedX       = 0x00078000; // +7.5 px/frame
-constexpr i32 kDiagSpeedX       = 0x00068000; // +6.5 px/frame
-constexpr i32 kDiagSpeedY       = 0x00058000; // 5.5 px/frame (negated for UP, positive for DOWN)
-constexpr i32 kVertSpeedY       = 0x00068000; // 6.5 px/frame (pure UP/DOWN 8-way)
+// Spec 014 physics constants (16.16 fixed-point px/frame, Magneto/Storm distance parity)
+constexpr i32 kFwdSpeedX        = 0x000A8000; // +10.5 px/frame (~168 px over 16f)
+constexpr i32 kBackSpeedX       = 0x00098000; // +9.5 px/frame (~133 px over 14f)
+constexpr i32 kDiagSpeedX       = 0x00088000; // +8.5 px/frame (~136 px over 16f)
+constexpr i32 kDiagSpeedY       = 0x00070000; // 7.0 px/frame (negated for UP, positive for DOWN)
+constexpr i32 kVertSpeedY       = 0x00088000; // 8.5 px/frame (pure UP/DOWN 8-way)
 constexpr u32 kFallbackGravity  = 0x0000C000u; // Authentic Capcom +0.75 px/frame^2 downward gravity (00F064)
 
 [[nodiscard]] u8 attack_mask_for(const PlayerInput& inp) noexcept {
