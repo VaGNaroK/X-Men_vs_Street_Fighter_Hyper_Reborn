@@ -29,7 +29,7 @@ public:
     static constexpr u8  kCalloutFrames      = 56u; ///< Stylish XMVSF "COMBO BREAK!" arcade callout duration
     static constexpr u8  kCooldownFrames     = 16u; ///< Post-breaker cooldown
     static constexpr u8  kSimultaneousWindow = 3u;  ///< Tolerance window for MP+MK press
-    static constexpr u16 kBreakerDamageHp    = 14u; ///< Heavy Punch equivalent damage (144 HP scale)
+    static constexpr u16 kBreakerDamageHp    = 7u;  ///< Balanced shockwave damage (half of Heavy Punch, 144 HP scale)
     static constexpr u8  kPushbackFrames     = 14u; ///< Authentic Advancing-Guard horizontal pushback duration (no air stall!)
     static constexpr u8  kWallSplatFrames    = 0u;  ///< Unused (kept for ABI/spec compatibility)
     static constexpr u8  kKnockdownFrames    = 0u;  ///< Unused (opponent keeps native control & gravity like 3P pushblock)

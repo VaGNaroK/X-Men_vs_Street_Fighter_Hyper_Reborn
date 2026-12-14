@@ -3457,8 +3457,8 @@ int test_combo_breaker() {
     CHECK(bus.read8(0x00FF4000u + 0x214u) == 1u);    // 1 Super stock spent
     CHECK(bus.read8(0x00FF4800u + 0x214u) == 1u);    // Synced to partner
     CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x00u);  // Defender invincible
-    CHECK(bus.read16(0x00FF4400u + 0x210u) == 130u); // Heavy Punch damage (144 - 14 = 130)
-    CHECK(bus.read16(0x00FF5044u) == 130u);          // Synced to HUD
+    CHECK(bus.read16(0x00FF4400u + 0x210u) == 137u); // Balanced Combo Breaker damage (144 - 7 = 137)
+    CHECK(bus.read16(0x00FF5044u) == 137u);          // Synced to HUD
     CHECK(cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Flying));
 
     // Advance through 14f Advancing-Guard horizontal pushback + 20f defender anim:
