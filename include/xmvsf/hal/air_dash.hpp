@@ -22,11 +22,11 @@ enum class AirDashMode : u8 {
 /// while leaving Storm (0x04), Rogue (0x06), Magneto (0x0E), and M. Bison (0x1C) untouched.
 class AirDashSystem {
 public:
-    static constexpr u8  kForwardFrames  = 10u; ///< High-speed Magneto/Storm forward/diag burst (~200 px @ 20.0 px/f)
-    static constexpr u8  kBackFrames     = 9u;  ///< High-speed Magneto/Storm back burst (~157 px @ 17.5 px/f)
+    static constexpr u8  kForwardFrames  = 9u;  ///< High-speed Magneto/Storm forward/diag burst (~252 px @ 28.0 px/f)
+    static constexpr u8  kBackFrames     = 8u;  ///< High-speed Magneto/Storm back burst (~192 px @ 24.0 px/f)
     static constexpr u8  kTapWindow      = 10u; ///< Double-tap window (frames)
     static constexpr u8  kCancelMinFrame = 2u;  ///< Earliest frame allowing attack cancel
-    static constexpr u8  kVfxFrames      = 10u; ///< Output-only Capcom white dash flash duration
+    static constexpr u8  kVfxFrames      = 9u;  ///< Output-only Capcom white dash flash duration
 
     struct PlayerState {
         u8  used          = 0u; ///< 1 if air dash already consumed during current jump

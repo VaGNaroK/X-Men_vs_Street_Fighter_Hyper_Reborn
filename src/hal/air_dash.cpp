@@ -36,11 +36,12 @@ constexpr u32 kOffHitstun       = 0x00D5u; // byte: !=0 in hitstun/blockstun (sa
 constexpr u32 kOffGroundY       = 0x0254u; // word fighter ground Y (00F08C: MOVE.W $254(A6), D0)
 
 // Spec 014 physics constants (16.16 fixed-point px/frame, high-speed Magneto/Storm Turbo 2 parity)
-constexpr i32 kFwdSpeedX        = 0x00140000; // +20.0 px/frame (~200 px over 10f)
-constexpr i32 kBackSpeedX       = 0x00118000; // +17.5 px/frame (~157 px over 9f)
-constexpr i32 kDiagSpeedX       = 0x000C0000; // +12.0 px/frame (~120 px over 10f)
-constexpr i32 kDiagSpeedY       = 0x00098000; // 9.5 px/frame (negated for UP, positive for DOWN)
-constexpr i32 kVertSpeedY       = 0x000B8000; // 11.5 px/frame (pure UP/DOWN 8-way)
+constexpr i32 kFwdSpeedX        = 0x001C0000; // +28.0 px/frame (fast horizontal forward burst)
+constexpr i32 kBackSpeedX       = 0x00180000; // +24.0 px/frame (fast horizontal back burst)
+constexpr i32 kDiagSpeedX       = 0x000C0000; // +12.0 px/frame (unchanged diagonals)
+constexpr i32 kDiagSpeedY       = 0x00098000; // 9.5 px/frame (unchanged diagonals)
+constexpr i32 kVertUpSpeedY     = 0x00068000; // 6.5 px/frame upward (controlled height, never leaves top of screen)
+constexpr i32 kVertDownSpeedY   = 0x000B8000; // 11.5 px/frame downward (fast dive)
 constexpr u32 kFallbackGravity  = 0x0000C000u; // Authentic Capcom +0.75 px/frame^2 downward gravity (00F064)
 
 [[nodiscard]] u8 attack_mask_for(const PlayerInput& inp) noexcept {
@@ -97,7 +98,7 @@ void AirDashSystem::apply_burst_velocity(MemoryBus& bus, u32 slot_base, const Pl
         const i32 spd = is_fwd ? kFwdSpeedX : kBackSpeedX;
         vx = (ps.dir_x > 0) ? spd : -spd;
     } else if (ps.dir_y != 0) {
-        vy = (ps.dir_y > 0) ? -kVertSpeedY : kVertSpeedY;
+        vy = (ps.dir_y > 0) ? -kVertUpSpeedY : kVertDownSpeedY;
     }
 
     bus.write32(slot_base + kOffVelX, static_cast<u32>(vx));
@@ -316,14 +317,19 @@ void AirDashSystem::post_frame(MemoryBus& bus) noexcept {
         const u16 hurt      = bus.read16(slot_base + kOffHurtState);
         const u8  hitstun   = bus.read8(slot_base + kOffHitstun);
 
-        // Stop early and restore gravity if landing, stunned, or dashing down into the floor
-        const u16 pos_y    = bus.read16(slot_base + kOffPosY);
-        const u16 ground_y = bus.read16(slot_base + kOffGroundY);
-        const bool hit_floor = (ps.dir_y < 0 && ground_y != 0u && pos_y + 8u >= ground_y);
+        // Stop early and restore gravity if landing, stunned, hitting ceiling, or dashing down into floor
+        const i16 pos_y    = static_cast<i16>(bus.read16(slot_base + kOffPosY));
+        const i16 ground_y = static_cast<i16>(bus.read16(slot_base + kOffGroundY));
+        const bool hit_floor = (ps.dir_y < 0 && ground_y > 0 && pos_y + 8 >= ground_y);
+        // Prevent pure-upward air dash from flying off the top of the screen
+        const bool hit_ceiling = (ps.dir_y > 0 && ps.dir_x == 0 && pos_y <= 64);
 
         if (!is_airborne_state(air_state) || hurt != 0u || hitstun != 0u ||
             action == 0x2Au || action == 0x1Eu || action == 0x22u ||
-            action == 0x34u || action == 0x36u || hit_floor) {
+            action == 0x34u || action == 0x36u || hit_floor || hit_ceiling) {
+            if (hit_ceiling) {
+                bus.write32(slot_base + kOffVelY, 0u);
+            }
             restore_gravity(bus, slot_base, ps);
             ps.active_frames = 0u;
             ps.elapsed = 0u;
