@@ -63,6 +63,7 @@ constexpr u32 kOffPosture                     = 0x00A4u; // byte (0=stand, 2=cro
 constexpr u32 kOffHitstun                     = 0x00D5u; // byte
 constexpr u32 kOffInvulnFlag                  = 0x00F6u; // word (1 during tech roll in sub_012CAA)
 constexpr u32 kOffNoPushTimer                 = 0x0105u; // byte: >0 skips pushbox collision in sub_0104D0 (0xFF4105/0xFF4505)
+constexpr u32 kOffInvulnTimer                 = 0x0106u; // byte: Capcom native hit/projectile invulnerability timer (010792: TST.B $106(A6))
 constexpr u32 kOffSuperLevel                  = 0x0214u; // byte (0..3 Super stocks)
 
 constexpr i32 kMaxPlayerSepX                  = 310;     // Keep within CPS-2 camera separation envelope
@@ -175,10 +176,11 @@ void RollSystem::apply_roll_frame_to_bus(
     bus.write16(slot_base + kOffAttackBox0, 0u);
     bus.write16(slot_base + kOffAttackBox1, 0u);
 
-    // 3. Enforce i-frames (+0x83 = 0) and cross-through (+0x7C = 0)
+    // 3. Enforce true Capcom hit & projectile i-frames ($106(A6) > 0, verified 010792) and cross-through ($105 > 0)
     const bool invuln = (ps.frame >= 1u && ps.frame <= kInvulnEnd);
     bus.write8(slot_base + kOffCanBeHit, invuln ? 0x00u : 0x80u);
     bus.write16(slot_base + kOffInvulnFlag, invuln ? 1u : 0u);
+    bus.write8(slot_base + kOffInvulnTimer, invuln ? 2u : 0u);
 
     const bool cross_through = (ps.frame >= 1u && ps.frame <= kCrossThroughEnd);
     bus.write16(slot_base + kOffPushBox, cross_through ? 0u : 4u);
@@ -296,6 +298,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                     bus.write8(slot_base + kOffNoPushTimer, 0u);
                     bus.write8(slot_base + kOffCanBeHit, 0x80u);
                     bus.write16(slot_base + kOffInvulnFlag, 0u);
+                    bus.write8(slot_base + kOffInvulnTimer, 0u);
 
                     // Load authentic standing Idle animation (Bank 0x00, D1=0x00) so a roll
                     // started from Walking never resumes the Walk animation/velocity loop!
@@ -455,10 +458,11 @@ void RollSystem::post_frame(MemoryBus& bus) noexcept {
         const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
         if (bus.read8(slot_base + kOffActive) == 0u) continue;
 
-        // Re-assert invulnerability and cross-through after M68k step so nothing overwrites them
+        // Re-assert invulnerability ($106(A6) for strikes & projectiles) and cross-through after M68k step
         const bool invuln = (ps.frame >= 1u && ps.frame <= kInvulnEnd);
         bus.write8(slot_base + kOffCanBeHit, invuln ? 0x00u : 0x80u);
         bus.write16(slot_base + kOffInvulnFlag, invuln ? 1u : 0u);
+        bus.write8(slot_base + kOffInvulnTimer, invuln ? 2u : 0u);
         if (ps.frame >= 1u && ps.frame <= kCrossThroughEnd) {
             bus.write16(slot_base + kOffPushBox, 0u);
             bus.write8(slot_base + kOffNoPushTimer, 2u);
