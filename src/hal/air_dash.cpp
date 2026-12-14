@@ -119,25 +119,20 @@ void step_horizontal_air_dash_pos(MemoryBus& bus, int p, const AirDashSystem::Pl
     const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
     i32 next_x = cur_x + static_cast<i32>(ps.dir_x) * step_mag;
 
-    // Respect stage bounds, opponent separation, and live CPS-2 384px camera edges symmetrically
-    i32 min_x = 0x0038;
-    i32 max_x = 0x05C8;
+    // Respect stage bounds & opponent separation (let M68k handle native camera panning & stage walls,
+    // just like RollSystem — never clamp against cam_x which can lag during Super Jump and teleport backwards!)
+    i32 min_x = 0x0028;
+    i32 max_x = 0x05D8;
     if (bus.read8(opp_base + kOffActive) != 0u) {
         const i32 opp_x = static_cast<i32>(static_cast<i16>(bus.read16(opp_base + kOffPosX)));
         min_x = std::max(min_x, opp_x - kMaxPlayerSepX);
         max_x = std::min(max_x, opp_x + kMaxPlayerSepX);
     }
-    const u8 cam_layer = bus.read8(slot_base + ram::kOffCamLayer);
-    const u32 cam_base = ram::camera_base_for_layer(cam_layer);
-    const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamX)));
-    const i32 obj_xoffs = static_cast<i32>(bus.ppu().obj_x_offset() & 0x3FFu);
-    const i32 screen_origin_x = (obj_xoffs >= 0 && obj_xoffs <= 128) ? obj_xoffs : 64;
-    if (cam_x >= 0 && cam_x <= 0x0500) {
-        min_x = std::max(min_x, cam_x + screen_origin_x + 24);
-        max_x = std::min(max_x, cam_x + screen_origin_x + 360);
-    }
 
     next_x = std::clamp(next_x, min_x, max_x);
+    // Guarantee we NEVER teleport opposite to the dash direction even if already beyond a soft bound
+    if (ps.dir_x > 0 && next_x < cur_x) next_x = cur_x;
+    if (ps.dir_x < 0 && next_x > cur_x) next_x = cur_x;
     bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
 }
 
