@@ -165,6 +165,10 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
     const u8 ground_win = (mode_ == ParryMode::Easy) ? 10u : 5u;
     const u8 air_win    = (mode_ == ParryMode::Easy) ? 8u  : 4u;
     const u8 miss_cd    = (mode_ == ParryMode::Easy) ? 8u  : 12u;
+    // Authentic SF3: 3rd Strike anti-mash threshold during 12f Parry Freeze:
+    // tapping Forward/Down too early while frozen (hitstop > max_buffer_hs) triggers
+    // the miss cooldown instead of banking a free Parry window across the whole freeze!
+    const u8 max_buffer_hs = (mode_ == ParryMode::Easy) ? 4u : 2u;
 
     for (int p = 0; p < 2; ++p) {
         const std::size_t pi = static_cast<std::size_t>(p);
@@ -186,9 +190,8 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
             }
         }
         if (state_.cooldown_frames[pi] > 0u) --state_.cooldown_frames[pi];
-        // Preserve active Parry window during Hitstop / Parry Freeze ($85 > 0) so players can
-        // cleanly buffer the next tap on multi-hit Super chains (authentic SF3: 3rd Strike feel).
-        if (hitstop == 0u && state_.window_frames[pi] > 0u) {
+        // Active Parry window ALWAYS decays every frame (never frozen across hitstop!).
+        if (state_.window_frames[pi] > 0u) {
             if (--state_.window_frames[pi] == 0u) {
                 state_.window_type[pi] = static_cast<u8>(WindowType::None);
             }
@@ -216,15 +219,24 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
             state_.window_frames[pi] = 0u;
             state_.window_type[pi] = static_cast<u8>(WindowType::None);
         } else if (state_.cooldown_frames[pi] == 0u) {
-            if (edge_forward && (airborne || !down)) {
-                const u8 w = airborne ? air_win : ground_win;
-                state_.window_frames[pi]   = w;
-                state_.window_type[pi]     = static_cast<u8>(WindowType::HighMid);
-                state_.cooldown_frames[pi] = static_cast<u8>(w + miss_cd);
-            } else if (edge_down && !airborne && !forward && !back) {
-                state_.window_frames[pi]   = ground_win;
-                state_.window_type[pi]     = static_cast<u8>(WindowType::Low);
-                state_.cooldown_frames[pi] = static_cast<u8>(ground_win + miss_cd);
+            const bool want_high = edge_forward && (airborne || !down);
+            const bool want_low  = edge_down && !airborne && !forward && !back;
+            if (want_high || want_low) {
+                if (hitstop > max_buffer_hs) {
+                    // Punish mashing Forward/Down early during Parry Freeze!
+                    state_.window_frames[pi]   = 0u;
+                    state_.window_type[pi]     = static_cast<u8>(WindowType::None);
+                    state_.cooldown_frames[pi] = miss_cd;
+                } else if (want_high) {
+                    const u8 w = airborne ? air_win : ground_win;
+                    state_.window_frames[pi]   = w;
+                    state_.window_type[pi]     = static_cast<u8>(WindowType::HighMid);
+                    state_.cooldown_frames[pi] = static_cast<u8>(w + miss_cd);
+                } else {
+                    state_.window_frames[pi]   = ground_win;
+                    state_.window_type[pi]     = static_cast<u8>(WindowType::Low);
+                    state_.cooldown_frames[pi] = static_cast<u8>(ground_win + miss_cd);
+                }
             }
         }
 

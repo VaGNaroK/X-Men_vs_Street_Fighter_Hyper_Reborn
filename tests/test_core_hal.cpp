@@ -886,19 +886,28 @@ int test_parry_system() {
     parry.render_overlay_rgba(384, 224, ov, true);
     CHECK(ov.size() == 384u * 224u * 4u);
 
-    // 3. Instant Chain Parry buffered DURING Parry Freeze ($85 == 12): window must NOT decay while frozen!
-    // Also verify projectile/beam Super Parry (P2 $85 == 0): shooter MUST NOT be frozen so multi-hit beams end normally!
+    // 3. Anti-mash during Parry Freeze ($85 == 12): tapping early MUST NOT open a banked window!
+    //    Only rhythmic taps near the end of freeze ($85 <= 2) open the 5f Chain Parry window, and it decays every frame.
+    //    Also verify projectile/beam Super Parry (P2 $85 == 0): shooter MUST NOT be frozen so multi-hit beams end normally!
     bus.write8(0xFF4485u, 0x00u); // Projectile/beam shooter has 0 body hitstop
     bus.input() = hal::InputState{};
     parry.pre_frame(bus);
     parry.post_frame(bus);
+    // Mash Down early while still deep in 12f Parry Freeze ($85 == 12 > 2) -> rejected + cooldown penalty!
+    bus.input().p1.down = true;
+    parry.pre_frame(bus);
+    CHECK(parry.window_frames(0) == 0u);
+    CHECK(parry.capture().cooldown_frames[0] == 12u);
+    // Wait out cooldown & freeze, then tap Down on time at $85 == 2 -> opens 5f window that decays to 4 on next frame!
+    bus.input() = hal::InputState{};
+    for (int f = 0; f < 12; ++f) parry.pre_frame(bus);
+    bus.write8(0xFF4085u, 0x02u); // Near end of freeze
     bus.input().p1.down = true;
     parry.pre_frame(bus);
     CHECK(parry.window_frames(0) == 5u);
-    // Advance another frame while still in Parry Freeze ($85 > 0) -> window stays at 5!
     bus.input() = hal::InputState{};
     parry.pre_frame(bus);
-    CHECK(parry.window_frames(0) == 5u);
+    CHECK(parry.window_frames(0) == 4u); // Window ALWAYS decays every frame!
     bus.write8(0xFF4085u, 0x00u); // Freeze ends
     bus.write8(0xFF411Cu, 0x02u); // 2nd guard contact (projectile/beam)!
     bus.write8(0xFF40E2u, 0x04u); // Low sweep / beam!
