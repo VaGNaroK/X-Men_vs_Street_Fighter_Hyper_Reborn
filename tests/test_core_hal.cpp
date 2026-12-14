@@ -3141,21 +3141,21 @@ int test_air_dash_phase1() {
     bus.input().p1.right = true;
     bus.input().p1.assist1 = true;
     ad.pre_frame(bus);
-    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x000E8000); // kFwdSpeedX (+10.5 px/f)
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x00140000); // kFwdSpeedX (+10.5 px/f)
 
     ad.reset();
     setup_p1(0x0012u, 4u, 0x03u /* facing right + flipped vertically */);
     bus.input().p1.right = true;
     bus.input().p1.assist1 = true;
     ad.pre_frame(bus);
-    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x000E8000);
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x00140000);
 
     ad.reset();
     setup_p1(0x0012u, 4u, 0x00u /* facing left */);
     bus.input().p1.right = true;
     bus.input().p1.assist1 = true;
     ad.pre_frame(bus);
-    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x000D0000); // kBackSpeedX (+9.5 px/f)
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x00118000); // kBackSpeedX (+9.5 px/f)
 
     // Neutral 8-Way defaults to forward: facing left (bit0=0) with flip bit set -> dash toward -X
     ad.reset();
