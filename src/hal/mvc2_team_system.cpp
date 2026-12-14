@@ -310,9 +310,11 @@ void deactivate_partner_slot(MemoryBus& bus, u32 partner_base, u16 ground_y) noe
     bus.write16(partner_base + kOffHitbox66, 0u);
     bus.write16(partner_base + kOffHitbox64, 0u);
     bus.write8(partner_base + kOffActionState, 0u);
+    bus.write8(partner_base + 0x00A2u, 0xFFu);
     bus.write8(partner_base + kOffSpecialId, 0u);
     bus.write8(partner_base + kOffSpecialFlag, 0u);
     bus.write16(partner_base + kOffHurtState, 0u);
+    bus.write32(partner_base + kOffHurtSub, 0u);
     bus.write8(partner_base + kOffHitstun, 0u);
     bus.write32(partner_base + kOffVelX, 0u);
     bus.write32(partner_base + kOffAccX, 0u);
@@ -920,9 +922,13 @@ void Mvc2TeamSystem::spawn_team_hyper_fighter(
     const bool hardware_partner = (slot_base == kAddrPartnerBase[static_cast<std::size_t>(t)]);
     const TeamHyperMoveSpec spec = team_hyper_move_for(cid);
     bus.write32(slot_base + kOffOppPtr, kAddrPointBase[static_cast<std::size_t>(1 - t)]);
+    bus.write16(slot_base + kOffHurtState, 0u);
+    bus.write32(slot_base + kOffHurtSub, 0u);
     bus.write8(slot_base + kOffPrevAction, 0u);
     bus.write8(slot_base + kOffActionState, 0x2Au);
-    bus.write8(slot_base + kOffSpecialFlag, 0x0Cu); // $259 = VarCombo Hyper state
+    // Verified in recomp_part_11.cpp L_03C8DC..L_03C8F0: Zangief's Spinning Lariat Hyper ($D6=0x10)
+    // explicitly skips sub_011470 exit when $259==0x0C (spinning forever!), whereas $259==0x08 exits cleanly.
+    bus.write8(slot_base + kOffSpecialFlag, (cid == 0x001Au) ? 0x08u : 0x0Cu);
     bus.write8(slot_base + kOffSpecialId, spec.action_d6);
     bus.write8(slot_base + kOffMoveStr, spec.strength_4d);
     bus.write8(slot_base + kOffMoveSub, 0u);
@@ -1566,9 +1572,12 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
         if (tm.team_hyper_point_frames < 0xFFu) ++tm.team_hyper_point_frames;
         if (tm.team_hyper_point_frames > kTeamHyperPointMaxFrames) {
             bus.write8(point_base + kOffActionState, 0u);
+            bus.write8(point_base + 0x00A2u, 0xFFu);
             bus.write8(point_base + kOffSpecialFlag, 0u);
             bus.write8(point_base + kOffSpecialId, 0u);
+            bus.write16(point_base + kOffHurtState, 0u);
             bus.write32(point_base + kOffHurtSub, 0u);
+            bus.write16(point_base + 0x003Eu, 1u);
             bus.write16(point_base + kOffHitbox60, 0u);
             bus.write16(point_base + kOffHitbox3C, 0u);
             bus.write16(point_base + kOffHitbox66, 0u);
@@ -1591,8 +1600,11 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
             if (tm.team_hyper_partner_frames < 0xFFu) ++tm.team_hyper_partner_frames;
             if (tm.team_hyper_partner_frames > kTeamHyperPartnerAttackFrames) {
                 bus.write8(partner_base + kOffActionState, 0u);
+                bus.write8(partner_base + 0x00A2u, 0xFFu);
                 bus.write8(partner_base + kOffSpecialFlag, 0u);
                 bus.write8(partner_base + kOffSpecialId, 0u);
+                bus.write16(partner_base + kOffHurtState, 0u);
+                bus.write32(partner_base + kOffHurtSub, 0u);
                 bus.write16(partner_base + kOffHitbox60, 0u);
                 bus.write16(partner_base + kOffHitbox3C, 0u);
                 bus.write16(partner_base + kOffHitbox66, 0u);
@@ -2241,6 +2253,13 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
                     }
                 }
             }
+        }
+
+        // Never allow a Point fighter outside Team Hyper to carry a stale $259==0x0C VarCombo flag
+        // (e.g. Zangief tagged in after Team Hyper would spin infinitely in L_03C8E6).
+        if (tm.team_hyper_active == 0u &&
+            bus.read8(point_base + kOffSpecialFlag) == 0x0Cu) {
+            bus.write8(point_base + kOffSpecialFlag, 0x08u);
         }
 
         // Clear stuck $257 ("in Super Flash") flag on Point if Point is no longer in $A0==0x2A
