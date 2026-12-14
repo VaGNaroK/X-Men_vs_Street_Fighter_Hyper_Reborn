@@ -275,7 +275,7 @@ constexpr std::array<UiStrings, kUiLanguageCount> kUiStrings = {{
         "< OFF >", "< FULLSCREEN >", "< WINDOWED >", "< MUTED >", "< ON (48KHZ) >",
         "< SWAPPED P2/P1 >", "< NORMAL P1/P2 >", "EDIT P1/P2 >",
         "< ON (AKUMA L/R) >", "< OFF (ARCADE) >", "DISABLED", "< ON (+DMG/SPD) >", "< OFF (NORMAL) >",
-        "< EASY (15F) >", "< CLASSIC (10F) >", "< P2 INF + TIME >", "< FULL HP+SUPER >",
+        "< EASY (10F) >", "< CLASSIC (5F) >", "< P2 INF + TIME >", "< FULL HP+SUPER >",
         "TRAINING OFF", "< ALL + HITBOX >", "< HITBOX ONLY >", "< INP + FRAMEDATA >", "< MINIMAL >",
         "CAPTURE", "EMPTY", "FRAME ", "SAVE PPM", "HARDWARE F2", "REBOOT CPS-2", "EXIT",
         "EDIT PLAYER", "< PLAYER 1 >", "< PLAYER 2 >",
@@ -305,7 +305,7 @@ constexpr std::array<UiStrings, kUiLanguageCount> kUiStrings = {{
         "< DESLIGADO >", "< TELA CHEIA >", "< JANELA >", "< MUDO >", "< LIG (48KHZ) >",
         "< INVERT. P2/P1 >", "< NORMAL P1/P2 >", "EDITAR P1/P2 >",
         "< LIG (AKUMA E/D) >", "< DESL (ARCADE) >", "DESATIVADO", "< LIG (+DANO/VEL) >", "< DESL (NORMAL) >",
-        "< FACIL (15F) >", "< CLASSICO (10F) >", "< P2 INF + TEMPO >", "< VIDA+SUPER INF >",
+        "< FACIL (10F) >", "< CLASSICO (5F) >", "< P2 INF + TEMPO >", "< VIDA+SUPER INF >",
         "TREINO DESL.", "< TUDO + HITBOX >", "< SO HITBOX >", "< INP + FRAMEDATA >", "< MINIMO >",
         "SALVAR", "VAZIO", "FRAME ", "SALVAR PPM", "HARDWARE F2", "REINIC. CPS-2", "SAIR",
         "EDITAR JOGADOR", "< JOGADOR 1 >", "< JOGADOR 2 >",
@@ -335,7 +335,7 @@ constexpr std::array<UiStrings, kUiLanguageCount> kUiStrings = {{
         "< APAGADO >", "< PANT. COMP >", "< VENTANA >", "< SILENCIO >", "< SI (48KHZ) >",
         "< INVERT. P2/P1 >", "< NORMAL P1/P2 >", "EDITAR P1/P2 >",
         "< SI (AKUMA I/D) >", "< NO (ARCADE) >", "DESACTIV.", "< SI (+DANO/VEL) >", "< NO (NORMAL) >",
-        "< FACIL (15F) >", "< CLASICO (10F) >", "< P2 INF + TIEMPO >", "< VIDA+SUPER INF >",
+        "< FACIL (10F) >", "< CLASICO (5F) >", "< P2 INF + TIEMPO >", "< VIDA+SUPER INF >",
         "ENTRENO NO", "< TODO + HITBOX >", "< SOLO HITBOX >", "< INP + FRAMEDATA >", "< MINIMO >",
         "GUARDAR", "VACIO", "FRAME ", "GUARD. PPM", "HARDWARE F2", "REINIC. CPS-2", "SALIR",
         "EDITAR JUGADOR", "< JUGADOR 1 >", "< JUGADOR 2 >",
@@ -365,7 +365,7 @@ constexpr std::array<UiStrings, kUiLanguageCount> kUiStrings = {{
         "< DESACTIVE >", "< PLEIN ECRAN >", "< FENETRE >", "< MUET >", "< OUI (48KHZ) >",
         "< INVERSE P2/P1 >", "< NORMAL P1/P2 >", "EDITER P1/P2 >",
         "< OUI (AKUMA G/D) >", "< NON (ARCADE) >", "DESACTIVE", "< OUI (+DEG/VIT) >", "< NON (NORMAL) >",
-        "< FACILE (15F) >", "< CLASSIQUE (10F) >", "< P2 INF + TEMPS >", "< VIE+SUPER INF >",
+        "< FACILE (10F) >", "< CLASSIQUE (5F) >", "< P2 INF + TEMPS >", "< VIE+SUPER INF >",
         "ENTRAIN. OFF", "< TOUT + HITBOX >", "< HITBOX SEUL >", "< INP + FRAMEDATA >", "< MINIMAL >",
         "SAUVER", "VIDE", "FRAME ", "SAUV. PPM", "HARDWARE F2", "REBOOT CPS-2", "QUITTER",
         "EDITER JOUEUR", "< JOUEUR 1 >", "< JOUEUR 2 >",
@@ -395,7 +395,7 @@ constexpr std::array<UiStrings, kUiLanguageCount> kUiStrings = {{
         "< AUS >", "< VOLLBILD >", "< FENSTER >", "< STUMM >", "< EIN (48KHZ) >",
         "< GETAUSCHT P2/1 >", "< NORMAL P1/P2 >", "P1/P2 EDIT >",
         "< EIN (AKUMA L/R) >", "< AUS (ARCADE) >", "DEAKTIV.", "< EIN (+SCH/TEM) >", "< AUS (NORMAL) >",
-        "< LEICHT (15F) >", "< KLASSIK (10F) >", "< P2 INF + ZEIT >", "< KP+SUPER INF >",
+        "< LEICHT (10F) >", "< KLASSIK (5F) >", "< P2 INF + ZEIT >", "< KP+SUPER INF >",
         "TRAINING AUS", "< ALLE + HITBOX >", "< NUR HITBOX >", "< INP + FRAMEDATA >", "< MINIMAL >",
         "SICHERN", "LEER", "FRAME ", "PPM SPEICH.", "HARDWARE F2", "CPS-2 NEUST.", "ENDE",
         "SPIELER WAEHLEN", "< SPIELER 1 >", "< SPIELER 2 >",
@@ -425,7 +425,7 @@ constexpr std::array<UiStrings, kUiLanguageCount> kUiStrings = {{
         "< SPENTO >", "< SCHERMO INT >", "< FINESTRA >", "< MUTO >", "< SI (48KHZ) >",
         "< INVERT. P2/P1 >", "< NORMAL P1/P2 >", "MODIF. P1/P2 >",
         "< SI (AKUMA S/D) >", "< NO (ARCADE) >", "DISATTIV.", "< SI (+DAN/VEL) >", "< NO (NORMALE) >",
-        "< FACILE (15F) >", "< CLASSICO (10F) >", "< P2 INF + TEMPO >", "< VITA+SUPER INF >",
+        "< FACILE (10F) >", "< CLASSICO (5F) >", "< P2 INF + TEMPO >", "< VITA+SUPER INF >",
         "ALLENAM. OFF", "< TUTTO + HITBOX >", "< SOLO HITBOX >", "< INP + FRAMEDATA >", "< MINIMO >",
         "SALVA", "VUOTO", "FRAME ", "SALVA PPM", "HARDWARE F2", "RIAVV. CPS-2", "ESCI",
         "MOD. GIOCATORE", "< GIOCATORE 1 >", "< GIOCATORE 2 >",
@@ -774,7 +774,7 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             cfg.secret_boost = !cfg.secret_boost;
             return MenuAction::SettingsChanged;
 
-        case 12: // SF3: 3rd Strike Parry Mode (Off / Classic 10f / Easy 15f)
+        case 12: // SF3: 3rd Strike Parry Mode (Off / Classic 5f / Easy 10f)
             cfg.parry_mode = static_cast<ParryMode>(
                 step_mod(static_cast<int>(cfg.parry_mode), (dir == 0 ? 1 : dir), 3));
             return MenuAction::SettingsChanged;

@@ -838,13 +838,13 @@ int test_parry_system() {
     CHECK(parry.window_frames(0) == 0u);
     CHECK(bus.read8(0xFF4147u) == 0u);
 
-    // 1. Tap Forward (Right for P1, Left for P2) -> opens 10-frame High/Mid Parry window and arms $147!
+    // 1. Tap Forward (Right for P1, Left for P2) -> opens 5-frame Classic High/Mid Parry window and arms $147!
     bus.input() = hal::InputState{};
     bus.input().p1.right = true;
     bus.input().p2.left = true;
     parry.pre_frame(bus);
-    CHECK(parry.window_frames(0) == 10u);
-    CHECK(parry.window_frames(1) == 10u);
+    CHECK(parry.window_frames(0) == 5u);
+    CHECK(parry.window_frames(1) == 5u);
     CHECK(bus.read8(0xFF4147u) == 2u); // P1 $147 armed!
     CHECK(bus.read8(0xFF4547u) == 2u); // P2 $147 armed!
 
@@ -894,11 +894,11 @@ int test_parry_system() {
     parry.post_frame(bus);
     bus.input().p1.down = true;
     parry.pre_frame(bus);
-    CHECK(parry.window_frames(0) == 10u);
-    // Advance another frame while still in Parry Freeze ($85 > 0) -> window stays at 10!
+    CHECK(parry.window_frames(0) == 5u);
+    // Advance another frame while still in Parry Freeze ($85 > 0) -> window stays at 5!
     bus.input() = hal::InputState{};
     parry.pre_frame(bus);
-    CHECK(parry.window_frames(0) == 10u);
+    CHECK(parry.window_frames(0) == 5u);
     bus.write8(0xFF4085u, 0x00u); // Freeze ends
     bus.write8(0xFF411Cu, 0x02u); // 2nd guard contact (projectile/beam)!
     bus.write8(0xFF40E2u, 0x04u); // Low sweep / beam!
@@ -913,19 +913,19 @@ int test_parry_system() {
     parry.pre_frame(bus);
     bus.input().p1.right = true;
     parry.pre_frame(bus);
-    CHECK(parry.window_frames(0) == 10u);
+    CHECK(parry.window_frames(0) == 5u);
     bus.input().p1.lp = true;
     parry.pre_frame(bus);
     CHECK(parry.window_frames(0) == 0u);
     CHECK(bus.read8(0xFF4147u) == 0u);
 
-    // 5. Easy mode grants 15f ground / 12f air window
+    // 5. Easy mode grants 10f ground / 8f air window
     parry.set_mode(hal::ParryMode::Easy);
     parry.reset();
     bus.input() = hal::InputState{};
     bus.input().p1.right = true;
     parry.pre_frame(bus);
-    CHECK(parry.window_frames(0) == 15u);
+    CHECK(parry.window_frames(0) == 10u);
 
     // 6. Snapshot roundtrip
     parry.set_mode(hal::ParryMode::Classic);
@@ -933,7 +933,7 @@ int test_parry_system() {
     parry.reset();
     CHECK(parry.window_frames(0) == 0u);
     parry.restore(snap);
-    CHECK(parry.window_frames(0) == 15u);
+    CHECK(parry.window_frames(0) == 10u);
     return 0;
 }
 
@@ -1873,7 +1873,7 @@ int test_mvc2_cross_feature_synergy() {
         bus.input() = hal::InputState{};
         bus.input().p2.left = true;      // Tap Forward -> parry window on the defending Point
         parry.pre_frame(bus);
-        CHECK(parry.window_frames(1) == 10u);
+        CHECK(parry.window_frames(1) == 5u);
         CHECK(bus.read8(0xFF4547u) == 2u); // P2 $147 armed
 
         bus.write8(0xFF4885u, 0x08u);       // Native melee hitstop on attacking Assist

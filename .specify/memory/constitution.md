@@ -35,3 +35,7 @@
    - Executar `ctest --test-dir build --output-on-failure` (e `xmvsf_rollback_bench` quando aplicável).
    - Validar `git status --short` para confirmar ausência de assets proprietários/temporários.
 3. Usar mensagens no padrão **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`) descrevendo o *porquê* e o *escopo* da alteração, permitindo identificar e reverter qualquer regressão cirurgicamente.
+
+## Artigo VII — Padrão Visual de Tipografia Arcade XMVSF (Spec 022)
+1. Todo texto de destaque ou callout de gameplay/seleção (`PARRY!`, `COMBO BREAK!`, `3V3 TEAM SELECT` e futuras features) **DEVE** utilizar o renderizador compartilhado `xmvsf::hal::draw_xmvsf_arcade_text(...)` e `draw_xmvsf_speed_bars(...)` de `include/xmvsf/hal/arcade_text.hpp` (fonte 7×9 bold itálica, contorno preto grosso, sombra 3D e gradiente metálico `GoldFire` / `ElectricCyan`, sem caixas retangulares simples).
+2. Consultar `specs/022-xmvsf-arcade-typography/spec.md` antes de adicionar qualquer novo texto em tela.

@@ -1,5 +1,6 @@
 #include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/debug/machine_trace.hpp"
+#include "xmvsf/hal/arcade_text.hpp"
 #include "xmvsf/hal/ppu_regs.hpp"
 
 #include <algorithm>
@@ -2283,14 +2284,16 @@ void Mvc2TeamSystem::render_overlay_rgba(
 
     const int ox = (canvas_w - kCps2NativeWidth) / 2;
 
-    // 1. Character Select 3-Pick Team Strip & Prompt
+    // 1. Character Select 3-Pick Team Strip & Prompt (Spec 022 XMVSF Arcade Typography)
     if (state_.in_char_select != 0u) {
-        const std::string hdr = "3V3 MVC2 TEAM SELECT";
-        const int hw = static_cast<int>(hdr.size()) * 6 + 10;
-        const int hx = (canvas_w - hw) / 2;
-        fill_rect(out_rgba, canvas_w, canvas_h, hx, 2, hw, 11, Col4{12, 24, 58, 220});
-        stroke_rect(out_rgba, canvas_w, canvas_h, hx, 2, hw, 11, Col4{72, 224, 255, 240});
-        draw_str5(out_rgba, canvas_w, canvas_h, hx + 5, 4, hdr, Col4{255, 232, 96, 255});
+        const int w_3v3  = measure_xmvsf_arcade_text_w("3V3", 1);
+        const int w_rest = measure_xmvsf_arcade_text_w("TEAM SELECT", 1);
+        const int gap    = 6;
+        const int total_w = w_3v3 + gap + w_rest;
+        const int hx = (canvas_w - total_w) / 2;
+        draw_xmvsf_speed_bars(out_rgba, canvas_w, canvas_h, hx - 6, 11, total_w + 12, true, 235u, true);
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, hx,                2, "3V3",         ArcadeTextPalette::ElectricCyan, 1, -1, 255u);
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, hx + w_3v3 + gap,  2, "TEAM SELECT", ArcadeTextPalette::GoldFire,     1, -1, 255u);
 
         for (int p = 0; p < 2; ++p) {
             const auto& tm = state_.teams[static_cast<std::size_t>(p)];

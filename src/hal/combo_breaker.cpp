@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 
+#include "xmvsf/hal/arcade_text.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
 #include "xmvsf/hal/xmvsf_ram_map.hpp"
 
@@ -613,191 +614,6 @@ bool ComboBreakerSystem::needs_overlay() const noexcept {
     return defenders_[0].vfx_timer > 0u || defenders_[1].vfx_timer > 0u;
 }
 
-namespace {
-
-// Bold 7x9 arcade block font for XMVSF-style "COMBO BREAK!" side callout
-struct Glyph7x9 {
-    char ch;
-    std::array<u8, 9> rows; // 7-bit wide bitmaps (bit 6 = left, bit 0 = right)
-};
-
-constexpr std::array<Glyph7x9, 9> kBreakerFont = {{
-    {'C', {0x3E, 0x7F, 0x63, 0x60, 0x60, 0x60, 0x63, 0x7F, 0x3E}},
-    {'O', {0x3E, 0x7F, 0x63, 0x63, 0x63, 0x63, 0x63, 0x7F, 0x3E}},
-    {'M', {0x63, 0x77, 0x7F, 0x7F, 0x6B, 0x63, 0x63, 0x63, 0x63}},
-    {'B', {0x7E, 0x7F, 0x63, 0x7E, 0x7E, 0x63, 0x63, 0x7F, 0x7E}},
-    {'R', {0x7E, 0x7F, 0x63, 0x63, 0x7E, 0x7C, 0x66, 0x63, 0x63}},
-    {'E', {0x7F, 0x7F, 0x60, 0x7E, 0x7E, 0x60, 0x60, 0x7F, 0x7F}},
-    {'A', {0x1C, 0x3E, 0x63, 0x63, 0x7F, 0x7F, 0x63, 0x63, 0x63}},
-    {'K', {0x63, 0x66, 0x6C, 0x78, 0x78, 0x6C, 0x66, 0x63, 0x63}},
-    {'!', {0x1C, 0x1C, 0x1C, 0x1C, 0x1C, 0x1C, 0x00, 0x1C, 0x1C}},
-}};
-
-[[nodiscard]] const Glyph7x9* find_breaker_glyph(char ch) noexcept {
-    for (const auto& g : kBreakerFont) {
-        if (g.ch == ch) return &g;
-    }
-    return nullptr;
-}
-
-void blend_px(std::vector<u8>& buf, int w, int h, int x, int y, u8 r, u8 g, u8 b, u8 a) noexcept {
-    if (x < 0 || y < 0 || x >= w || y >= h || a == 0u) return;
-    const std::size_t idx = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
-                             static_cast<std::size_t>(x)) * 4u;
-    if (a == 255u || buf[idx + 3u] == 0u) {
-        buf[idx + 0u] = r;
-        buf[idx + 1u] = g;
-        buf[idx + 2u] = b;
-        buf[idx + 3u] = a;
-        return;
-    }
-    const u32 sa = a;
-    const u32 inv = 255u - sa;
-    buf[idx + 0u] = static_cast<u8>((static_cast<u32>(r) * sa + static_cast<u32>(buf[idx + 0u]) * inv) / 255u);
-    buf[idx + 1u] = static_cast<u8>((static_cast<u32>(g) * sa + static_cast<u32>(buf[idx + 1u]) * inv) / 255u);
-    buf[idx + 2u] = static_cast<u8>((static_cast<u32>(b) * sa + static_cast<u32>(buf[idx + 2u]) * inv) / 255u);
-    buf[idx + 3u] = static_cast<u8>(std::min<u32>(255u, sa + (static_cast<u32>(buf[idx + 3u]) * inv) / 255u));
-}
-
-/// Draw italic 2x-scaled XMVSF arcade word with 3D drop shadow, thick black outline,
-/// vertical metallic Capcom gradient, and animated diagonal sheen.
-void draw_xmvsf_word(
-    std::vector<u8>& buf,
-    int w,
-    int h,
-    int x0,
-    int y0,
-    const char* text,
-    bool gold_fire_palette,
-    int age,
-    u8 alpha) noexcept {
-    constexpr int kScale = 2;
-    constexpr int kGlyphW = 7;
-    constexpr int kGlyphH = 9;
-    constexpr int kAdvance = (kGlyphW + 1) * kScale; // 16 px per char
-    const bool impact_flash = (age < 4);
-    const int sheen_pos = (age - 4) * 5; // animated diagonal metallic glint
-
-    auto sample_glyph_bit = [&](int ci, int gx, int gy) noexcept -> bool {
-        if (gx < 0 || gx >= kGlyphW || gy < 0 || gy >= kGlyphH) return false;
-        const Glyph7x9* gl = find_breaker_glyph(text[ci]);
-        if (!gl) return false;
-        return ((gl->rows[static_cast<std::size_t>(gy)] >> (6 - gx)) & 1u) != 0u;
-    };
-
-    // Pass 1: 3D drop shadow (+3, +3) and thick 2px black arcade outline
-    for (int ci = 0; text[ci] != '\0'; ++ci) {
-        const int cx = x0 + ci * kAdvance;
-        for (int gy = 0; gy < kGlyphH; ++gy) {
-            const int slant = (kGlyphH - 1 - gy) / 2; // dynamic right-leaning italic
-            for (int gx = 0; gx < kGlyphW; ++gx) {
-                if (!sample_glyph_bit(ci, gx, gy)) continue;
-                const int px0 = cx + gx * kScale + slant;
-                const int py0 = y0 + gy * kScale;
-
-                // Deep 3D drop shadow
-                const u8 sh_a = static_cast<u8>((static_cast<u32>(alpha) * 200u) / 255u);
-                for (int dy = 0; dy < kScale; ++dy) {
-                    for (int dx = 0; dx < kScale; ++dx) {
-                        blend_px(buf, w, h, px0 + dx + 3, py0 + dy + 3, 6u, 10u, 26u, sh_a);
-                    }
-                }
-
-                // Thick black outline ring around each scaled texel
-                for (int oy = -1; oy <= kScale; ++oy) {
-                    for (int ox = -1; ox <= kScale; ++ox) {
-                        blend_px(buf, w, h, px0 + ox, py0 + oy, 8u, 8u, 16u, alpha);
-                    }
-                }
-            }
-        }
-    }
-
-    // Pass 2: Vibrant Capcom vertical metallic gradient + specular sheen
-    for (int ci = 0; text[ci] != '\0'; ++ci) {
-        const int cx = x0 + ci * kAdvance;
-        for (int gy = 0; gy < kGlyphH; ++gy) {
-            const int slant = (kGlyphH - 1 - gy) / 2;
-            for (int gx = 0; gx < kGlyphW; ++gx) {
-                if (!sample_glyph_bit(ci, gx, gy)) continue;
-                const int px0 = cx + gx * kScale + slant;
-                const int py0 = y0 + gy * kScale;
-
-                for (int dy = 0; dy < kScale; ++dy) {
-                    const int row18 = gy * kScale + dy; // 0..17
-                    u8 r = 255u, g = 255u, b = 255u;
-                    if (impact_flash) {
-                        r = 255u; g = 255u; b = 255u;
-                    } else if (gold_fire_palette) {
-                        // Iconic XMVSF "COMBO" gold -> flame orange -> ruby red gradient
-                        if (row18 <= 2) {
-                            r = 255u; g = 255u; b = 220u; // top highlight
-                        } else if (row18 <= 7) {
-                            r = 255u; g = static_cast<u8>(240 - (row18 - 3) * 8); b = 48u;
-                        } else if (row18 <= 12) {
-                            r = 255u; g = static_cast<u8>(185 - (row18 - 8) * 20); b = 20u;
-                        } else {
-                            r = static_cast<u8>(235 - (row18 - 13) * 14);
-                            g = static_cast<u8>(80 - (row18 - 13) * 12);
-                            b = 18u;
-                        }
-                    } else {
-                        // Electric Advancing-Guard white -> cyan -> sapphire gradient for "BREAK!"
-                        if (row18 <= 2) {
-                            r = 245u; g = 255u; b = 255u;
-                        } else if (row18 <= 7) {
-                            r = static_cast<u8>(140 - (row18 - 3) * 22);
-                            g = 248u;
-                            b = 255u;
-                        } else if (row18 <= 12) {
-                            r = 28u;
-                            g = static_cast<u8>(215 - (row18 - 8) * 22);
-                            b = 255u;
-                        } else {
-                            r = 18u;
-                            g = static_cast<u8>(115 - (row18 - 13) * 14);
-                            b = static_cast<u8>(235 - (row18 - 13) * 12);
-                        }
-                    }
-
-                    for (int dx = 0; dx < kScale; ++dx) {
-                        const int lx = (px0 + dx) - x0;
-                        const int diag = lx + row18;
-                        u8 fr = r, fg = g, fb = b;
-                        if (!impact_flash && std::abs(diag - sheen_pos) <= 5) {
-                            fr = static_cast<u8>(std::min(255, static_cast<int>(r) + 110));
-                            fg = static_cast<u8>(std::min(255, static_cast<int>(g) + 110));
-                            fb = static_cast<u8>(std::min(255, static_cast<int>(b) + 110));
-                        }
-                        blend_px(buf, w, h, px0 + dx, py0 + dy, fr, fg, fb, alpha);
-                    }
-                }
-            }
-        }
-    }
-}
-
-void draw_speed_accent_bars(
-    std::vector<u8>& buf, int w, int h, int x0, int y0, int bar_w, bool from_left, u8 alpha) noexcept {
-    // Sleek angled Capcom arcade speed-lines behind the "COMBO BREAK!" text
-    const u8 bar_a = static_cast<u8>((static_cast<u32>(alpha) * 175u) / 255u);
-    for (int row = 0; row < 3; ++row) {
-        const int y = y0 + row;
-        for (int i = 0; i < bar_w; ++i) {
-            const int x = x0 + i + (2 - row);
-            const int dist = from_left ? (bar_w - 1 - i) : i;
-            const u8 taper_a = static_cast<u8>((static_cast<u32>(bar_a) * static_cast<u32>(dist)) /
-                                               static_cast<u32>(std::max(1, bar_w)));
-            const u8 r = (row == 1) ? 255u : 64u;
-            const u8 g = (row == 1) ? 235u : 230u;
-            const u8 b = (row == 1) ? 96u  : 255u;
-            blend_px(buf, w, h, x, y, r, g, b, taper_a);
-        }
-    }
-}
-
-} // namespace
-
 void ComboBreakerSystem::render_overlay_rgba(
     const MemoryBus& /*bus*/,
     int canvas_w,
@@ -835,14 +651,14 @@ void ComboBreakerSystem::render_overlay_rgba(
         }
 
         // Accent speed-streaks framing the callout
-        draw_speed_accent_bars(out_rgba, canvas_w, canvas_h, base_x - 2, base_y + 17, word2_w + 8, p == 0, alpha);
-        draw_speed_accent_bars(out_rgba, canvas_w, canvas_h, base_x - 4, base_y + 39, word2_w + 4, p == 0, alpha);
+        draw_xmvsf_speed_bars(out_rgba, canvas_w, canvas_h, base_x - 2, base_y + 17, word2_w + 8, p == 0, alpha);
+        draw_xmvsf_speed_bars(out_rgba, canvas_w, canvas_h, base_x - 4, base_y + 39, word2_w + 4, p == 0, alpha);
 
-        // Two-line staggered XMVSF arcade logo:
+        // Two-line staggered XMVSF arcade logo (Spec 022):
         //   COMBO   (gold -> orange -> ruby metallic gradient)
         //   BREAK!  (white -> electric cyan -> sapphire gradient)
-        draw_xmvsf_word(out_rgba, canvas_w, canvas_h, base_x + 8, base_y,      "COMBO",  true,  age, alpha);
-        draw_xmvsf_word(out_rgba, canvas_w, canvas_h, base_x,     base_y + 20, "BREAK!", false, age, alpha);
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, base_x + 8, base_y,      "COMBO",  ArcadeTextPalette::GoldFire,     2, age, alpha);
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, base_x,     base_y + 20, "BREAK!", ArcadeTextPalette::ElectricCyan, 2, age, alpha);
     }
 }
 
