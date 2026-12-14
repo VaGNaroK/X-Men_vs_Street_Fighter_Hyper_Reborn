@@ -1,7 +1,40 @@
 # Changelog — X-Men vs. Street Fighter: Hyper Reborn
 
 Todas as mudanças notáveis deste projeto são documentadas neste arquivo.
-O projeto segue versionamento semântico em fase **Alpha** (`0.1.0-alpha.N`).
+O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
+
+---
+
+## [v0.2.0-alpha.1] — 2026-12-14
+
+### Adicionado
+- **Sistema de Combo Breaker (Spec 021 — `ComboBreakerSystem`):**
+  - Acionado com **`MP + MK`** (`Y + B` / `K + I`) durante *hitstun* ou *juggle* aéreo ao custo de **1 barra de Super** (`+0x214`, sincronizada entre Point e Partner).
+  - Usa a **pose nativa de defesa + animação real de Advancing Guard (`Bank 0x0E`)** e o **sprite nativo do anel verde-ciano da Capcom (`sub_06B7F2`)** em OBJ RAM.
+  - Aplica dano balanceado (`7 HP`, sincronizado com o HUD) quando o atacante não está defendendo e executa um **pushback horizontal estilo Advancing Guard 3P** simétrico nos dois lados da tela (mantendo o controle e a gravidade nativa do oponente sem travar no ar).
+  - Callout animado **`"COMBO BREAK!"`** na lateral dos hits, opção no Menu de Pausa (`COMBO BREAKER: ON / OFF`), CLI (`--combo-breaker on|off`), Launcher e integração completa no **GGPO Rollback (`FullMachineState` + CRC-32)**.
+- **Padrão Oficial de Tipografia Arcade XMVSF (Spec 022 — `arcade_text.hpp`):**
+  - Novo renderizador compartilhado (`draw_xmvsf_arcade_text` + `draw_xmvsf_speed_bars`) em fonte 7×9 bold itálica com contorno preto grosso, sombra 3D, gradientes metálicos `GoldFire` / `ElectricCyan` e brilho especular animado — registrado na Constituição do Projeto (Artigo VII) e em `AGENTS.md`.
+- **`TURBO 2` como velocidade padrão da placa CPS-2 (`0x00FFFCFC = 2`):** pula automaticamente a janela `"GAME SPEED: NORMAL / TURBO"` na tela de seleção de personagens em instalações novas (mantendo respeito a alterações manuais via Test Switch `F2`).
+
+### Melhorado
+- **SF3: 3rd Strike Parry totalmente reformulado:**
+  - Substituída a pose genérica de defesa pelo **sprite de braço estendido do Soco Fraco (`LP`)** da tabela universal CPS-2 (`Bank 0x10` em pé, `0x14` agachado, `0x18` no ar) durante os 12 frames do Parry Freeze.
+  - Substituído o anel de software pelo **sprite nativo da Capcom (`sub_06B7F2`)** + callout estilizado **`"PARRY!"`** / **`"AIR PARRY!"`** / **`"LOW PARRY!"`** / **`"2X/3X PARRY!"`** (Spec 022).
+  - Janelas mais técnicas e autênticas: **Classic `5f` chão / `4f` ar** e **Easy `10f` chão / `8f` ar** (atualizado nos 6 idiomas do Menu de Pausa), com decaimento real por frame e **anti-mash durante o Parry Freeze**.
+- **Tela de Seleção 3v3 redesenhada:**
+  - Cabeçalho **`3V3 TEAM SELECT`** na nova tipografia arcade (Spec 022).
+  - Cards dos 3 personagens elevados para o topo (`y = 2..23`) com o **design angular de raio azul-elétrico da Capcom** (idêntico ao HUD de batalha), números `1 / 2 / 3 / ?` e status `PICK 3RD! / 3V3 READY!` no padrão Spec 022.
+- **Air Dash Universal (`AirDashSystem`):**
+  - Deslocamento horizontal aplicado diretamente em `PosX` (`11 px/f` frente / `10 px/f` trás) para contornar o clamp de `VelX` do pulo/Super Jump nativo do M68k, com diagonais calibradas no padrão Storm/Magneto (`8 px/f` X + `7.0 px/f` Y) e teto seguro no topo da tela.
+  - Restrito estritamente a **3 Socos (`LP+MP+HP`)** ou **`LB`** (removendo disparos acidentais por 2 socos).
+- **Launcher (`xmvsf_launcher.py`):** removida a opção legada `"2-Way (F/B)"` do seletor de Air Dash (mantendo `Off (Arcade)` e `8-Way MvC2`).
+
+### Corrigido
+- **Roll KOF invencível a projéteis (`sub_010FB4`):** zeradas as 4 hurtboxes nativas (`$74..$7B`) durante os *i-frames* (`1..19`) do rolamento para que Hadouken, Yoga Fire, Optic Blast e demais projéteis atravessem o personagem limpo.
+- **Parry em projéteis/beams multi-hit:** não congela mais o corpo do atirador quando `$85 == 0`, corrigindo o loop infinito de Parries no **Messatsu-Gou Hadou** do Akuma (`qcb + 3P`).
+- **Zangief no Team Hyper (Triplo):** corrigido o loop infinito do Spinning Lariat (`L_03C8E6` quando `$259 == 0x0C`) usando `$259 = 0x08` e limpeza completa de `$06/$08/$0A/$A2`.
+- **Paletas do cenário após Team Hyper (Triplo):** backup da CRAM original do estágio (`0x914300`/`0x914360`) agora capturado uma única vez no início calmo do round, evitando que refletores/elementos do cenário fiquem branco-azulados após Triplos em meio a Super Flash.
 
 ---
 
