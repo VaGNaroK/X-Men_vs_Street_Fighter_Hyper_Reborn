@@ -2983,22 +2983,22 @@ int test_air_dash_phase1() {
     ad.pre_frame(bus); ad.post_frame(bus);
     bus.input().p1.right = true;
     bus.input().p1.up = true; // Ignored in 2-Way!
+    const i16 pre_dash_x = static_cast<i16>(bus.read16(0x00FF4000u + 0x0Cu));
     ad.pre_frame(bus);
     CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
     CHECK(ad.player(0).used == 1u);
     CHECK(ad.player(0).dir_x == 1 && ad.player(0).dir_y == 0); // Strictly horizontal in 2-Way
-    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) > 0);
+    CHECK(static_cast<i16>(bus.read16(0x00FF4000u + 0x0Cu)) > pre_dash_x); // True PosX step applied!
     CHECK(bus.read32(0x00FF4000u + 0x1Cu) == 0u);
 
-    // 4. Attack cancel after kCancelMinFrame retains 50% forward velocity AND restores gravity!
+    // 4. Attack cancel after kCancelMinFrame carries forward momentum AND restores gravity!
     ad.post_frame(bus); // elapsed=1
     ad.pre_frame(bus); ad.post_frame(bus); // elapsed=2
     CHECK(bus.read32(0x00FF4000u + 0x20u) == 0u); // Zero gravity during burst
-    const i32 full_vx = static_cast<i32>(bus.read32(0x00FF4000u + 0x14u));
     bus.input().p1.hp = true; // j.HP cancel!
     ad.pre_frame(bus);
     CHECK(ad.player(0).active_frames == 0u);
-    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == full_vx / 2);
+    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) > 0); // Smooth forward carry-over
     CHECK(bus.read32(0x00FF4000u + 0x20u) == 0x0000C000u); // Gravity restored (no mid-air float!)
 
     // 5. 1-per-jump limit: cannot air dash again until landing ($A4 == 0)
@@ -3138,24 +3138,27 @@ int test_air_dash_phase1() {
     ad.reset();
     ad.set_mode(hal::AirDashMode::EightWay);
     setup_p1(0x0012u /* Ryu */, 4u, 0x01u /* facing right */);
+    bus.write16(0x00FF4000u + 0x0Cu, 160u);
     bus.input().p1.right = true;
     bus.input().p1.assist1 = true;
     ad.pre_frame(bus);
-    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x00200000); // kFwdSpeedX (+10.5 px/f)
+    CHECK(static_cast<i16>(bus.read16(0x00FF4000u + 0x0Cu)) == 171); // kFwdStepPx (+11 px/f directly in PosX!)
 
     ad.reset();
     setup_p1(0x0012u, 4u, 0x03u /* facing right + flipped vertically */);
+    bus.write16(0x00FF4000u + 0x0Cu, 160u);
     bus.input().p1.right = true;
     bus.input().p1.assist1 = true;
     ad.pre_frame(bus);
-    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x00200000);
+    CHECK(static_cast<i16>(bus.read16(0x00FF4000u + 0x0Cu)) == 171);
 
     ad.reset();
     setup_p1(0x0012u, 4u, 0x00u /* facing left */);
+    bus.write16(0x00FF4000u + 0x0Cu, 160u);
     bus.input().p1.right = true;
     bus.input().p1.assist1 = true;
     ad.pre_frame(bus);
-    CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x14u)) == 0x001C0000); // kBackSpeedX (+9.5 px/f)
+    CHECK(static_cast<i16>(bus.read16(0x00FF4000u + 0x0Cu)) == 170); // kBackStepPx (+10 px/f directly in PosX!)
 
     // Neutral 8-Way defaults to forward: facing left (bit0=0) with flip bit set -> dash toward -X
     ad.reset();

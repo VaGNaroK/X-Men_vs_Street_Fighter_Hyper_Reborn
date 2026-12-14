@@ -35,14 +35,18 @@ constexpr u32 kOffHurtState     = 0x0006u; // word: control (0 = own control, !=
 constexpr u32 kOffHitstun       = 0x00D5u; // byte: !=0 in hitstun/blockstun (same offset as mvc2/training/secret roster)
 constexpr u32 kOffGroundY       = 0x0254u; // word fighter ground Y (00F08C: MOVE.W $254(A6), D0)
 
-// Spec 014 physics constants (16.16 fixed-point px/frame, explosive Magneto/Storm Turbo 2 parity)
-constexpr i32 kFwdSpeedX        = 0x00200000; // +32.0 px/frame (explosive horizontal forward burst)
-constexpr i32 kBackSpeedX       = 0x001C0000; // +28.0 px/frame (explosive horizontal back burst)
-constexpr i32 kDiagSpeedX       = 0x00168000; // +22.5 px/frame (vector speed sqrt(22.5^2+22.5^2) ~= 31.8 px/f!)
-constexpr i32 kDiagSpeedY       = 0x00168000; // +22.5 px/frame (matches horizontal F/B speed on up/down diagonals)
-constexpr i32 kVertUpSpeedY     = 0x00068000; // 6.5 px/frame upward (controlled height, never leaves top of screen)
-constexpr i32 kVertDownSpeedY   = 0x000B8000; // 11.5 px/frame downward (fast dive)
-constexpr u32 kFallbackGravity  = 0x0000C000u; // Authentic Capcom +0.75 px/frame^2 downward gravity (00F064)
+// Spec 014 physics constants (authentic Magneto/Storm air-dash speed & feel).
+// Horizontal speed is applied directly to PosX each frame (with VelX zeroed during the burst)
+// because Capcom's native jump/super-jump air-control routine clamps/overwrites $14(A6) VelX every frame!
+constexpr i32 kFwdStepPx        = 11;         // +11 px/frame true horizontal forward burst (~132 px over 12f)
+constexpr i32 kBackStepPx       = 10;         // +10 px/frame true horizontal back burst (~110 px over 11f)
+constexpr i32 kDiagStepPx       = 8;          // +8 px/frame horizontal component on diagonals (Storm/Magneto parity)
+constexpr i32 kDiagSpeedY       = 0x00070000; // 7.0 px/frame vertical component on diagonals (Storm/Magneto parity)
+constexpr i32 kVertUpSpeedY     = 0x00060000; // 6.0 px/frame upward (controlled height, never leaves top of screen)
+constexpr i32 kVertDownSpeedY   = 0x000A0000; // 10.0 px/frame downward (crisp dive)
+constexpr i32 kExitCarryVelX    = 0x00038000; // 3.5 px/frame smooth momentum carry-over on dash exit
+constexpr i32 kMaxPlayerSepX    = 305;        // Max CPS-2 camera fighter separation
+constexpr u32 kFallbackGravity  = 0x0000C000u;// Authentic Capcom +0.75 px/frame^2 downward gravity (00F064)
 
 [[nodiscard]] u8 attack_mask_for(const PlayerInput& inp) noexcept {
     u8 m = 0u;
@@ -84,28 +88,60 @@ bool AirDashSystem::has_native_air_dash(u16 char_id2) noexcept {
 }
 
 void AirDashSystem::apply_burst_velocity(MemoryBus& bus, u32 slot_base, const PlayerState& ps) const noexcept {
-    i32 vx = 0;
     i32 vy = 0;
     const bool diagonal = (ps.dir_x != 0 && ps.dir_y != 0);
     // In CPS-2 XMVSF (00F060..00F082), Y increases DOWNWARD:
     //   dir_y > 0 (UP)   -> NEGATIVE vel_y
     //   dir_y < 0 (DOWN) -> POSITIVE vel_y
     if (diagonal) {
-        vx = (ps.dir_x > 0) ? kDiagSpeedX : -kDiagSpeedX;
         vy = (ps.dir_y > 0) ? -kDiagSpeedY : kDiagSpeedY;
-    } else if (ps.dir_x != 0) {
-        const bool is_fwd = is_facing_right(bus, slot_base) ? (ps.dir_x > 0) : (ps.dir_x < 0);
-        const i32 spd = is_fwd ? kFwdSpeedX : kBackSpeedX;
-        vx = (ps.dir_x > 0) ? spd : -spd;
     } else if (ps.dir_y != 0) {
         vy = (ps.dir_y > 0) ? -kVertUpSpeedY : kVertDownSpeedY;
     }
 
-    bus.write32(slot_base + kOffVelX, static_cast<u32>(vx));
+    // Keep VelX/AccX zeroed during burst so Capcom's jump/super-jump air-control doesn't fight our PosX step!
+    bus.write32(slot_base + kOffVelX, 0u);
     bus.write32(slot_base + kOffAccX, 0u);
     bus.write32(slot_base + kOffVelY, static_cast<u32>(vy));
     bus.write32(slot_base + kOffAccY, 0u);
 }
+
+namespace {
+
+void step_horizontal_air_dash_pos(MemoryBus& bus, int p, const AirDashSystem::PlayerState& ps) noexcept {
+    if (ps.dir_x == 0) return;
+    const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
+    const u32 opp_base  = kAddrPointBase[static_cast<std::size_t>(1 - p)];
+    const bool diagonal = (ps.dir_y != 0);
+    const bool is_fwd   = is_facing_right(bus, slot_base) ? (ps.dir_x > 0) : (ps.dir_x < 0);
+    const i32 step_mag  = diagonal ? kDiagStepPx : (is_fwd ? kFwdStepPx : kBackStepPx);
+
+    const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
+    i32 next_x = cur_x + static_cast<i32>(ps.dir_x) * step_mag;
+
+    // Respect stage bounds, opponent separation, and live CPS-2 384px camera edges symmetrically
+    i32 min_x = 0x0038;
+    i32 max_x = 0x05C8;
+    if (bus.read8(opp_base + kOffActive) != 0u) {
+        const i32 opp_x = static_cast<i32>(static_cast<i16>(bus.read16(opp_base + kOffPosX)));
+        min_x = std::max(min_x, opp_x - kMaxPlayerSepX);
+        max_x = std::min(max_x, opp_x + kMaxPlayerSepX);
+    }
+    const u8 cam_layer = bus.read8(slot_base + ram::kOffCamLayer);
+    const u32 cam_base = ram::camera_base_for_layer(cam_layer);
+    const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamX)));
+    const i32 obj_xoffs = static_cast<i32>(bus.ppu().obj_x_offset() & 0x3FFu);
+    const i32 screen_origin_x = (obj_xoffs >= 0 && obj_xoffs <= 128) ? obj_xoffs : 64;
+    if (cam_x >= 0 && cam_x <= 0x0500) {
+        min_x = std::max(min_x, cam_x + screen_origin_x + 24);
+        max_x = std::min(max_x, cam_x + screen_origin_x + 360);
+    }
+
+    next_x = std::clamp(next_x, min_x, max_x);
+    bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
+}
+
+} // namespace
 
 void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
     if (mode_ == AirDashMode::Off) return;
@@ -199,12 +235,16 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 inp.mp = false;
                 inp.hp = false;
             } else if (ps.elapsed >= kCancelMinFrame && rising_atk != 0u) {
-                // Cancel cleanly into air normal/special, retaining 50% horizontal momentum & restoring gravity!
-                const i32 cur_vx = static_cast<i32>(bus.read32(slot_base + kOffVelX));
-                bus.write32(slot_base + kOffVelX, static_cast<u32>(cur_vx / 2));
+                // Cancel cleanly into air normal/special, retaining smooth horizontal momentum & restoring gravity!
+                const i32 carry = (ps.dir_x != 0) ? (ps.dir_x * kExitCarryVelX) : 0;
+                bus.write32(slot_base + kOffVelX, static_cast<u32>(carry));
                 restore_gravity(bus, slot_base, ps);
                 ps.active_frames = 0u;
                 ps.elapsed = 0u;
+            } else {
+                // Advance true horizontal air-dash PosX before M68k step (immune to jump/super-jump VelX clamp!)
+                apply_burst_velocity(bus, slot_base, ps);
+                step_horizontal_air_dash_pos(bus, p, ps);
             }
             ps.prev_dir_x = cur_dir_x;
             ps.prev_dir_y = cur_dir_y;
@@ -293,6 +333,7 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                     inp.hp = false;
                 }
                 apply_burst_velocity(bus, slot_base, ps);
+                step_horizontal_air_dash_pos(bus, p, ps);
             }
         }
 
@@ -342,9 +383,9 @@ void AirDashSystem::post_frame(MemoryBus& bus) noexcept {
         ++ps.elapsed;
         --ps.active_frames;
         if (ps.active_frames == 0u) {
-            // Smooth exit: retain 50% horizontal velocity and RESTORE Capcom's native gravity!
-            const i32 cur_vx = static_cast<i32>(bus.read32(slot_base + kOffVelX));
-            bus.write32(slot_base + kOffVelX, static_cast<u32>(cur_vx / 2));
+            // Smooth exit: carry natural horizontal momentum into fall arc and RESTORE Capcom's native gravity!
+            const i32 carry = (ps.dir_x != 0) ? (ps.dir_x * kExitCarryVelX) : 0;
+            bus.write32(slot_base + kOffVelX, static_cast<u32>(carry));
             restore_gravity(bus, slot_base, ps);
         }
     }
