@@ -3022,13 +3022,24 @@ int test_air_dash_phase1() {
     CHECK(ad.player(0).dir_x == 1 && ad.player(0).dir_y == 1);
     CHECK(static_cast<i32>(bus.read32(0x00FF4000u + 0x1Cu)) < 0); // Upward velocity in CPS-2 is negative!
 
-    // Also verify PP (LP+MP) + Down-Forward diagonal -> POSITIVE vel_y (downward in CPS-2!) & natural gravity restore
+    // 2 punches alone (LP+MP or MP+HP) must NOT trigger Air Dash — strictly 3P (LP+MP+HP) or LB!
     ad.reset();
     setup_p1(0x000Au /* Sabretooth */, 4u);
     bus.input().p1.right = true;
     bus.input().p1.down = true;
     bus.input().p1.lp = true;
     bus.input().p1.mp = true;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames == 0u);
+
+    // Full 3P (LP+MP+HP) + Down-Forward diagonal -> POSITIVE vel_y (downward in CPS-2!) & natural gravity restore
+    ad.reset();
+    setup_p1(0x000Au /* Sabretooth */, 4u);
+    bus.input().p1.right = true;
+    bus.input().p1.down = true;
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    bus.input().p1.hp = true;
     ad.pre_frame(bus);
     CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
     CHECK(!bus.input().p1.lp && !bus.input().p1.mp && !bus.input().p1.hp); // Launch punches swallowed (no accidental j.HP!)
