@@ -26,6 +26,7 @@ class ComboBreakerSystem {
 public:
     static constexpr u8  kGuardPhaseEnd      = 6u;  ///< Frames 1..6: Native Guard pose + Capcom 0x06B7F2 ring sprite
     static constexpr u8  kTotalDefenderFrames = 20u;///< Frames 7..20: Native Bank 0x0E Advancing Guard push animation
+    static constexpr u8  kCalloutFrames      = 56u; ///< Stylish XMVSF "COMBO BREAK!" arcade callout duration
     static constexpr u8  kCooldownFrames     = 16u; ///< Post-breaker cooldown
     static constexpr u8  kSimultaneousWindow = 3u;  ///< Tolerance window for MP+MK press
     static constexpr u16 kBreakerDamageHp    = 14u; ///< Heavy Punch equivalent damage (144 HP scale)
@@ -66,6 +67,7 @@ public:
         u8  timer            = 0u;
         i8  dir_x            = 0;  ///< Direction flying away from defender (+1 right, -1 left)
         i16 vel_y_fp8        = 0;  ///< Vertical velocity in 8.8 fixed point (negative = UP)
+        i16 prev_x           = 0;  ///< Previous frame world X to detect native M68k wall clamp immediately
         u16 ground_y         = 200u;
         u16 fly_kf_count     = 0u;
         u16 fall_kf_count    = 0u;

@@ -242,6 +242,15 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
             const i32 cur_y = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosY)));
             const i32 def_x = static_cast<i32>(static_cast<i16>(bus.read16(def_base + kOffPosX)));
 
+            // Detect if Capcom's native M68k stage/camera wall clamp stopped horizontal movement last frame
+            bool hit_wall = false;
+            if (ls.timer > 1u) {
+                const i32 progressed = (cur_x - static_cast<i32>(ls.prev_x)) * static_cast<i32>(ls.dir_x);
+                if (progressed <= 2) {
+                    hit_wall = true;
+                }
+            }
+
             i32 next_x = cur_x + static_cast<i32>(ls.dir_x) * kLaunchSpeedX;
             ls.vel_y_fp8 = static_cast<i16>(ls.vel_y_fp8 + 96); // gentle gravity (+0.375 px/f^2)
             i32 next_y = cur_y + (static_cast<i32>(ls.vel_y_fp8) >> 8);
@@ -250,10 +259,16 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
             }
             if (next_y < 48) next_y = 48;
 
-            // Detect opposite wall / camera edge impact
-            bool hit_wall = false;
-            const i32 min_sep_x = std::max(0x0038, def_x - kMaxPlayerSepX);
-            const i32 max_sep_x = std::min(0x05C8, def_x + kMaxPlayerSepX);
+            // Detect opposite wall / live stage camera edge impact
+            i32 min_sep_x = std::max(0x0038, def_x - kMaxPlayerSepX);
+            i32 max_sep_x = std::min(0x05C8, def_x + kMaxPlayerSepX);
+            const u8 cam_layer = bus.read8(slot_base + ram::kOffCamLayer);
+            const u32 cam_base = ram::camera_base_for_layer(cam_layer);
+            const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamX)));
+            if (cam_x >= 0 && cam_x <= 0x0500) {
+                min_sep_x = std::max(min_sep_x, cam_x + 28);
+                max_sep_x = std::min(max_sep_x, cam_x + 356);
+            }
             if (ls.dir_x < 0 && next_x <= min_sep_x) {
                 next_x = min_sep_x;
                 hit_wall = true;
@@ -263,20 +278,27 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
             }
             if (ls.timer >= kMaxLaunchFrames) hit_wall = true;
 
-            bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
-            bus.write16(slot_base + kOffPosY, static_cast<u16>(static_cast<i16>(next_y)));
-
-            if (ls.fly_seq_addr != 0u && ls.fly_kf_count > 0u) {
-                const u16 kf = static_cast<u16>((ls.timer / 3u) % ls.fly_kf_count);
-                stamp_sprite_only(bus, slot_base, ls.fly_seq_addr, kf);
-            }
-
             if (hit_wall) {
-                // Bounce immediately off the wall straight into Falling (zero mid-air pause!)
+                // Bounce immediately off the wall straight into Falling on the SAME frame (zero air stall!)
+                const i32 bounce_x = std::clamp(cur_x - static_cast<i32>(ls.dir_x) * 3, 0x0038, 0x05C8);
                 ls.phase = static_cast<u8>(LaunchPhase::Falling);
                 ls.timer = 0u;
-                ls.vel_y_fp8 = 640; // +2.5 px/f immediate downward drop off the wall
+                ls.vel_y_fp8 = 1024; // +4.0 px/f immediate downward drop off the wall
                 ls.wall_vfx_timer = 0u;
+                const i32 drop_y = std::min<i32>(cur_y + 4, static_cast<i32>(ls.ground_y));
+                bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(bounce_x)));
+                bus.write16(slot_base + kOffPosY, static_cast<u16>(static_cast<i16>(drop_y)));
+                if (ls.fall_seq_addr != 0u && ls.fall_kf_count > 0u) {
+                    stamp_sprite_only(bus, slot_base, ls.fall_seq_addr, 0u);
+                }
+            } else {
+                ls.prev_x = static_cast<i16>(cur_x);
+                bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
+                bus.write16(slot_base + kOffPosY, static_cast<u16>(static_cast<i16>(next_y)));
+                if (ls.fly_seq_addr != 0u && ls.fly_kf_count > 0u) {
+                    const u16 kf = static_cast<u16>((ls.timer / 3u) % ls.fly_kf_count);
+                    stamp_sprite_only(bus, slot_base, ls.fly_seq_addr, kf);
+                }
             }
             continue;
         }
@@ -284,7 +306,7 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
         if (phase == LaunchPhase::WallSplat) {
             ls.phase = static_cast<u8>(LaunchPhase::Falling);
             ls.timer = 0u;
-            ls.vel_y_fp8 = 640;
+            ls.vel_y_fp8 = 1024;
             continue;
         }
 
@@ -296,11 +318,11 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
             const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
             const i32 cur_y = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosY)));
             const i32 next_x = std::clamp(cur_x - static_cast<i32>(ls.dir_x) * 2, 0x0038, 0x05C8);
-            ls.vel_y_fp8 = static_cast<i16>(std::min<int>(ls.vel_y_fp8 + 192, 2048));
-            i32 next_y = cur_y + (static_cast<i32>(ls.vel_y_fp8) >> 8);
+            ls.vel_y_fp8 = static_cast<i16>(std::min<int>(ls.vel_y_fp8 + 256, 2816));
+            const i32 next_y = cur_y + (static_cast<i32>(ls.vel_y_fp8) >> 8);
 
             bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
-            if (next_y >= static_cast<i32>(ls.ground_y) || ls.timer >= 30u) {
+            if (next_y >= static_cast<i32>(ls.ground_y) || ls.timer >= 45u) {
                 bus.write16(slot_base + kOffPosY, ls.ground_y);
                 ls.phase = static_cast<u8>(LaunchPhase::Knockdown);
                 ls.timer = 0u;
@@ -385,7 +407,10 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                     }
                     opp_ls.phase = static_cast<u8>(LaunchPhase::Flying);
                     opp_ls.timer = 0u;
-                    opp_ls.vel_y_fp8 = -1152; // -4.5 px/f upward arc
+                    opp_ls.prev_x = static_cast<i16>(bus.read16(opp_base + kOffPosX));
+                    const i32 opp_y = static_cast<i32>(static_cast<i16>(bus.read16(opp_base + kOffPosY)));
+                    // If already high in the air, launch on a flatter arc so they reach the wall & drop cleanly
+                    opp_ls.vel_y_fp8 = (opp_y < static_cast<i32>(opp_ls.ground_y) - 36) ? -512 : -1152;
                 }
 
                 if (ds.frame > kTotalDefenderFrames) {
@@ -498,7 +523,7 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
         ds.facing_dir  = face_right ? 1 : -1;
         ds.saved_acc_y = bus.read32(slot_base + kOffAccY);
         if (ds.saved_acc_y == 0u) ds.saved_acc_y = kFallbackGravity;
-        ds.vfx_timer   = kTotalDefenderFrames;
+        ds.vfx_timer   = kCalloutFrames;
 
         const u32 guard_bank = airborne ? kBankAirGuard : kBankGroundGuard;
         const auto g_info = resolve_rom_anim(bus, char_id2, guard_bank, airborne ? kAnimAirGuard : kAnimStandGuard);
@@ -537,8 +562,11 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                 opp_ls.timer         = 0u;
                 opp_ls.dir_x         = face_right ? 1 : -1;
                 opp_ls.vel_y_fp8     = 0;
-                const u16 gy         = bus.read16(opp_base + kOffGroundY);
-                opp_ls.ground_y      = (gy > 80u && gy < 400u) ? gy : bus.read16(opp_base + kOffPosY);
+                opp_ls.prev_x        = opp_x;
+                const u16 opp_gy     = bus.read16(opp_base + kOffGroundY);
+                const u16 def_gy     = bus.read16(slot_base + kOffGroundY);
+                opp_ls.ground_y      = (opp_gy > 80u && opp_gy < 400u) ? opp_gy
+                                     : (def_gy > 80u && def_gy < 400u) ? def_gy : 200u;
                 opp_ls.fly_seq_addr  = fly_info.seq_addr;
                 opp_ls.fly_kf_count  = fly_info.kf_count;
                 opp_ls.fall_seq_addr = fall_info.seq_addr;
@@ -581,9 +609,194 @@ void ComboBreakerSystem::post_frame(MemoryBus& bus) noexcept {
 }
 
 bool ComboBreakerSystem::needs_overlay() const noexcept {
-    // Visual effect is rendered natively in CPS-2 hardware OBJ RAM via Capcom's sub_06B7F2!
-    return false;
+    if (mode_ == ComboBreakerMode::Off) return false;
+    return defenders_[0].vfx_timer > 0u || defenders_[1].vfx_timer > 0u;
 }
+
+namespace {
+
+// Bold 7x9 arcade block font for XMVSF-style "COMBO BREAK!" side callout
+struct Glyph7x9 {
+    char ch;
+    std::array<u8, 9> rows; // 7-bit wide bitmaps (bit 6 = left, bit 0 = right)
+};
+
+constexpr std::array<Glyph7x9, 9> kBreakerFont = {{
+    {'C', {0x3E, 0x7F, 0x63, 0x60, 0x60, 0x60, 0x63, 0x7F, 0x3E}},
+    {'O', {0x3E, 0x7F, 0x63, 0x63, 0x63, 0x63, 0x63, 0x7F, 0x3E}},
+    {'M', {0x63, 0x77, 0x7F, 0x7F, 0x6B, 0x63, 0x63, 0x63, 0x63}},
+    {'B', {0x7E, 0x7F, 0x63, 0x7E, 0x7E, 0x63, 0x63, 0x7F, 0x7E}},
+    {'R', {0x7E, 0x7F, 0x63, 0x63, 0x7E, 0x7C, 0x66, 0x63, 0x63}},
+    {'E', {0x7F, 0x7F, 0x60, 0x7E, 0x7E, 0x60, 0x60, 0x7F, 0x7F}},
+    {'A', {0x1C, 0x3E, 0x63, 0x63, 0x7F, 0x7F, 0x63, 0x63, 0x63}},
+    {'K', {0x63, 0x66, 0x6C, 0x78, 0x78, 0x6C, 0x66, 0x63, 0x63}},
+    {'!', {0x1C, 0x1C, 0x1C, 0x1C, 0x1C, 0x1C, 0x00, 0x1C, 0x1C}},
+}};
+
+[[nodiscard]] const Glyph7x9* find_breaker_glyph(char ch) noexcept {
+    for (const auto& g : kBreakerFont) {
+        if (g.ch == ch) return &g;
+    }
+    return nullptr;
+}
+
+void blend_px(std::vector<u8>& buf, int w, int h, int x, int y, u8 r, u8 g, u8 b, u8 a) noexcept {
+    if (x < 0 || y < 0 || x >= w || y >= h || a == 0u) return;
+    const std::size_t idx = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) +
+                             static_cast<std::size_t>(x)) * 4u;
+    if (a == 255u || buf[idx + 3u] == 0u) {
+        buf[idx + 0u] = r;
+        buf[idx + 1u] = g;
+        buf[idx + 2u] = b;
+        buf[idx + 3u] = a;
+        return;
+    }
+    const u32 sa = a;
+    const u32 inv = 255u - sa;
+    buf[idx + 0u] = static_cast<u8>((static_cast<u32>(r) * sa + static_cast<u32>(buf[idx + 0u]) * inv) / 255u);
+    buf[idx + 1u] = static_cast<u8>((static_cast<u32>(g) * sa + static_cast<u32>(buf[idx + 1u]) * inv) / 255u);
+    buf[idx + 2u] = static_cast<u8>((static_cast<u32>(b) * sa + static_cast<u32>(buf[idx + 2u]) * inv) / 255u);
+    buf[idx + 3u] = static_cast<u8>(std::min<u32>(255u, sa + (static_cast<u32>(buf[idx + 3u]) * inv) / 255u));
+}
+
+/// Draw italic 2x-scaled XMVSF arcade word with 3D drop shadow, thick black outline,
+/// vertical metallic Capcom gradient, and animated diagonal sheen.
+void draw_xmvsf_word(
+    std::vector<u8>& buf,
+    int w,
+    int h,
+    int x0,
+    int y0,
+    const char* text,
+    bool gold_fire_palette,
+    int age,
+    u8 alpha) noexcept {
+    constexpr int kScale = 2;
+    constexpr int kGlyphW = 7;
+    constexpr int kGlyphH = 9;
+    constexpr int kAdvance = (kGlyphW + 1) * kScale; // 16 px per char
+    const bool impact_flash = (age < 4);
+    const int sheen_pos = (age - 4) * 5; // animated diagonal metallic glint
+
+    auto sample_glyph_bit = [&](int ci, int gx, int gy) noexcept -> bool {
+        if (gx < 0 || gx >= kGlyphW || gy < 0 || gy >= kGlyphH) return false;
+        const Glyph7x9* gl = find_breaker_glyph(text[ci]);
+        if (!gl) return false;
+        return ((gl->rows[static_cast<std::size_t>(gy)] >> (6 - gx)) & 1u) != 0u;
+    };
+
+    // Pass 1: 3D drop shadow (+3, +3) and thick 2px black arcade outline
+    for (int ci = 0; text[ci] != '\0'; ++ci) {
+        const int cx = x0 + ci * kAdvance;
+        for (int gy = 0; gy < kGlyphH; ++gy) {
+            const int slant = (kGlyphH - 1 - gy) / 2; // dynamic right-leaning italic
+            for (int gx = 0; gx < kGlyphW; ++gx) {
+                if (!sample_glyph_bit(ci, gx, gy)) continue;
+                const int px0 = cx + gx * kScale + slant;
+                const int py0 = y0 + gy * kScale;
+
+                // Deep 3D drop shadow
+                const u8 sh_a = static_cast<u8>((static_cast<u32>(alpha) * 200u) / 255u);
+                for (int dy = 0; dy < kScale; ++dy) {
+                    for (int dx = 0; dx < kScale; ++dx) {
+                        blend_px(buf, w, h, px0 + dx + 3, py0 + dy + 3, 6u, 10u, 26u, sh_a);
+                    }
+                }
+
+                // Thick black outline ring around each scaled texel
+                for (int oy = -1; oy <= kScale; ++oy) {
+                    for (int ox = -1; ox <= kScale; ++ox) {
+                        blend_px(buf, w, h, px0 + ox, py0 + oy, 8u, 8u, 16u, alpha);
+                    }
+                }
+            }
+        }
+    }
+
+    // Pass 2: Vibrant Capcom vertical metallic gradient + specular sheen
+    for (int ci = 0; text[ci] != '\0'; ++ci) {
+        const int cx = x0 + ci * kAdvance;
+        for (int gy = 0; gy < kGlyphH; ++gy) {
+            const int slant = (kGlyphH - 1 - gy) / 2;
+            for (int gx = 0; gx < kGlyphW; ++gx) {
+                if (!sample_glyph_bit(ci, gx, gy)) continue;
+                const int px0 = cx + gx * kScale + slant;
+                const int py0 = y0 + gy * kScale;
+
+                for (int dy = 0; dy < kScale; ++dy) {
+                    const int row18 = gy * kScale + dy; // 0..17
+                    u8 r = 255u, g = 255u, b = 255u;
+                    if (impact_flash) {
+                        r = 255u; g = 255u; b = 255u;
+                    } else if (gold_fire_palette) {
+                        // Iconic XMVSF "COMBO" gold -> flame orange -> ruby red gradient
+                        if (row18 <= 2) {
+                            r = 255u; g = 255u; b = 220u; // top highlight
+                        } else if (row18 <= 7) {
+                            r = 255u; g = static_cast<u8>(240 - (row18 - 3) * 8); b = 48u;
+                        } else if (row18 <= 12) {
+                            r = 255u; g = static_cast<u8>(185 - (row18 - 8) * 20); b = 20u;
+                        } else {
+                            r = static_cast<u8>(235 - (row18 - 13) * 14);
+                            g = static_cast<u8>(80 - (row18 - 13) * 12);
+                            b = 18u;
+                        }
+                    } else {
+                        // Electric Advancing-Guard white -> cyan -> sapphire gradient for "BREAK!"
+                        if (row18 <= 2) {
+                            r = 245u; g = 255u; b = 255u;
+                        } else if (row18 <= 7) {
+                            r = static_cast<u8>(140 - (row18 - 3) * 22);
+                            g = 248u;
+                            b = 255u;
+                        } else if (row18 <= 12) {
+                            r = 28u;
+                            g = static_cast<u8>(215 - (row18 - 8) * 22);
+                            b = 255u;
+                        } else {
+                            r = 18u;
+                            g = static_cast<u8>(115 - (row18 - 13) * 14);
+                            b = static_cast<u8>(235 - (row18 - 13) * 12);
+                        }
+                    }
+
+                    for (int dx = 0; dx < kScale; ++dx) {
+                        const int lx = (px0 + dx) - x0;
+                        const int diag = lx + row18;
+                        u8 fr = r, fg = g, fb = b;
+                        if (!impact_flash && std::abs(diag - sheen_pos) <= 5) {
+                            fr = static_cast<u8>(std::min(255, static_cast<int>(r) + 110));
+                            fg = static_cast<u8>(std::min(255, static_cast<int>(g) + 110));
+                            fb = static_cast<u8>(std::min(255, static_cast<int>(b) + 110));
+                        }
+                        blend_px(buf, w, h, px0 + dx, py0 + dy, fr, fg, fb, alpha);
+                    }
+                }
+            }
+        }
+    }
+}
+
+void draw_speed_accent_bars(
+    std::vector<u8>& buf, int w, int h, int x0, int y0, int bar_w, bool from_left, u8 alpha) noexcept {
+    // Sleek angled Capcom arcade speed-lines behind the "COMBO BREAK!" text
+    const u8 bar_a = static_cast<u8>((static_cast<u32>(alpha) * 175u) / 255u);
+    for (int row = 0; row < 3; ++row) {
+        const int y = y0 + row;
+        for (int i = 0; i < bar_w; ++i) {
+            const int x = x0 + i + (2 - row);
+            const int dist = from_left ? (bar_w - 1 - i) : i;
+            const u8 taper_a = static_cast<u8>((static_cast<u32>(bar_a) * static_cast<u32>(dist)) /
+                                               static_cast<u32>(std::max(1, bar_w)));
+            const u8 r = (row == 1) ? 255u : 64u;
+            const u8 g = (row == 1) ? 235u : 230u;
+            const u8 b = (row == 1) ? 96u  : 255u;
+            blend_px(buf, w, h, x, y, r, g, b, taper_a);
+        }
+    }
+}
+
+} // namespace
 
 void ComboBreakerSystem::render_overlay_rgba(
     const MemoryBus& /*bus*/,
@@ -595,6 +808,41 @@ void ComboBreakerSystem::render_overlay_rgba(
     const std::size_t needed = static_cast<std::size_t>(canvas_w) * static_cast<std::size_t>(canvas_h) * 4u;
     if (clear_canvas || out_rgba.size() != needed) {
         out_rgba.assign(needed, 0u);
+    }
+    if (!needs_overlay()) return;
+
+    const int ox = (canvas_w - kCps2NativeWidth) / 2;
+
+    for (int p = 0; p < 2; ++p) {
+        const auto& ds = defenders_[static_cast<std::size_t>(p)];
+        if (ds.vfx_timer == 0u) continue;
+
+        const int age = static_cast<int>(kCalloutFrames) - static_cast<int>(ds.vfx_timer);
+        const u8 alpha = (ds.vfx_timer < 12u)
+            ? static_cast<u8>((static_cast<u32>(ds.vfx_timer) * 255u) / 12u)
+            : 255u;
+
+        // Snappy 6-frame arcade slide-in from the player's side edge (where hit counter sits)
+        const int slide = (age < 6) ? ((6 - age) * (6 - age) * 2) : 0;
+        const int word2_w = 6 * 16 + 4; // "BREAK!" = 6 glyphs * 16px + italic slant
+        const int base_y = 66;          // Right in XMVSF's side hit-counter zone (below 3v3 life bars)
+
+        int base_x = 0;
+        if (p == 0) {
+            base_x = ox + 12 - slide;
+        } else {
+            base_x = ox + kCps2NativeWidth - 12 - word2_w + slide;
+        }
+
+        // Accent speed-streaks framing the callout
+        draw_speed_accent_bars(out_rgba, canvas_w, canvas_h, base_x - 2, base_y + 17, word2_w + 8, p == 0, alpha);
+        draw_speed_accent_bars(out_rgba, canvas_w, canvas_h, base_x - 4, base_y + 39, word2_w + 4, p == 0, alpha);
+
+        // Two-line staggered XMVSF arcade logo:
+        //   COMBO   (gold -> orange -> ruby metallic gradient)
+        //   BREAK!  (white -> electric cyan -> sapphire gradient)
+        draw_xmvsf_word(out_rgba, canvas_w, canvas_h, base_x + 8, base_y,      "COMBO",  true,  age, alpha);
+        draw_xmvsf_word(out_rgba, canvas_w, canvas_h, base_x,     base_y + 20, "BREAK!", false, age, alpha);
     }
 }
 

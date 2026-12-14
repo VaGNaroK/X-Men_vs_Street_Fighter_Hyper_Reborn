@@ -304,6 +304,7 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
             append_raw(&l.timer, sizeof(l.timer));
             append_raw(&l.dir_x, sizeof(l.dir_x));
             append_raw(&l.vel_y_fp8, sizeof(l.vel_y_fp8));
+            append_raw(&l.prev_x, sizeof(l.prev_x));
             append_raw(&l.ground_y, sizeof(l.ground_y));
             append_raw(&l.fly_kf_count, sizeof(l.fly_kf_count));
             append_raw(&l.fall_kf_count, sizeof(l.fall_kf_count));
