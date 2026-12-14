@@ -207,7 +207,7 @@ def build_runtime_command(
         cmd.append("--training")
     if free_play:
         cmd.append("--free-play")
-    if air_dash_mode in ("off", "2way", "8way"):
+    if air_dash_mode in ("off", "8way"):
         cmd.extend(["--air-dash", air_dash_mode])
     if roll_mode in ("off", "classic", "kof"):
         cmd.extend(["--roll", roll_mode])
@@ -541,7 +541,7 @@ def launch_gui() -> int:
 
     air_dash_seg = ctk.CTkSegmentedButton(
         opt_row2,
-        values=["Off (Arcade)", "2-Way (F/B)", "8-Way MvC2"],
+        values=["Off (Arcade)", "8-Way MvC2"],
         fg_color=INPUT,
         selected_color=BLUE,
         selected_hover_color=BLUE_H,
@@ -743,7 +743,7 @@ def launch_gui() -> int:
         if not ready:
             messagebox.showwarning("Nao esta pronto", msg)
             return
-        ad_map = {"Off (Arcade)": "off", "2-Way (F/B)": "2way", "8-Way MvC2": "8way"}
+        ad_map = {"Off (Arcade)": "off", "8-Way MvC2": "8way"}
         rl_map = {"Off": "off", "Classic": "classic", "KOF+Guard": "kof"}
         cmd = build_runtime_command(
             paths,
