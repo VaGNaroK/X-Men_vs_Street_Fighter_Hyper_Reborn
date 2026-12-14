@@ -35,11 +35,11 @@ constexpr u32 kOffHurtState     = 0x0006u; // word: control (0 = own control, !=
 constexpr u32 kOffHitstun       = 0x00D5u; // byte: !=0 in hitstun/blockstun (same offset as mvc2/training/secret roster)
 constexpr u32 kOffGroundY       = 0x0254u; // word fighter ground Y (00F08C: MOVE.W $254(A6), D0)
 
-// Spec 014 physics constants (16.16 fixed-point px/frame, high-speed Magneto/Storm Turbo 2 parity)
-constexpr i32 kFwdSpeedX        = 0x001C0000; // +28.0 px/frame (fast horizontal forward burst)
-constexpr i32 kBackSpeedX       = 0x00180000; // +24.0 px/frame (fast horizontal back burst)
-constexpr i32 kDiagSpeedX       = 0x000C0000; // +12.0 px/frame (unchanged diagonals)
-constexpr i32 kDiagSpeedY       = 0x00098000; // 9.5 px/frame (unchanged diagonals)
+// Spec 014 physics constants (16.16 fixed-point px/frame, explosive Magneto/Storm Turbo 2 parity)
+constexpr i32 kFwdSpeedX        = 0x00200000; // +32.0 px/frame (explosive horizontal forward burst)
+constexpr i32 kBackSpeedX       = 0x001C0000; // +28.0 px/frame (explosive horizontal back burst)
+constexpr i32 kDiagSpeedX       = 0x00168000; // +22.5 px/frame (vector speed sqrt(22.5^2+22.5^2) ~= 31.8 px/f!)
+constexpr i32 kDiagSpeedY       = 0x00168000; // +22.5 px/frame (matches horizontal F/B speed on up/down diagonals)
 constexpr i32 kVertUpSpeedY     = 0x00068000; // 6.5 px/frame upward (controlled height, never leaves top of screen)
 constexpr i32 kVertDownSpeedY   = 0x000B8000; // 11.5 px/frame downward (fast dive)
 constexpr u32 kFallbackGravity  = 0x0000C000u; // Authentic Capcom +0.75 px/frame^2 downward gravity (00F064)
@@ -321,8 +321,8 @@ void AirDashSystem::post_frame(MemoryBus& bus) noexcept {
         const i16 pos_y    = static_cast<i16>(bus.read16(slot_base + kOffPosY));
         const i16 ground_y = static_cast<i16>(bus.read16(slot_base + kOffGroundY));
         const bool hit_floor = (ps.dir_y < 0 && ground_y > 0 && pos_y + 8 >= ground_y);
-        // Prevent pure-upward air dash from flying off the top of the screen
-        const bool hit_ceiling = (ps.dir_y > 0 && ps.dir_x == 0 && pos_y <= 64);
+        // Prevent upward or up-diagonal air dash from flying off the top of the screen
+        const bool hit_ceiling = (ps.dir_y > 0 && pos_y <= ((ps.dir_x == 0) ? 64 : 52));
 
         if (!is_airborne_state(air_state) || hurt != 0u || hitstun != 0u ||
             action == 0x2Au || action == 0x1Eu || action == 0x22u ||
