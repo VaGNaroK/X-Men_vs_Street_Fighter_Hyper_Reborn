@@ -67,7 +67,6 @@ constexpr u32 kOffActionSubFlag               = 0x00A2u;
 constexpr u32 kOffPosture                     = 0x00A4u;
 constexpr u32 kOffHitstun                     = 0x00D5u;
 constexpr u32 kOffInvulnFlag                  = 0x00F6u;
-constexpr u32 kOffInvulnTimer                 = 0x0106u; // Capcom native hit/projectile invulnerability timer (010792)
 constexpr u32 kOffFighterHp                   = 0x0210u;
 constexpr u32 kOffSuperLevel                  = 0x0214u;
 constexpr u32 kOffGroundY                     = 0x0254u;
@@ -139,7 +138,6 @@ void restore_standing_idle(MemoryBus& bus, u32 slot_base) noexcept {
     bus.write8(slot_base + kOffHitstun, 0u);
     bus.write8(slot_base + kOffCanBeHit, 0x80u);
     bus.write16(slot_base + kOffInvulnFlag, 0u);
-    bus.write8(slot_base + kOffInvulnTimer, 0u);
 
     const u16 cid2 = bus.read16(slot_base + kOffCharId2);
     const auto idle_info = resolve_rom_anim(bus, cid2, kBankIdle, kAnimIdle);
@@ -310,7 +308,6 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                         bus.write32(slot_base + kOffAccY, ds.saved_acc_y != 0u ? ds.saved_acc_y : kFallbackGravity);
                         bus.write8(slot_base + kOffCanBeHit, 0x80u);
                         bus.write16(slot_base + kOffInvulnFlag, 0u);
-                        bus.write8(slot_base + kOffInvulnTimer, 0u);
                         bus.write16(slot_base + kOffAnimTimer, 1u);
                     } else {
                         restore_standing_idle(bus, slot_base);
@@ -335,7 +332,6 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                 bus.write16(slot_base + kOffAttackBox1, 0u);
                 bus.write8(slot_base + kOffCanBeHit, 0x00u);
                 bus.write16(slot_base + kOffInvulnFlag, 1u);
-                bus.write8(slot_base + kOffInvulnTimer, 2u);
 
                 if (ds.frame <= kGuardPhaseEnd) {
                     if (ds.guard_seq_addr != 0u && ds.guard_kf_count > 0u) {
@@ -434,7 +430,6 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
         bus.write32(slot_base + kOffAccY, 0u);
         bus.write8(slot_base + kOffCanBeHit, 0x00u);
         bus.write16(slot_base + kOffInvulnFlag, 1u);
-        bus.write8(slot_base + kOffInvulnTimer, 2u);
         if (ds.guard_seq_addr != 0u) {
             stamp_sprite_only(bus, slot_base, ds.guard_seq_addr, 0u);
         }
@@ -486,7 +481,6 @@ void ComboBreakerSystem::post_frame(MemoryBus& bus) noexcept {
         if (defenders_[static_cast<std::size_t>(p)].active != 0u) {
             bus.write8(slot_base + kOffCanBeHit, 0x00u);
             bus.write16(slot_base + kOffInvulnFlag, 1u);
-            bus.write8(slot_base + kOffInvulnTimer, 2u);
             bus.write16(slot_base + kOffAttackBox0, 0u);
             bus.write16(slot_base + kOffAttackBox1, 0u);
         }
