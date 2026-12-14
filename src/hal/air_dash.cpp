@@ -44,7 +44,9 @@ constexpr i32 kDiagStepPx       = 8;          // +8 px/frame horizontal componen
 constexpr i32 kDiagSpeedY       = 0x00070000; // 7.0 px/frame vertical component on diagonals (Storm/Magneto parity)
 constexpr i32 kVertUpSpeedY     = 0x00060000; // 6.0 px/frame upward (controlled height, never leaves top of screen)
 constexpr i32 kVertDownSpeedY   = 0x000A0000; // 10.0 px/frame downward (crisp dive)
-constexpr i32 kExitCarryVelX    = 0x00038000; // 3.5 px/frame smooth momentum carry-over on dash exit
+constexpr i32 kExitCarryVelX    = 0x00038000; // 3.5 px/frame smooth momentum carry-over on natural dash exit
+constexpr i32 kCancelCarryVelX  = 0x00018000; // 1.5 px/frame tight carry-over on attack cancel (stays aligned for air combos)
+constexpr i32 kCancelHopVelY    = 0x00030000; // -3.0 px/frame subtle air-combo hang time when cancelling horiz air dash
 constexpr i32 kMaxPlayerSepX    = 305;        // Max CPS-2 camera fighter separation
 constexpr u32 kFallbackGravity  = 0x0000C000u;// Authentic Capcom +0.75 px/frame^2 downward gravity (00F064)
 
@@ -230,9 +232,13 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 inp.mp = false;
                 inp.hp = false;
             } else if (ps.elapsed >= kCancelMinFrame && rising_atk != 0u) {
-                // Cancel cleanly into air normal/special, retaining smooth horizontal momentum & restoring gravity!
-                const i32 carry = (ps.dir_x != 0) ? (ps.dir_x * kExitCarryVelX) : 0;
+                // Cancel cleanly into air normal/special: tight horizontal carry-over + subtle hang-time hop
+                // on horizontal air dashes so follow-up air normals connect smoothly before falling!
+                const i32 carry = (ps.dir_x != 0) ? (ps.dir_x * kCancelCarryVelX) : 0;
                 bus.write32(slot_base + kOffVelX, static_cast<u32>(carry));
+                if (ps.dir_y == 0) {
+                    bus.write32(slot_base + kOffVelY, static_cast<u32>(-kCancelHopVelY));
+                }
                 restore_gravity(bus, slot_base, ps);
                 ps.active_frames = 0u;
                 ps.elapsed = 0u;
