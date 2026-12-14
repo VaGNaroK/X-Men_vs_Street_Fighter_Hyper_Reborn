@@ -386,61 +386,6 @@ const std::array<u8, 7>& glyph5(char raw) noexcept {
     return kMvcFont[0].rows;
 }
 
-struct Col4 { u8 r, g, b, a; };
-
-void put_px(std::vector<u8>& buf, int w, int h, int x, int y, Col4 c) noexcept {
-    if (x < 0 || y < 0 || x >= w || y >= h || c.a == 0u) return;
-    const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 4u;
-    if (c.a == 255u || buf[off + 3u] == 0u) {
-        buf[off + 0u] = c.r;
-        buf[off + 1u] = c.g;
-        buf[off + 2u] = c.b;
-        buf[off + 3u] = c.a;
-        return;
-    }
-    const u32 sa = c.a;
-    const u32 inv = 255u - sa;
-    buf[off + 0u] = static_cast<u8>((c.r * sa + buf[off + 0u] * inv) / 255u);
-    buf[off + 1u] = static_cast<u8>((c.g * sa + buf[off + 1u] * inv) / 255u);
-    buf[off + 2u] = static_cast<u8>((c.b * sa + buf[off + 2u] * inv) / 255u);
-    buf[off + 3u] = static_cast<u8>(std::min<u32>(255u, sa + (buf[off + 3u] * inv) / 255u));
-}
-
-void fill_rect(std::vector<u8>& buf, int w, int h, int x0, int y0, int rw, int rh, Col4 c) noexcept {
-    const int x1 = std::min(w, x0 + rw);
-    const int y1 = std::min(h, y0 + rh);
-    for (int y = std::max(0, y0); y < y1; ++y) {
-        for (int x = std::max(0, x0); x < x1; ++x) {
-            put_px(buf, w, h, x, y, c);
-        }
-    }
-}
-
-void stroke_rect(std::vector<u8>& buf, int w, int h, int x0, int y0, int rw, int rh, Col4 c) noexcept {
-    fill_rect(buf, w, h, x0, y0, rw, 1, c);
-    fill_rect(buf, w, h, x0, y0 + rh - 1, rw, 1, c);
-    fill_rect(buf, w, h, x0, y0, 1, rh, c);
-    fill_rect(buf, w, h, x0 + rw - 1, y0, 1, rh, c);
-}
-
-void draw_str5(std::vector<u8>& buf, int w, int h, int x, int y, const std::string& s, Col4 fg) noexcept {
-    int cx = x;
-    const Col4 sh{6, 10, 22, 235};
-    for (char ch : s) {
-        const auto& rows = glyph5(ch);
-        for (int ry = 0; ry < 7; ++ry) {
-            const u8 bits = rows[static_cast<std::size_t>(ry)];
-            for (int rx = 0; rx < 5; ++rx) {
-                if ((bits & (0x10u >> rx)) != 0u) {
-                    put_px(buf, w, h, cx + rx + 1, y + ry + 1, sh);
-                    put_px(buf, w, h, cx + rx, y + ry, fg);
-                }
-            }
-        }
-        cx += 6;
-    }
-}
-
 void trace_fighter_slot(u64 frame, const MemoryBus& bus, u32 slot) noexcept {
     if (!debug::trace_wants(debug::TraceKind::Fighter)) return;
     debug::FighterSnapshot f{};
@@ -2331,27 +2276,42 @@ void Mvc2TeamSystem::render_overlay_rgba(
 
         for (int p = 0; p < 2; ++p) {
             const auto& tm = state_.teams[static_cast<std::size_t>(p)];
+            constexpr int kCardStep = 38;
+            constexpr int kCardW    = 36;
+            constexpr int kCardY    = 2;
+            const int strip_x0 = (p == 0) ? (ox + 2) : (ox + kCps2NativeWidth - (kCardStep * 2 + kCardW) - 2);
+
+            // Stylish Spec 022 numbers ('1', '2', '3') & '?' badges on the raised lightning-slash cards
+            if (tm.pick3_stage > 0u || tm.members[0].char_id != 0u) {
+                for (int slot = 0; slot < 3; ++slot) {
+                    const bool filled = (slot == 0 && tm.pick3_stage >= 1u) ||
+                                        (slot == 1 && tm.pick3_stage >= 1u) ||
+                                        (slot == 2 && tm.pick3_stage >= 3u);
+                    const int cx0 = strip_x0 + slot * kCardStep;
+                    const char num_str[2] = {static_cast<char>('1' + slot), '\0'};
+                    const bool active_pick3 = (slot == 2 && tm.pick3_stage == 2u);
+                    const auto num_pal = active_pick3 ? ArcadeTextPalette::GoldFire : ArcadeTextPalette::ElectricCyan;
+                    draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, cx0 + 4, kCardY + 2, num_str, num_pal, 1, -1, 255u);
+                    if (!filled) {
+                        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, cx0 + 16, kCardY + 7, "?",
+                                               active_pick3 ? ArcadeTextPalette::GoldFire : ArcadeTextPalette::ElectricCyan,
+                                               1, -1, 255u);
+                    }
+                }
+            }
+
             if (tm.pick3_stage == 0u) continue;
 
-            // Compact status pill directly beneath the 3 native ROM portrait cards (y=14..37)
-            // so the bottom row of the 16-character grid stays 100% unobstructed!
-            const int bx = (p == 0) ? (ox + 6) : (ox + kCps2NativeWidth - 120);
-            const int by = 40;
-            constexpr int kBw = 114;
-            constexpr int kBh = 11;
-            fill_rect(out_rgba, canvas_w, canvas_h, bx, by, kBw, kBh, Col4{10, 18, 44, 224});
-            const Col4 brd = (tm.dup_warn_timer > 0u)
-                ? Col4{255, 96, 96, 255}
-                : ((tm.pick3_stage == 2u) ? Col4{255, 212, 56, 255} : Col4{118, 255, 176, 240});
-            stroke_rect(out_rgba, canvas_w, canvas_h, bx, by, kBw, kBh, brd);
-
-            if (tm.dup_warn_timer > 0u) {
-                draw_str5(out_rgba, canvas_w, canvas_h, bx + 6, by + 2, "PICK OTHER 3RD!", Col4{255, 96, 96, 255});
-            } else if (tm.pick3_stage == 2u) {
-                draw_str5(out_rgba, canvas_w, canvas_h, bx + 6, by + 2, "PICK 3RD FIGHTER!", Col4{255, 236, 92, 255});
-            } else {
-                draw_str5(out_rgba, canvas_w, canvas_h, bx + 12, by + 2, "3V3 TEAM READY!", Col4{118, 255, 176, 255});
-            }
+            // Stylish Spec 022 status callout directly beneath the raised lightning-slash cards (y=26)
+            const int by = 26;
+            const char* status_txt = (tm.dup_warn_timer > 0u) ? "PICK OTHER!"
+                                   : ((tm.pick3_stage == 2u) ? "PICK 3RD!" : "3V3 READY!");
+            const auto status_pal = (tm.dup_warn_timer > 0u || tm.pick3_stage == 2u)
+                ? ArcadeTextPalette::GoldFire : ArcadeTextPalette::ElectricCyan;
+            const int tw = measure_xmvsf_arcade_text_w(status_txt, 1);
+            const int tx = (p == 0) ? (ox + 6) : (ox + kCps2NativeWidth - 6 - tw);
+            draw_xmvsf_speed_bars(out_rgba, canvas_w, canvas_h, tx - 3, by + 9, tw + 6, p == 0, 225u);
+            draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, tx, by, status_txt, status_pal, 1, -1, 255u);
         }
         return;
     }
@@ -2545,23 +2505,19 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             live_pal[static_cast<std::size_t>(kPalSelectFrame) * 16u + i] = kSelectFramePal[i];
         }
 
-        const auto draw_card_glyph = [&](int gx, int gy, char ch, u8 fg_c) noexcept {
-            const auto& rows = glyph5(ch);
-            for (int ry = 0; ry < 7; ++ry) {
-                const u8 bits = rows[static_cast<std::size_t>(ry)];
-                for (int rx = 0; rx < 5; ++rx) {
-                    if ((bits & (0x10u >> rx)) != 0u) {
-                        put_fb_raw(gx + rx + 1, gy + ry + 1, kPalSelectFrame, 2u);
-                        put_fb_raw(gx + rx,     gy + ry,     kPalSelectFrame, fg_c);
-                    }
-                }
-            }
-        };
+        constexpr int kCardW    = 36;
+        constexpr int kCardH    = 22;
+        constexpr int kCardStep = 38;
+        constexpr int kCardY    = 2;
 
-        constexpr int kCardW = 36;
-        constexpr int kCardH = 24;
-        constexpr int kCardGap = 3;
-        constexpr int kCardY = 14;
+        // Iconic Capcom XMVSF lightning-slash trapezoid geometry (matching Battle HUD boxchar2.png!)
+        auto slash_span = [&](int iy, int& out_l, int& out_r) noexcept {
+            // Slanted parallelogram with classic mid-height lightning step (iy == 10)
+            const int l_off = (iy < 10) ? (4 - iy / 2) : (2 - (iy - 10) / 3);
+            const int r_off = (iy < 10) ? (iy / 2)     : (2 + (iy - 10) / 2);
+            out_l = std::max(0, l_off);
+            out_r = std::min(kCardW - 1, (kCardW - 1) - r_off);
+        };
 
         for (int p = 0; p < 2; ++p) {
             const u8 pbit = static_cast<u8>(1u << p);
@@ -2571,7 +2527,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             const u32 cur_base = kAddrCursorBase[static_cast<std::size_t>(p)];
             const u8 locked_count = bus.read8(cur_base + 0x03u);
 
-            const int strip_x0 = (p == 0) ? (ox + 6) : (ox + kCps2NativeWidth - (kCardW * 3 + kCardGap * 2) - 6);
+            const int strip_x0 = (p == 0) ? (ox + 2) : (ox + kCps2NativeWidth - (kCardStep * 2 + kCardW) - 2);
 
             for (int slot = 0; slot < 3; ++slot) {
                 bool filled = false;
@@ -2597,7 +2553,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                     }
                 }
 
-                const int cx0 = strip_x0 + slot * (kCardW + kCardGap);
+                const int cx0 = strip_x0 + slot * kCardStep;
                 const u8 bg_c = filled ? 0u : 1u;
                 u8 brd_c = 7u;
                 if (tm.pick3_stage >= 3u) {
@@ -2608,13 +2564,33 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                     brd_c = 3u; // Locked pick -> cyan!
                 }
 
-                // Fill card backdrop + 1px black outer shadow + 1px accent border
-                for (int dy = 0; dy < kCardH; ++dy) {
-                    for (int dx = 0; dx < kCardW; ++dx) {
-                        const bool is_outer = (dx == 0 || dx == kCardW - 1 || dy == 0 || dy == kCardH - 1);
-                        const bool is_inner = (dx == 1 || dx == kCardW - 2 || dy == 1 || dy == kCardH - 2);
-                        const u8 c = is_outer ? 2u : (is_inner ? brd_c : bg_c);
-                        put_fb_raw(cx0 + dx, kCardY + dy, kPalSelectFrame, c);
+                // Fill Capcom lightning-slash polygon with royal-blue backdrop + crisp 2px black drop-shadow
+                for (int iy = 0; iy < kCardH; ++iy) {
+                    int lx = 0, rx = 0;
+                    slash_span(iy, lx, rx);
+                    const int xl = (p == 0) ? lx : (kCardW - 1 - rx);
+                    const int xr = (p == 0) ? rx : (kCardW - 1 - lx);
+                    const int y  = kCardY + iy;
+                    const bool top_bot = (iy == 0 || iy == kCardH - 1);
+
+                    // Outer black outline & 2px diagonal drop-shadow on leading slash edge
+                    put_fb_raw(cx0 + xl - 1, y, kPalSelectFrame, 2u);
+                    put_fb_raw(cx0 + xr + 1, y, kPalSelectFrame, 2u);
+                    put_fb_raw(cx0 + xr + 2, y, kPalSelectFrame, 2u);
+
+                    for (int x = xl; x <= xr; ++x) {
+                        const bool is_edge = top_bot || (x == xl) || (x == xr);
+                        put_fb_raw(cx0 + x, y, kPalSelectFrame, is_edge ? brd_c : bg_c);
+                    }
+                }
+                // Crisp 1px black bottom shadow under the lightning polygon
+                {
+                    int lx = 0, rx = 0;
+                    slash_span(kCardH - 1, lx, rx);
+                    const int xl = (p == 0) ? lx : (kCardW - 1 - rx);
+                    const int xr = (p == 0) ? rx : (kCardW - 1 - lx);
+                    for (int x = xl; x <= xr + 1; ++x) {
+                        put_fb_raw(cx0 + x, kCardY + kCardH, kPalSelectFrame, 2u);
                     }
                 }
 
@@ -2628,31 +2604,29 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                         col_tiles[col] = kHudPortTileBase + static_cast<u32>(bus.read16(tbl_addr + col * 2u));
                     }
 
-                    // Blit 48x32 ROM portrait cleanly scaled into the 32x20 interior of the card!
-                    constexpr int kInW = kCardW - 4; // 32px
-                    constexpr int kInH = kCardH - 4; // 20px
+                    // Blit 48x32 ROM portrait clipped cleanly inside the lightning-slash polygon!
+                    constexpr int kInH = kCardH - 2; // 20px
                     for (int fy = 0; fy < kInH; ++fy) {
+                        const int iy = fy + 1;
+                        int lx = 0, rx = 0;
+                        slash_span(iy, lx, rx);
+                        const int xl = ((p == 0) ? lx : (kCardW - 1 - rx)) + 1;
+                        const int xr = ((p == 0) ? rx : (kCardW - 1 - lx)) - 1;
                         const int sy = std::min(31, 2 + (fy * 28) / kInH);
                         const u32 row = static_cast<u32>(sy >> 4);
-                        for (int fx = 0; fx < kInW; ++fx) {
-                            const int sx_raw = std::min(47, 2 + (fx * 44) / kInW);
+                        for (int x = xl; x <= xr; ++x) {
+                            const int sx_raw = std::min(47, 2 + (x * 44) / kCardW);
                             const int sx = (p == 0) ? sx_raw : (47 - sx_raw);
                             const u32 col = static_cast<u32>(sx >> 4);
                             const u32 base = col_tiles[col];
                             if (base == 0u) continue;
                             const u8 cidx = sample_tile_px(base + row * 0x10u, sx & 15, sy & 15);
                             if (cidx != 15u) {
-                                put_fb_raw(cx0 + 2 + fx, kCardY + 2 + fy, port_pal, cidx);
+                                put_fb_raw(cx0 + x, kCardY + iy, port_pal, cidx);
                             }
                         }
                     }
-                } else {
-                    // Empty slot: crisp centered '?'
-                    draw_card_glyph(cx0 + (kCardW - 5) / 2, kCardY + (kCardH - 7) / 2, '?', (slot == 2 && tm.pick3_stage == 2u) ? 4u : 6u);
                 }
-
-                // Crisp slot number badge ('1', '2', '3') in top-left corner of each card
-                draw_card_glyph(cx0 + 3, kCardY + 3, static_cast<char>('1' + slot), (slot == 2 && tm.pick3_stage == 2u) ? 4u : 6u);
             }
         }
         return;
