@@ -725,6 +725,8 @@ int test_secret_roster() {
     bus.write16(0xFF5104u, 0x0008u); // In-Battle mode
     bus.write8(0xFF5000u, 0x08u);    // Active live round
     bus.write16(0xFF4052u, 0x0020u); // P1 Point = Shadow
+    bus.write8(0xFF4000u, 0x01u);    // P1 struct active
+    bus.write8(0xFF4400u, 0x01u);    // P2 struct active
     bus.write8(0xFF4220u, 0x00u);    // P1 Point active on-screen
     bus.write8(0xFF40D5u, 0x00u);    // Not in hitstun
     bus.write8(0xFF4085u, 0x00u);    // Not in hitstop
@@ -813,6 +815,8 @@ int test_parry_system() {
     bus.write16(0xFF400Cu, 416u);    // P1 world_x = 416 -> screen_x = (416 - 256) - 64 = 96 (+12 hand = 108)
     bus.write16(0xFF4010u, 200u);    // P1 world_y = 200 -> screen_y = 200 - 52 = 148
     bus.write8(0xFF4030u, 0x04u);    // P1 camera layer = 4
+    bus.write8(0xFF4000u, 0x01u);    // P1 struct active
+    bus.write8(0xFF4400u, 0x01u);    // P2 struct active
     bus.write8(0xFF4220u, 0x00u);    // P1 Point active
     bus.write8(0xFF4620u, 0x00u);    // P2 Point active
     bus.write8(0xFF40A3u, 0x01u);    // P1 facing right ($A3=1 -> Forward = Right, Back = Left)
@@ -844,15 +848,19 @@ int test_parry_system() {
     CHECK(bus.read8(0xFF4147u) == 2u); // P1 $147 armed!
     CHECK(bus.read8(0xFF4547u) == 2u); // P2 $147 armed!
 
-    // Simulate incoming Mid special hit contacting guard ($11C increments + 4 chip dmg + blockstun!)
-    bus.write8(0xFF411Cu, 0x01u);    // guard contact!
-    bus.write8(0xFF40E2u, 0x00u);    // Mid height
-    bus.write8(0xFF40A0u, 0x24u);    // Ground guard state
-    bus.write16(0xFF4210u, 0x008Cu); // Took 4 chip dmg -> 140
-    bus.write16(0xFF421Au, 0x008Eu); // Red cap dropped -> 142
-    bus.write8(0xFF413Au, 0x14u);    // Blockstun timer
-    bus.write16(0xFF403Eu, 0x0010u); // Guard anim timer = 16
-    bus.write32(0xFF4014u, 0xFFFD0000u); // Pushback velocity
+    // Simulate incoming physical Mid special hit from P2 contacting P1 guard
+    // ($11C increments + 4 chip dmg + blockstun + native attacker contact hitstop $85 > 0)
+    bus.write8(0xFF44A0u, 0x2Au);       // P2 executing attack
+    bus.write32(0xFF44B0u, 0x00FF4000u);// P2 registered target = P1
+    bus.write8(0xFF4485u, 0x08u);       // Native melee hitstop on P2
+    bus.write8(0xFF411Cu, 0x01u);       // guard contact!
+    bus.write8(0xFF40E2u, 0x00u);       // Mid height
+    bus.write8(0xFF40A0u, 0x24u);       // Ground guard state
+    bus.write16(0xFF4210u, 0x008Cu);    // Took 4 chip dmg -> 140
+    bus.write16(0xFF421Au, 0x008Eu);    // Red cap dropped -> 142
+    bus.write8(0xFF413Au, 0x14u);       // Blockstun timer
+    bus.write16(0xFF403Eu, 0x0010u);    // Guard anim timer = 16
+    bus.write32(0xFF4014u, 0xFFFD0000u);// Pushback velocity
 
     const u8 chain1 = parry.post_frame(bus);
     CHECK(chain1 == 1u);
@@ -861,7 +869,7 @@ int test_parry_system() {
     CHECK(bus.read16(0xFF421Au) == 0x0090u); // Red HP restored!
     CHECK(bus.read32(0xFF4014u) == 0u);      // Pushback cancelled!
     CHECK(bus.read8(0xFF4085u) == 12u);      // 12f Parry Freeze on defender!
-    CHECK(bus.read8(0xFF4485u) == 16u);      // 16f freeze on attacker (+4f advantage)!
+    CHECK(bus.read8(0xFF4485u) == 16u);      // 16f freeze on melee attacker (+4f advantage)!
     CHECK(bus.read16(0xFF403Eu) == 1u);      // Instant guard recovery!
     CHECK(bus.read16(0xFF4212u) == 14u);     // +14 Super Meter bonus!
     CHECK(parry.needs_overlay());
@@ -879,6 +887,8 @@ int test_parry_system() {
     CHECK(ov.size() == 384u * 224u * 4u);
 
     // 3. Instant Chain Parry buffered DURING Parry Freeze ($85 == 12): window must NOT decay while frozen!
+    // Also verify projectile/beam Super Parry (P2 $85 == 0): shooter MUST NOT be frozen so multi-hit beams end normally!
+    bus.write8(0xFF4485u, 0x00u); // Projectile/beam shooter has 0 body hitstop
     bus.input() = hal::InputState{};
     parry.pre_frame(bus);
     parry.post_frame(bus);
@@ -890,11 +900,12 @@ int test_parry_system() {
     parry.pre_frame(bus);
     CHECK(parry.window_frames(0) == 10u);
     bus.write8(0xFF4085u, 0x00u); // Freeze ends
-    bus.write8(0xFF411Cu, 0x02u); // 2nd guard contact!
-    bus.write8(0xFF40E2u, 0x04u); // Low sweep!
+    bus.write8(0xFF411Cu, 0x02u); // 2nd guard contact (projectile/beam)!
+    bus.write8(0xFF40E2u, 0x04u); // Low sweep / beam!
     const u8 chain2 = parry.post_frame(bus);
     CHECK(chain2 == 2u);
     CHECK(parry.chain_count(0) == 2u);
+    CHECK(bus.read8(0xFF4485u) == 0u); // Shooter NOT frozen on projectile/beam Parry!
 
     // 4. Attack button immediately cancels Parry window & clears $147 so punches are never eaten!
     bus.write8(0xFF4085u, 0x00u);
@@ -936,6 +947,8 @@ int test_training_mode() {
     bus.write8(0xFF5000u, 0x08u);    // Live round
     bus.write8(0xFF5008u, 0x12u);    // Timer dropped to 12s
     bus.write8(0xFF5009u, 0x03u);    // Sub-second timer low
+    bus.write8(0xFF4000u, 0x01u);    // P1 struct active
+    bus.write8(0xFF4400u, 0x01u);    // P2 struct active
     bus.write8(0xFF4220u, 0x00u);    // P1 Point active
     bus.write8(0xFF4620u, 0x00u);    // P2 Point active
     bus.write16(0xFF4210u, 0x0090u); // P1 HP = 144
@@ -1863,6 +1876,7 @@ int test_mvc2_cross_feature_synergy() {
         CHECK(parry.window_frames(1) == 10u);
         CHECK(bus.read8(0xFF4547u) == 2u); // P2 $147 armed
 
+        bus.write8(0xFF4885u, 0x08u);       // Native melee hitstop on attacking Assist
         bus.write8(0xFF451Cu, 0x01u);       // guard contact ($11C)
         bus.write8(0xFF44E2u, 0x00u);       // Mid height
         bus.write8(0xFF44A0u, 0x24u);       // Ground guard state

@@ -517,19 +517,29 @@ u8 ParrySystem::post_frame(MemoryBus& bus) noexcept {
             bus.write16(fbase + kOffFighterRedHp, state_.pre_red_hp[pi]);
         }
 
-        // 2. Stand ground (cancel horizontal pushback) + SF3 Parry Freeze (12f def / 16f atk)
+        // 2. Stand ground (cancel horizontal pushback) + SF3 Parry Freeze (12f defender)
         bus.write32(fbase + kOffVelX, 0u);
         bus.write32(fbase + kOffAccX, 0u);
         bus.write8(fbase + kOffHitstop, 12u);
 
-        // Freeze the fighter that actually landed the blow — the opponent Point, or their MvC2
-        // Assist when the Assist is the attacker (so parrying Assists gives real frame advantage).
+        // Authentic SF3: 3rd Strike attacker freeze rule:
+        // - Projectiles / beam Supers (Akuma Messatsu-Gou Hadou, Ryu Shinku Hadouken, Cyclops Optic Blast):
+        //   Capcom leaves the shooter's body hitstop ($85) at 0 because the projectile entity owns the hit.
+        //   NEVER freeze the shooter on projectile/beam Parries, otherwise multi-hit beams stall forever!
+        // - Physical melee attacks (atk_slot >= 0 and Capcom already set opp_hs > 0 on contact):
+        //   First parry grants full 16f attacker freeze (+4f punish advantage); chained multi-hit parries
+        //   cap at 12f so multi-hit Supers still finish in their authentic arcade duration.
         const int atk_slot = find_attacking_slot(bus, fslot);
-        const int opp_slot = (atk_slot >= 0) ? atk_slot : ram::point_slot(1 - p);
-        const u32 opp_base = kAddrFighterBase[static_cast<std::size_t>(opp_slot)];
-        const u8  opp_hs   = bus.read8(opp_base + kOffHitstop);
-        if (opp_hs < 16u) {
-            bus.write8(opp_base + kOffHitstop, 16u);
+        if (atk_slot >= 0) {
+            const u32 opp_base = kAddrFighterBase[static_cast<std::size_t>(atk_slot)];
+            const u8  opp_hs   = bus.read8(opp_base + kOffHitstop);
+            if (opp_hs > 0u) {
+                const bool is_chain = (state_.chain_timer[pi] > 0u && state_.chain_count[pi] >= 1u);
+                const u8 target_hs = is_chain ? 12u : 16u;
+                if (opp_hs < target_hs) {
+                    bus.write8(opp_base + kOffHitstop, target_hs);
+                }
+            }
         }
 
         // 3. Cancel blockstun so defender pops free immediately after the 12-frame Parry Freeze
