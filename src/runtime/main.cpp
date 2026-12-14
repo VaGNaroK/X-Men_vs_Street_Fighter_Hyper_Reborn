@@ -7,6 +7,7 @@
 #include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/overlay_menu.hpp"
 #include "xmvsf/hal/air_dash.hpp"
+#include "xmvsf/hal/combo_breaker.hpp"
 #include "xmvsf/hal/roll_system.hpp"
 #include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/patch_system.hpp"
@@ -192,13 +193,14 @@ void print_controls_help(const hal::InputManager& input_mgr) {
 int main(int argc, char** argv) {
     fs::path assets_dir = "extracted";
     hal::RuntimeConfig rt_cfg{};
-    bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false, cli_training = false, cli_3v3 = false, cli_air_dash = false, cli_roll = false, cli_free_play = false;
+    bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false, cli_training = false, cli_3v3 = false, cli_air_dash = false, cli_roll = false, cli_combo_breaker = false, cli_free_play = false;
     bool widescreen = false;
     int ws_width = 480; // widescreen logical width: 480 (default) or 512 (full raster)
     bool free_play = false;
     bool fullscreen = false;
     hal::AirDashMode air_dash_mode = hal::AirDashMode::Off;
     hal::RollMode roll_mode = hal::RollMode::KofGuard;
+    hal::ComboBreakerMode combo_breaker_mode = hal::ComboBreakerMode::On;
     hal::CrtMode crt_mode = hal::CrtMode::Off;
     hal::FilterMode filter_mode = hal::FilterMode::Nearest;
     hal::AspectMode aspect_mode = hal::AspectMode::Native;
@@ -306,6 +308,11 @@ int main(int argc, char** argv) {
             if (rl == "off" || rl == "0") roll_mode = hal::RollMode::Off;
             else if (rl == "classic" || rl == "1") roll_mode = hal::RollMode::Classic;
             else roll_mode = hal::RollMode::KofGuard;
+        } else if (arg == "--combo-breaker" && i + 1 < argc) {
+            cli_combo_breaker = true;
+            const std::string cb = argv[++i];
+            combo_breaker_mode = (cb == "off" || cb == "0")
+                ? hal::ComboBreakerMode::Off : hal::ComboBreakerMode::On;
         } else if (arg == "--no-audio") {
             no_audio = true;
         } else if (arg == "--eeprom" && i + 1 < argc) {
@@ -464,7 +471,8 @@ int main(int argc, char** argv) {
     if (cli_training)   rt_cfg.training_mode = training_mode;
     if (cli_3v3)        rt_cfg.team_mode = team_mode;
     if (cli_air_dash)   rt_cfg.air_dash_mode = air_dash_mode;
-    if (cli_roll)       rt_cfg.roll_mode = roll_mode;
+    if (cli_roll)          rt_cfg.roll_mode = roll_mode;
+    if (cli_combo_breaker) rt_cfg.combo_breaker_mode = combo_breaker_mode;
 
     auto logical_width_for_cfg = [&]() -> int {
         return rt_cfg.widescreen ? ws_width : static_cast<int>(hal::kCps2NativeWidth);
@@ -626,6 +634,8 @@ int main(int argc, char** argv) {
         air_dash_sys.set_mode(rt_cfg.air_dash_mode);
         hal::RollSystem roll_sys;
         roll_sys.set_mode(rt_cfg.roll_mode);
+        hal::ComboBreakerSystem combo_breaker_sys;
+        combo_breaker_sys.set_mode(rt_cfg.combo_breaker_mode);
         hal::TrainingSystem training_sys;
         training_sys.set_mode(rt_cfg.training_mode);
         training_sys.set_show_hitboxes(rt_cfg.training_hitboxes);
@@ -690,6 +700,7 @@ int main(int argc, char** argv) {
             parry_sys.set_mode(rt_cfg.parry_mode);
             air_dash_sys.set_mode(rt_cfg.air_dash_mode);
             roll_sys.set_mode(rt_cfg.roll_mode);
+            combo_breaker_sys.set_mode(rt_cfg.combo_breaker_mode);
             training_sys.set_mode(rt_cfg.training_mode);
             training_sys.set_show_hitboxes(rt_cfg.training_hitboxes);
             training_sys.set_show_input_history(rt_cfg.training_inputs);
@@ -758,7 +769,7 @@ int main(int argc, char** argv) {
                             } else if (sym == SDLK_F10 && training_sys.is_enabled()) {
                                 training_sys.toggle_dummy_playback(true);
                             } else if (sym == SDLK_F5) {
-                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys);
+                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys);
                                 std::printf("[FullSave] Captured frame %llu (CRC=0x%08X, %zu KB)\n",
                                             static_cast<unsigned long long>(frame),
                                             saved_full->checksum_crc32,
@@ -768,7 +779,7 @@ int main(int argc, char** argv) {
                                 rt_cfg.swap_pads = input_mgr.pads_swapped();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F7 && saved_full) {
-                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys)) {
+                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys)) {
                                     frame = saved_full->frame_number;
                                     std::printf("[Rollback] Restored full M68k+HAL+Audio state to frame %llu!\n",
                                                 static_cast<unsigned long long>(frame));
@@ -896,11 +907,11 @@ int main(int argc, char** argv) {
                             break;
                         }
                         case hal::MenuAction::SaveState:
-                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys);
+                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys);
                             menu.set_toast(std::string(hal::ui_toast_label(rt_cfg.language, hal::UiToast::SavedFrame)) + std::to_string(frame));
                             break;
                         case hal::MenuAction::LoadState:
-                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys)) {
+                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys)) {
                                 frame = saved_full->frame_number;
                                 std::array<hal::ObjSuppressRegion, 2> supp{};
                                 const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
@@ -941,6 +952,7 @@ int main(int argc, char** argv) {
                             parry_sys.reset();
                             air_dash_sys.reset();
                             roll_sys.reset();
+                            combo_breaker_sys.reset();
                             training_sys.reset();
                             mvc2_team.reset();
                             patch_sys.reset_runtime_state();
@@ -977,6 +989,9 @@ int main(int argc, char** argv) {
                         parry_sys.pre_frame(bus);
                         air_dash_sys.pre_frame(bus);
                         roll_sys.pre_frame(bus);
+                        if (combo_breaker_sys.pre_frame(bus) && audio_active) {
+                            audio_sys.trigger_parry_sfx(1u);
+                        }
                         training_sys.pre_frame(bus);
                         if (patch_sys.any_active()) {
                             patch_sys.apply_pre_frame(bus);
@@ -1007,6 +1022,7 @@ int main(int argc, char** argv) {
                         training_sys.post_frame(bus);
                         air_dash_sys.post_frame(bus);
                         roll_sys.post_frame(bus);
+                        combo_breaker_sys.post_frame(bus);
                         mvc2_team.post_frame(bus);
                         if (patch_sys.any_watch_active()) {
                             patch_sys.sample_watches_post_frame(frame + 1u, bus);
@@ -1039,7 +1055,7 @@ int main(int argc, char** argv) {
                                 if (tr.level() >= 3u) {
                                     fv[2] = net::capture_full_state(frame, bus, runner,
                                         audio_active ? &audio_sys : nullptr, &secret_roster,
-                                        &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys).checksum_crc32;
+                                        &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys).checksum_crc32;
                                 }
                                 tr.write(debug::make_record(debug::TraceKind::Frame, frame, fv));
                                 tr.flush();
@@ -1074,6 +1090,7 @@ int main(int argc, char** argv) {
                 } else if (secret_roster.needs_overlay() || parry_sys.needs_overlay() ||
                            training_sys.needs_overlay() || mvc2_team.needs_overlay() ||
                            air_dash_sys.needs_overlay() || roll_sys.needs_overlay() ||
+                           combo_breaker_sys.needs_overlay() ||
                            patch_sys.any_active() || obj_inspector_on ||
                            tile_viewer_on || pal_viewer_on) {
                     bool cleared = false;
@@ -1095,6 +1112,10 @@ int main(int argc, char** argv) {
                     }
                     if (roll_sys.needs_overlay()) {
                         roll_sys.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, !cleared);
+                        cleared = true;
+                    }
+                    if (combo_breaker_sys.needs_overlay()) {
+                        combo_breaker_sys.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, !cleared);
                         cleared = true;
                     }
                     if (training_sys.needs_overlay()) {

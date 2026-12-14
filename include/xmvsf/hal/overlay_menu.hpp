@@ -2,6 +2,7 @@
 
 #include "xmvsf/core/types.hpp"
 #include "xmvsf/hal/air_dash.hpp"
+#include "xmvsf/hal/combo_breaker.hpp"
 #include "xmvsf/hal/input.hpp"
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/mvc2_team_system.hpp"
@@ -59,6 +60,7 @@ struct RuntimeConfig {
     TeamMode team_mode = TeamMode::Arcade2v2;
     AirDashMode air_dash_mode = AirDashMode::EightWay;
     RollMode roll_mode = RollMode::KofGuard; ///< KOF Roll / Guard Cancel Roll (Spec 020; ON by default)
+    ComboBreakerMode combo_breaker_mode = ComboBreakerMode::On; ///< Combo Breaker MP+MK (Spec 021; ON by default)
     std::array<GamepadButtonMap, 2> pad_maps{
         GamepadButtonMap::default_capcom(),
         GamepadButtonMap::default_capcom()
@@ -155,7 +157,7 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 26;
+    static constexpr int kItemCount = 27;
     static constexpr int kVisibleRows = 17;
     static constexpr int kBtnConfigItemCount = 13; // Player + 10 actions + Reset + Back
     static constexpr int kCaptureTimeoutFrames = 300; // 5.0 seconds @ ~60 Hz

@@ -278,6 +278,45 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
         }
     }
 
+    if (state.has_combo_breaker) {
+        append_raw(&state.has_combo_breaker, sizeof(state.has_combo_breaker));
+        append_raw(&state.combo_breaker.mode, sizeof(state.combo_breaker.mode));
+        for (const auto& d : state.combo_breaker.defenders) {
+            append_raw(&d.active, sizeof(d.active));
+            append_raw(&d.frame, sizeof(d.frame));
+            append_raw(&d.in_air, sizeof(d.in_air));
+            append_raw(&d.facing_dir, sizeof(d.facing_dir));
+            append_raw(&d.cooldown, sizeof(d.cooldown));
+            append_raw(&d.prev_mp, sizeof(d.prev_mp));
+            append_raw(&d.prev_mk, sizeof(d.prev_mk));
+            append_raw(&d.mp_recent, sizeof(d.mp_recent));
+            append_raw(&d.mk_recent, sizeof(d.mk_recent));
+            append_raw(&d.swallow_mp_mk, sizeof(d.swallow_mp_mk));
+            append_raw(&d.guard_kf_count, sizeof(d.guard_kf_count));
+            append_raw(&d.push_kf_count, sizeof(d.push_kf_count));
+            append_raw(&d.guard_seq_addr, sizeof(d.guard_seq_addr));
+            append_raw(&d.push_seq_addr, sizeof(d.push_seq_addr));
+            append_raw(&d.saved_acc_y, sizeof(d.saved_acc_y));
+            append_raw(&d.vfx_timer, sizeof(d.vfx_timer));
+        }
+        for (const auto& l : state.combo_breaker.launches) {
+            append_raw(&l.phase, sizeof(l.phase));
+            append_raw(&l.timer, sizeof(l.timer));
+            append_raw(&l.dir_x, sizeof(l.dir_x));
+            append_raw(&l.vel_y_fp8, sizeof(l.vel_y_fp8));
+            append_raw(&l.ground_y, sizeof(l.ground_y));
+            append_raw(&l.fly_kf_count, sizeof(l.fly_kf_count));
+            append_raw(&l.fall_kf_count, sizeof(l.fall_kf_count));
+            append_raw(&l.down_kf_count, sizeof(l.down_kf_count));
+            append_raw(&l.fly_seq_addr, sizeof(l.fly_seq_addr));
+            append_raw(&l.fall_seq_addr, sizeof(l.fall_seq_addr));
+            append_raw(&l.down_seq_addr, sizeof(l.down_seq_addr));
+            append_raw(&l.wall_vfx_timer, sizeof(l.wall_vfx_timer));
+            append_raw(&l.wall_vfx_x, sizeof(l.wall_vfx_x));
+            append_raw(&l.wall_vfx_y, sizeof(l.wall_vfx_y));
+        }
+    }
+
     return core::compute_crc32(digest_buf);
 }
 
@@ -292,7 +331,8 @@ FullMachineState capture_full_state(
     const hal::Mvc2TeamSystem* mvc2_team,
     const hal::PatchSystem* patch_sys,
     const hal::AirDashSystem* air_dash_sys,
-    const hal::RollSystem* roll_sys) noexcept {
+    const hal::RollSystem* roll_sys,
+    const hal::ComboBreakerSystem* combo_breaker_sys) noexcept {
     FullMachineState s{};
     s.frame_number = frame_number;
     s.bus = bus.capture_state(frame_number);
@@ -330,6 +370,10 @@ FullMachineState capture_full_state(
         s.has_roll = 1u;
         s.roll = roll_sys->capture();
     }
+    if (combo_breaker_sys && combo_breaker_sys->enabled()) {
+        s.has_combo_breaker = 1u;
+        s.combo_breaker = combo_breaker_sys->capture();
+    }
     s.checksum_crc32 = compute_full_state_crc32(s);
     return s;
 }
@@ -345,7 +389,8 @@ bool restore_full_state(
     hal::Mvc2TeamSystem* mvc2_team,
     hal::PatchSystem* patch_sys,
     hal::AirDashSystem* air_dash_sys,
-    hal::RollSystem* roll_sys) noexcept {
+    hal::RollSystem* roll_sys,
+    hal::ComboBreakerSystem* combo_breaker_sys) noexcept {
     if (state.magic != 0x58565242u || state.version != 1u) {
         return false;
     }
@@ -392,6 +437,13 @@ bool restore_full_state(
             roll_sys->restore(state.roll);
         } else {
             roll_sys->reset();
+        }
+    }
+    if (combo_breaker_sys) {
+        if (state.has_combo_breaker) {
+            combo_breaker_sys->restore(state.combo_breaker);
+        } else {
+            combo_breaker_sys->reset();
         }
     }
     return true;

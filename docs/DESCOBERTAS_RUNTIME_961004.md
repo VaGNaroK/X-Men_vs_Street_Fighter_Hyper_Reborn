@@ -263,3 +263,15 @@ Verificadas diretamente contra `rom_data.bin` e `recomp_out/` (`sub_010380`, `su
   - **`D1 = 0x04`**: **Forward Tech Roll** (6–19 quadros, 30 frames totais em todos os 18 lutadores jogáveis — ordem de rolamento para frente!).
 - **Medidor de Super:** `+0x214` (`u8`, `0..3` estoques; sincronizado entre Point `0xFF4000`/`0xFF4400` e Partner `0xFF4800`/`0xFF4C00`).
 - **Bypass nativo de Pushbox (`+0x0105`):** verificado em `sub_0104D0` (`0x0104D6`/`0x0104E2`: `-$3EFB(A5) = 0xFF4105` para P1 e `-$3AFB(A5) = 0xFF4505` para P2). Enquanto `> 0`, decrementa 1 por frame e pula toda a rotina de colisão de pushbox (`0x01063A`), permitindo atravessar o oponente sem empurrá-lo.
+
+---
+
+## 13. Animações Universais de Defesa, Advancing Guard e Lançamento (Spec 021)
+
+Verificadas diretamente contra `rom_data.bin` e `recomp_out/` (`sub_012CE4`, `sub_012D36`, `recomp_part_02.cpp:12482`):
+
+- **Defesa em pé (Bank `D0 = 0x0A`):** `D1 = 0x00` (transição de guarda) / `D1 = 0x02` (guarda ativa).
+- **Empurrão Advancing Guard em pé / agachado (Bank `D0 = 0x0A`):** `D1 = 0x04` (em pé) / `D1 = 0x0C` (agachado, `L_00D024`).
+- **Defesa aérea e Advancing Guard aéreo (Bank `D0 = 0x0C`):** `D1 = 0x00` (defesa aérea) / `D1 = 0x04` (empurrão aéreo).
+- **Lançamento aéreo / Wall Splat / Knockdown (Bank `D0 = 0x1C`):** `D1 = 0x20` (voo para trás), `D1 = 0x22` (queda / rebote de parede), `D1 = 0x34` (caído no chão).
+

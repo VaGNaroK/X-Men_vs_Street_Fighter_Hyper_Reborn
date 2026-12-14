@@ -195,6 +195,7 @@ def build_runtime_command(
     free_play: bool = False,
     air_dash_mode: str = "off",
     roll_mode: str = "",
+    combo_breaker: str = "",
 ) -> list[str]:
     """Construct argv for launching xmvsf_runtime."""
     cmd = [str(paths.runtime_bin), "--assets", str(paths.assets_dir)]
@@ -210,6 +211,8 @@ def build_runtime_command(
         cmd.extend(["--air-dash", air_dash_mode])
     if roll_mode in ("off", "classic", "kof"):
         cmd.extend(["--roll", roll_mode])
+    if combo_breaker in ("on", "off"):
+        cmd.extend(["--combo-breaker", combo_breaker])
     return cmd
 
 
@@ -513,7 +516,19 @@ def launch_gui() -> int:
         button_color=FG,
         fg_color="#24365E",
     )
-    free_play_sw.pack(side="left")
+    free_play_sw.pack(side="left", padx=(0, 14))
+
+    combo_breaker_sw = ctk.CTkSwitch(
+        opt_inner,
+        text="Combo Breaker",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        text_color=FG,
+        progress_color=ACCENT,
+        button_color=FG,
+        fg_color="#24365E",
+    )
+    combo_breaker_sw.select()
+    combo_breaker_sw.pack(side="left")
 
     opt_row2 = ctk.CTkFrame(opt_card, fg_color="transparent")
     opt_row2.pack(fill="x", padx=14, pady=(0, 10))
@@ -738,6 +753,7 @@ def launch_gui() -> int:
             free_play=bool(free_play_sw.get()),
             air_dash_mode=ad_map.get(air_dash_seg.get(), "off"),
             roll_mode=rl_map.get(roll_seg.get(), "kof"),
+            combo_breaker=("on" if combo_breaker_sw.get() else "off"),
         )
         busy = True
         refresh_status()

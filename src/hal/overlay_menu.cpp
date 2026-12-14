@@ -529,6 +529,9 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
                 if (v == "off" || v == "0" || v == "false") out.roll_mode = RollMode::Off;
                 else if (v == "classic" || v == "1") out.roll_mode = RollMode::Classic;
                 else out.roll_mode = RollMode::KofGuard;
+            } else if (k == "combo_breaker") {
+                out.combo_breaker_mode = (v == "off" || v == "0" || v == "false")
+                    ? ComboBreakerMode::Off : ComboBreakerMode::On;
             } else if (k == "patch_sections") {
                 out.enabled_patch_sections.clear();
                 std::size_t start = 0u;
@@ -623,7 +626,8 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "training_framedata=" << (cfg.training_framedata ? 1 : 0) << "\n"
                 << "team_mode=" << tm << "\n"
                 << "air_dash_mode=" << ad << "\n"
-                << "roll_mode=" << rm << "\n";
+                << "roll_mode=" << rm << "\n"
+                << "combo_breaker=" << (cfg.combo_breaker_mode == ComboBreakerMode::On ? "on" : "off") << "\n";
             ofs << "patch_sections=";
             for (std::size_t i = 0u; i < cfg.enabled_patch_sections.size(); ++i) {
                 if (i > 0u) ofs << ",";
@@ -819,37 +823,42 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             return MenuAction::SettingsChanged;
         }
 
-        case 19: // Board Free Play (verified on 961004: writes 0xFF5460 while enabled)
+        case 19: // Combo Breaker (Spec 021: MP+MK during combo, 1 Super stock)
+            cfg.combo_breaker_mode = (cfg.combo_breaker_mode == ComboBreakerMode::On)
+                ? ComboBreakerMode::Off : ComboBreakerMode::On;
+            return MenuAction::SettingsChanged;
+
+        case 20: // Board Free Play (verified on 961004: writes 0xFF5460 while enabled)
             cfg.free_play = !cfg.free_play;
             return MenuAction::SettingsChanged;
 
-        case 20: // Save State
+        case 21: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 21: // Load State
+        case 22: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 22: // Screenshot
+        case 23: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 23: // CPS-2 Test Menu
+        case 24: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 24: // Reset Game
+        case 25: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 25: // Quit
+        case 26: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -1284,6 +1293,7 @@ void OverlayMenu::render_rgba(
         {"RAM PATCHES",      patch_val},
         {ad_label,           ad_str},
         {rl_label,           rl_str},
+        {"COMBO BREAKER",    cfg.combo_breaker_mode == ComboBreakerMode::On ? "< ON >" : ls.v_off_arcade},
         {"FREE PLAY",        cfg.free_play ? "< ON >" : "< OFF >"},
         {ls.m_save_state,    ls.v_capture},
         {ls.m_load_state,    load_val},

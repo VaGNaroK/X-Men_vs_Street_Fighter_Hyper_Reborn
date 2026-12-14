@@ -5,6 +5,7 @@
 #include "xmvsf/core/cps2_gfx.hpp"
 #include "xmvsf/core/rom_manifest.hpp"
 #include "xmvsf/hal/air_dash.hpp"
+#include "xmvsf/hal/combo_breaker.hpp"
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
 #include "xmvsf/hal/mvc2_team_system.hpp"
@@ -3378,6 +3379,126 @@ int test_kof_roll_dodge() {
     return 0;
 }
 
+int test_combo_breaker() {
+    CHECK(hal::ComboBreakerSystem::is_eligible_char(0x0000u));
+    CHECK(hal::ComboBreakerSystem::is_eligible_char(0x0012u));
+    CHECK(!hal::ComboBreakerSystem::is_eligible_char(0x0010u)); // Apocalypse Boss
+
+    hal::MemoryBus bus;
+    hal::ComboBreakerSystem cb;
+    cb.set_mode(hal::ComboBreakerMode::On);
+
+    auto setup_combo = [&](u8 posture, u8 p1_stocks, u8 p2_action) {
+        bus.write16(0x00FFFA9Cu, 1u);   // Battle HUD ON
+        bus.write8(0x00FF500Au, 0u);    // Super Freeze OFF
+        // P1 Defender (taking combo!)
+        bus.write8(0x00FF4000u + 0x00u, 1u);
+        bus.write16(0x00FF4000u + 0x06u, 0x000Cu); // reeling / hit
+        bus.write16(0x00FF4000u + 0x0Cu, 160u);
+        bus.write16(0x00FF4000u + 0x10u, posture == 4u ? 140u : 200u);
+        bus.write16(0x00FF4000u + 0x52u, 0x0012u); // Ryu
+        bus.write8(0x00FF4000u + 0x83u, 0x80u);
+        bus.write8(0x00FF4000u + 0xA0u, 0x36u);    // hit reaction
+        bus.write8(0x00FF4000u + 0xA4u, posture);
+        bus.write8(0x00FF4000u + 0xD5u, 18u);      // hitstun
+        bus.write8(0x00FF4000u + 0x214u, p1_stocks);
+        bus.write8(0x00FF4800u + 0x214u, p1_stocks);
+        // P2 Attacker (close range at X=210, 144 HP)
+        bus.write8(0x00FF4400u + 0x00u, 1u);
+        bus.write16(0x00FF4400u + 0x0Cu, 210u);
+        bus.write16(0x00FF4400u + 0x10u, 200u);
+        bus.write16(0x00FF4400u + 0x52u, 0x0000u); // Wolverine
+        bus.write8(0x00FF4400u + 0xA0u, p2_action);
+        bus.write16(0x00FF4400u + 0x210u, 144u);
+        bus.write16(0x00FF5044u, 144u);
+        bus.write16(0x00FF4400u + 0x254u, 200u);   // ground_y
+        bus.input().p1 = {};
+        bus.input().p2 = {};
+    };
+
+    // 1. Blocked when Super stocks == 0
+    setup_combo(0u, 0u, 0x28u);
+    bus.input().p1.mp = true;
+    bus.input().p1.mk = true;
+    CHECK(!cb.pre_frame(bus));
+    CHECK(cb.defender(0).active == 0u);
+
+    // 2. Ground Combo Breaker on MP+MK with 2 Super stocks -> spends 1 stock, invuln, holds attacker
+    cb.reset();
+    setup_combo(0u, 2u, 0x28u); // P2 attacking (not blocking)
+    bus.input().p1.mp = true;
+    bus.input().p1.mk = true;
+    CHECK(cb.pre_frame(bus));
+    CHECK(cb.defender(0).active == 1u);
+    CHECK(!bus.input().p1.mp && !bus.input().p1.mk); // Swallowed!
+    CHECK(bus.read8(0x00FF4000u + 0x214u) == 1u);    // 1 Super stock spent
+    CHECK(bus.read8(0x00FF4800u + 0x214u) == 1u);    // Synced to partner
+    CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x00u);  // Defender invincible
+    CHECK(cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Hold));
+    CHECK(cb.needs_overlay());
+
+    // Advance to frame 9 (Advancing Guard push): attacker takes Heavy Punch damage (144 - 14 = 130) and starts flying!
+    for (int f = 2; f <= static_cast<int>(hal::ComboBreakerSystem::kGuardPhaseEnd) + 1; ++f) {
+        bus.input().p1 = {};
+        (void)cb.pre_frame(bus);
+        cb.post_frame(bus);
+    }
+    CHECK(bus.read16(0x00FF4400u + 0x210u) == 130u);
+    CHECK(bus.read16(0x00FF5044u) == 130u);
+    CHECK(cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Flying));
+
+    // Advance until opponent hits wall, falls, knocks down, and stands back up cleanly!
+    bool saw_wall_splat = false;
+    bool saw_knockdown = false;
+    for (int f = 0; f < 90; ++f) {
+        bus.input().p1 = {};
+        (void)cb.pre_frame(bus);
+        cb.post_frame(bus);
+        if (cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::WallSplat)) {
+            saw_wall_splat = true;
+        }
+        if (cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Knockdown)) {
+            saw_knockdown = true;
+        }
+    }
+    CHECK(saw_wall_splat);
+    CHECK(saw_knockdown);
+    CHECK(cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::None));
+    CHECK(cb.defender(0).active == 0u);
+    CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x80u);
+
+    // 3. Airborne Combo Breaker works in air juggle (posture == 4)
+    cb.reset();
+    setup_combo(4u, 1u, 0x28u);
+    bus.input().p1.mp = true;
+    bus.input().p1.mk = true;
+    CHECK(cb.pre_frame(bus));
+    CHECK(cb.defender(0).active == 1u);
+    CHECK(cb.defender(0).in_air == 1u);
+
+    // 4. GGPO Rollback snapshot + CRC-32 & RuntimeConfig INI round-trip
+    std::vector<u8> dummy_opcodes(256u, 0u);
+    std::unordered_map<u32, m68k::RecompFn> empty_tbl;
+    m68k::HybridRunner runner(bus, dummy_opcodes, empty_tbl);
+    const auto st1 = net::capture_full_state(200u, bus, runner, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &cb);
+    CHECK(st1.has_combo_breaker == 1u);
+    cb.reset();
+    CHECK(cb.defender(0).active == 0u);
+    CHECK(net::restore_full_state(st1, bus, runner, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &cb));
+    CHECK(cb.defender(0).active == 1u);
+
+    hal::RuntimeConfig cfg{};
+    CHECK(cfg.combo_breaker_mode == hal::ComboBreakerMode::On);
+    cfg.combo_breaker_mode = hal::ComboBreakerMode::Off;
+    const auto tmp_ini = std::filesystem::temp_directory_path() / "xmvsf_test_cb_cfg.ini";
+    CHECK(hal::save_runtime_config(tmp_ini, cfg));
+    hal::RuntimeConfig loaded{};
+    CHECK(hal::load_runtime_config(tmp_ini, loaded));
+    CHECK(loaded.combo_breaker_mode == hal::ComboBreakerMode::Off);
+    std::filesystem::remove(tmp_ini);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -3409,6 +3530,7 @@ int main() {
     if (test_air_dash_phase1() != 0) return 1;
     if (test_air_dash_phase2() != 0) return 1;
     if (test_kof_roll_dodge() != 0) return 1;
+    if (test_combo_breaker() != 0) return 1;
     std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, AirDash, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }
