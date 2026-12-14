@@ -233,9 +233,13 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
         const u8 cam_layer = bus.read8(slot_base + ram::kOffCamLayer);
         const u32 cam_base = ram::camera_base_for_layer(cam_layer);
         const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamX)));
+        // Visible CPS-2 384px viewport maps world_x = cam_x + obj_xoffs + [0..384]
+        // (verified parry_system.cpp / ppu_renderer.cpp: obj_xoffs = 64 -> symmetric 24px wall margins!)
+        const i32 obj_xoffs = static_cast<i32>(bus.ppu().obj_x_offset() & 0x3FFu);
+        const i32 screen_origin_x = (obj_xoffs >= 0 && obj_xoffs <= 128) ? obj_xoffs : 64;
         if (cam_x >= 0 && cam_x <= 0x0500) {
-            min_sep_x = std::max(min_sep_x, cam_x + 28);
-            max_sep_x = std::min(max_sep_x, cam_x + 356);
+            min_sep_x = std::max(min_sep_x, cam_x + screen_origin_x + 24);
+            max_sep_x = std::min(max_sep_x, cam_x + screen_origin_x + 360);
         }
         if (ls.dir_x < 0 && next_x <= min_sep_x) {
             next_x = min_sep_x;
@@ -451,7 +455,9 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                 opp_ls.vel_y_fp8     = 0;
                 opp_ls.prev_x        = opp_x;
 
-                // Cancel active attack hitbox on impact frame only; keep opponent's control & gravity intact!
+                // Cancel active attack hitbox & inward momentum on impact frame only;
+                // keep opponent's air/ground control & gravity 100% native!
+                bus.write32(opp_base + kOffVelX, 0u);
                 bus.write16(opp_base + kOffAttackBox0, 0u);
                 bus.write16(opp_base + kOffAttackBox1, 0u);
                 bus.write8(opp_base + kOffHitstop, 0u);

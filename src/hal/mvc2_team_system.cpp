@@ -2195,6 +2195,20 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
                 }
             }
         }
+        // Capture the stage's clean, un-flashed original OBJ palettes (0x914300 / 0x914360)
+        // once at the calm start of the round (outside Super Freeze / Team Hyper) so subsequent
+        // Triple Hypers triggered mid-flash NEVER snapshot white-blue Super Flash colors!
+        if (tm.team_hyper_p2_cram_saved == 0u &&
+            tm.team_hyper_active == 0u &&
+            tm.team_hyper_p2_cram_frames == 0u &&
+            bus.read8(0x00FF500Au) == 0u) {
+            const u32 ext_cram = kAddrExtPartnerCram[static_cast<std::size_t>(t)];
+            for (u32 i = 0u; i < 48u; ++i) {
+                tm.ext_cram_backup[i] = bus.read16(ext_cram + i * 2u);
+            }
+            tm.team_hyper_p2_cram_saved = 1u;
+        }
+
         // Keep Virtual Partner 2's Pal 0 (body, +0x00) and Pal 2 (helper e.g. Birdy, +0x40)
         // freshly stamped AFTER Capcom's step_frame so Super Flash / Hyper VFX writes to 0x914300/
         // 0x914340/0x914360 never corrupt Partner 2 or Birdy. Always leave Pal 1 (+0x20) untouched
@@ -2218,12 +2232,13 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
             }
             if (tm.team_hyper_p2_active == 0u) {
                 if (--tm.team_hyper_p2_cram_frames == 0u && tm.team_hyper_p2_cram_saved != 0u) {
-                    // Restore the stage's original OBJ palettes (e.g. TV Studio cameraman)
+                    // Restore the stage's clean original OBJ palettes (e.g. TV Studio floodlights/cameraman)
+                    // Keep team_hyper_p2_cram_saved == 1 for the whole match so future Triples reuse
+                    // the clean round-start snapshot instead of capturing mid-Super-Freeze flash colors!
                     for (u32 i = 0u; i < 48u; ++i) {
                         bus.write16(ext_cram + i * 2u,
                                     static_cast<u16>(0xF000u | (tm.ext_cram_backup[i] & 0x0FFFu)));
                     }
-                    tm.team_hyper_p2_cram_saved = 0u;
                 }
             }
         }
