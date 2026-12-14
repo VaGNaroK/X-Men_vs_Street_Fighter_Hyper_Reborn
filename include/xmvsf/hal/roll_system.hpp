@@ -53,6 +53,8 @@ public:
         u32 box_table_addr  = 0u; ///< ROM 0x0008A9D6[char_id2 * 2]
         u32 saved_sprite_ptr = 0u;///< Original $40(A6) sprite ptr restored on roll finish
         u16 saved_anim_timer = 1u;///< Original $3E(A6) anim timer restored on roll finish
+        u32 saved_hurt_74    = 0u;///< Original $74/$76 hurtboxes (zeroed during i-frames per sub_010FB4)
+        u32 saved_hurt_78    = 0u;///< Original $78/$7A hurtboxes (zeroed during i-frames per sub_010FB4)
         u8  vfx_timer       = 0u; ///< Output-only visual flash/trail timer
         u8  vfx_guard       = 0u; ///< 1 if VFX should use golden Guard Cancel tint
         u16 vfx_x           = 0u; ///< World X at roll start/trail

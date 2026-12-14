@@ -54,6 +54,8 @@ constexpr u32 kOffAnimMeta1                   = 0x0066u; // word ($66)
 constexpr u32 kOffBoxTablePtr                 = 0x0068u; // long ($68)
 constexpr u32 kOffAttackBox0                  = 0x0070u; // word
 constexpr u32 kOffAttackBox1                  = 0x0072u; // word
+constexpr u32 kOffHurtBox01                   = 0x0074u; // long ($74/$76: head+body hurtbox indices — sub_010FB4)
+constexpr u32 kOffHurtBox23                   = 0x0078u; // long ($78/$7A: legs+extra hurtbox indices — sub_010FB4)
 constexpr u32 kOffPushBox                     = 0x007Cu; // word (0 = disabled -> cross-through!)
 constexpr u32 kOffCanBeHit                    = 0x0083u; // byte (0x00 = invincible, 0x80 = vulnerable)
 constexpr u32 kOffHitstop                     = 0x0085u; // byte
@@ -63,7 +65,7 @@ constexpr u32 kOffPosture                     = 0x00A4u; // byte (0=stand, 2=cro
 constexpr u32 kOffHitstun                     = 0x00D5u; // byte
 constexpr u32 kOffInvulnFlag                  = 0x00F6u; // word (1 during tech roll in sub_012CAA)
 constexpr u32 kOffNoPushTimer                 = 0x0105u; // byte: >0 skips pushbox collision in sub_0104D0 (0xFF4105/0xFF4505)
-constexpr u32 kOffInvulnTimer                 = 0x0106u; // byte: Capcom native hit/projectile invulnerability timer (010792: TST.B $106(A6))
+constexpr u32 kOffInvulnTimer                 = 0x0106u; // byte: Capcom native invulnerability timer (010792)
 constexpr u32 kOffSuperLevel                  = 0x0214u; // byte (0..3 Super stocks)
 
 constexpr i32 kMaxPlayerSepX                  = 310;     // Keep within CPS-2 camera separation envelope
@@ -176,11 +178,21 @@ void RollSystem::apply_roll_frame_to_bus(
     bus.write16(slot_base + kOffAttackBox0, 0u);
     bus.write16(slot_base + kOffAttackBox1, 0u);
 
-    // 3. Enforce true Capcom hit & projectile i-frames ($106(A6) > 0, verified 010792) and cross-through ($105 > 0)
+    // 3. Enforce true Capcom strike & projectile i-frames:
+    //    - Zero all 4 hurtbox indices ($74/$76/$78/$7A) verified in sub_010FB4 (010FB8..010FC8):
+    //      when all 4 are 0, ALL melee hits AND projectiles (Hadouken, Yoga Fire, Optic Blast) pass cleanly through!
+    //    - Set $106(A6) native invuln timer + $F6 flag, and cross-through ($105 > 0, $7C = 0)
     const bool invuln = (ps.frame >= 1u && ps.frame <= kInvulnEnd);
     bus.write8(slot_base + kOffCanBeHit, invuln ? 0x00u : 0x80u);
     bus.write16(slot_base + kOffInvulnFlag, invuln ? 1u : 0u);
     bus.write8(slot_base + kOffInvulnTimer, invuln ? 2u : 0u);
+    if (invuln) {
+        bus.write32(slot_base + kOffHurtBox01, 0u);
+        bus.write32(slot_base + kOffHurtBox23, 0u);
+    } else if (ps.frame == kInvulnEnd + 1u) {
+        bus.write32(slot_base + kOffHurtBox01, ps.saved_hurt_74);
+        bus.write32(slot_base + kOffHurtBox23, ps.saved_hurt_78);
+    }
 
     const bool cross_through = (ps.frame >= 1u && ps.frame <= kCrossThroughEnd);
     bus.write16(slot_base + kOffPushBox, cross_through ? 0u : 4u);
@@ -299,6 +311,8 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                     bus.write8(slot_base + kOffCanBeHit, 0x80u);
                     bus.write16(slot_base + kOffInvulnFlag, 0u);
                     bus.write8(slot_base + kOffInvulnTimer, 0u);
+                    bus.write32(slot_base + kOffHurtBox01, ps.saved_hurt_74);
+                    bus.write32(slot_base + kOffHurtBox23, ps.saved_hurt_78);
 
                     // Load authentic standing Idle animation (Bank 0x00, D1=0x00) so a roll
                     // started from Walking never resumes the Walk animation/velocity loop!
@@ -432,6 +446,8 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         ps.box_table_addr   = bus.read32(kRomBoxTable + static_cast<u32>(char_id2) * 2u);
         ps.saved_sprite_ptr = bus.read32(slot_base + kOffSpritePtr);
         ps.saved_anim_timer = bus.read16(slot_base + kOffAnimTimer);
+        ps.saved_hurt_74    = bus.read32(slot_base + kOffHurtBox01);
+        ps.saved_hurt_78    = bus.read32(slot_base + kOffHurtBox23);
 
         // Output-only KOF visual flash/trail VFX
         ps.vfx_timer = kVfxFrames;
@@ -458,11 +474,15 @@ void RollSystem::post_frame(MemoryBus& bus) noexcept {
         const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
         if (bus.read8(slot_base + kOffActive) == 0u) continue;
 
-        // Re-assert invulnerability ($106(A6) for strikes & projectiles) and cross-through after M68k step
+        // Re-assert invulnerability ($74..$7B hurtboxes = 0 per sub_010FB4, $106 > 0) and cross-through after M68k step
         const bool invuln = (ps.frame >= 1u && ps.frame <= kInvulnEnd);
         bus.write8(slot_base + kOffCanBeHit, invuln ? 0x00u : 0x80u);
         bus.write16(slot_base + kOffInvulnFlag, invuln ? 1u : 0u);
         bus.write8(slot_base + kOffInvulnTimer, invuln ? 2u : 0u);
+        if (invuln) {
+            bus.write32(slot_base + kOffHurtBox01, 0u);
+            bus.write32(slot_base + kOffHurtBox23, 0u);
+        }
         if (ps.frame >= 1u && ps.frame <= kCrossThroughEnd) {
             bus.write16(slot_base + kOffPushBox, 0u);
             bus.write8(slot_base + kOffNoPushTimer, 2u);
