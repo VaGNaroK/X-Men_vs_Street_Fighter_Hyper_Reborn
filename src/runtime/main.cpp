@@ -1029,8 +1029,22 @@ int main(int argc, char** argv) {
                             runner.ctx().run_mvc2_partner2_pass(false);
                         }
                         const u8 parry_chain = parry_sys.post_frame(bus);
-                        if (parry_chain > 0u && audio_active) {
-                            audio_sys.trigger_parry_sfx(parry_chain);
+                        if (parry_chain > 0u) {
+                            if (audio_active) audio_sys.trigger_parry_sfx(parry_chain);
+                            // Spawn Capcom's 100% native Advancing Guard ring sprite (sub_06B7F2) on Parry!
+                            const u8 pmask = parry_sys.last_triggered_mask();
+                            for (int p = 0; p < 2; ++p) {
+                                if ((pmask & (1u << p)) == 0u) continue;
+                                const auto saved_cpu = runner.capture_cpu();
+                                const u32 fbase = (p == 0) ? 0x00FF4000u : 0x00FF4400u;
+                                runner.ctx().a[5] = 0x00FF8000u;
+                                runner.ctx().a[6] = fbase;
+                                runner.ctx().d[0] = 0u; // Subtype 0: emerald-cyan Advancing Guard ring
+                                runner.ctx().d[1] = bus.read16(fbase + 0x0Cu);
+                                runner.ctx().d[2] = bus.read16(fbase + 0x10u);
+                                runner.call_subroutine(0x0006B7F2u, 20000u);
+                                runner.restore_cpu(saved_cpu);
+                            }
                         }
                         secret_roster.post_frame(bus);
                         training_sys.post_frame(bus);

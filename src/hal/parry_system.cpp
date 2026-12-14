@@ -27,6 +27,9 @@ constexpr u32 kOffVelX         = 0x0014u; // long: 16.16 X velocity
 constexpr u32 kOffAccX         = 0x0018u; // long: 16.16 X accel
 constexpr u32 kOffCamLayer     = 0x0030u; // byte: camera layer index into 0x01E7EC
 constexpr u32 kOffAnimTimer    = 0x003Eu; // word: animation frame countdown (sub_001AC2)
+constexpr u32 kOffSpritePtr    = 0x0040u; // long: active ROM sprite pointer
+constexpr u32 kOffCharId2      = 0x0052u; // word: character ID * 2 (0x00..0x24 even)
+constexpr u32 kOffAnimMeta1    = 0x0066u; // word: cape/attachment meta1 (0 hides detached standing cape)
 constexpr u32 kOffHitstop      = 0x0085u; // byte: hitstop freeze timer (sub_014BA4)
 constexpr u32 kOffStateAction  = 0x00A0u; // byte: 0x24 = Ground Guard, 0x26 = Air Guard
 constexpr u32 kOffOppPtr       = 0x00B0u; // long: attacker's registered target pointer ($B0)
@@ -47,6 +50,46 @@ constexpr u16 kMaxHp           = 0x0090u; // 144
 constexpr u16 kSuperLevelCap   = 0x0090u; // 144
 constexpr u8  kMaxSuperStock   = 3u;
 constexpr u16 kParryMeterBonus = 14u;     // +14 Super meter per Parry (~10% of a stock)
+
+// Universal CPS-2 animation table (Euro 961004) for Light Punch (LP) arm-deflect pose
+constexpr u32 kRomAnimTable    = 0x0008A918u;
+constexpr u32 kRomLimit        = 0x00380000u;
+constexpr u32 kBankStandLP     = 0x0010u; // Standing LP (D1=0x00) -> High/Mid Parry pose
+constexpr u32 kBankCrouchLP    = 0x0014u; // Crouching LP (D1=0x00) -> Low Parry pose
+constexpr u32 kBankJumpLP      = 0x0018u; // Jumping LP (D1=0x00) -> Air Parry pose
+
+/// Resolve the active extended-arm Light Punch sprite pointer from Capcom's universal table.
+[[nodiscard]] u32 resolve_lp_parry_sprite(const MemoryBus& bus, u16 char_id2, u8 parry_kind) noexcept {
+    if (char_id2 > 0x0024u || (char_id2 & 1u) != 0u || char_id2 == 0x0010u) return 0u;
+    const u32 root = bus.read32(kRomAnimTable + static_cast<u32>(char_id2) * 2u);
+    if (root < 0x00010000u || root >= kRomLimit) return 0u;
+
+    const u32 bank_d0 = (parry_kind == 1u) ? kBankJumpLP
+                      : (parry_kind == 2u) ? kBankCrouchLP : kBankStandLP;
+    const i16 bank_off = static_cast<i16>(bus.read16(root + bank_d0));
+    const i32 bank_signed = static_cast<i32>(root) + static_cast<i32>(bank_off);
+    if (bank_signed < 0x00010000 || bank_signed >= static_cast<i32>(kRomLimit)) return 0u;
+    const u32 bank = static_cast<u32>(bank_signed);
+
+    const u16 seq_off = bus.read16(bank); // D1 = 0x00 -> LP
+    const u32 seq = bank + static_cast<u32>(seq_off);
+    if (seq < 0x00010000u || seq + 16u >= kRomLimit) return 0u;
+
+    u16 count = 0u;
+    u32 p = seq;
+    while (count < 16u && p + 16u < kRomLimit) {
+        const u16 dur = bus.read16(p + 2u);
+        ++count;
+        p += 16u;
+        if ((dur & 0x8000u) != 0u || (dur & 0x7FFFu) == 0u) break;
+    }
+    if (count == 0u) return 0u;
+
+    // Middle keyframe (count / 2) is the crisp extended-arm active LP pose (SF3 Parry deflect look!)
+    const u16 active_kf = static_cast<u16>(count / 2u);
+    const u32 spr_ptr = bus.read32(seq + static_cast<u32>(active_kf) * 16u + 4u);
+    return (spr_ptr >= 0x00010000u && spr_ptr < kRomLimit) ? spr_ptr : 0u;
+}
 
 /// Finds the hardware slot that actually produced the hit on `defender_slot`.
 /// Capcom's character routines register every attack against `$B0(A6)` (their target pointer,
@@ -84,54 +127,42 @@ void add_super_meter(MemoryBus& bus, int team, u16 delta) noexcept {
 }
 
 // ============================================================================
-// Compact 5x7 Arcade Font & Spark Drawing for SF3 "PARRY!" Callout
+// Bold 7x9 Italic XMVSF Arcade Font for Stylish "PARRY!" Side Callout
 // ============================================================================
-struct Glyph5 {
+struct Glyph7x9 {
     char ch;
-    std::array<u8, 7> rows;
+    std::array<u8, 9> rows; // 7-bit wide bitmaps (bit 6 = left, bit 0 = right)
 };
 
-constexpr std::array<Glyph5, 32> kParryFont = {{
-    {' ', {0x00,0x00,0x00,0x00,0x00,0x00,0x00}},
-    {'!', {0x04,0x04,0x04,0x04,0x04,0x00,0x04}},
-    {'0', {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}},
-    {'1', {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}},
-    {'2', {0x0E,0x11,0x01,0x06,0x08,0x10,0x1F}},
-    {'3', {0x0E,0x11,0x01,0x06,0x01,0x11,0x0E}},
-    {'4', {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}},
-    {'5', {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}},
-    {'6', {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}},
-    {'7', {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}},
-    {'8', {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}},
-    {'9', {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}},
-    {'A', {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}},
-    {'C', {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}},
-    {'E', {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}},
-    {'H', {0x11,0x11,0x11,0x1F,0x11,0x11,0x11}},
-    {'I', {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}},
-    {'J', {0x07,0x02,0x02,0x02,0x12,0x12,0x0C}},
-    {'L', {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}},
-    {'O', {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}},
-    {'P', {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}},
-    {'R', {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}},
-    {'S', {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}},
-    {'T', {0x1F,0x04,0x04,0x04,0x04,0x04,0x04}},
-    {'U', {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}},
-    {'W', {0x11,0x11,0x11,0x15,0x15,0x1B,0x11}},
-    {'X', {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}},
-    {'Y', {0x11,0x11,0x0A,0x04,0x04,0x04,0x04}},
-    {'+', {0x00,0x04,0x04,0x1F,0x04,0x04,0x00}},
-    {'-', {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}},
-    {'B', {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}},
-    {'D', {0x1C,0x12,0x11,0x11,0x11,0x12,0x1C}},
+constexpr std::array<Glyph7x9, 21> kParryBigFont = {{
+    {'P', {0x7E, 0x7F, 0x63, 0x7F, 0x7E, 0x60, 0x60, 0x60, 0x60}},
+    {'A', {0x1C, 0x3E, 0x63, 0x63, 0x7F, 0x7F, 0x63, 0x63, 0x63}},
+    {'R', {0x7E, 0x7F, 0x63, 0x63, 0x7E, 0x7C, 0x66, 0x63, 0x63}},
+    {'Y', {0x63, 0x63, 0x63, 0x36, 0x1C, 0x1C, 0x1C, 0x1C, 0x1C}},
+    {'!', {0x1C, 0x1C, 0x1C, 0x1C, 0x1C, 0x1C, 0x00, 0x1C, 0x1C}},
+    {'I', {0x3E, 0x3E, 0x1C, 0x1C, 0x1C, 0x1C, 0x1C, 0x3E, 0x3E}},
+    {'L', {0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x60, 0x7F, 0x7F}},
+    {'O', {0x3E, 0x7F, 0x63, 0x63, 0x63, 0x63, 0x63, 0x7F, 0x3E}},
+    {'W', {0x63, 0x63, 0x63, 0x63, 0x6B, 0x7F, 0x7F, 0x77, 0x63}},
+    {'X', {0x63, 0x63, 0x36, 0x1C, 0x1C, 0x1C, 0x36, 0x63, 0x63}},
+    {'0', {0x3E, 0x7F, 0x63, 0x67, 0x6B, 0x73, 0x63, 0x7F, 0x3E}},
+    {'1', {0x1C, 0x3C, 0x1C, 0x1C, 0x1C, 0x1C, 0x1C, 0x7F, 0x7F}},
+    {'2', {0x3E, 0x7F, 0x63, 0x06, 0x1C, 0x30, 0x60, 0x7F, 0x7F}},
+    {'3', {0x3E, 0x7F, 0x63, 0x06, 0x1E, 0x06, 0x63, 0x7F, 0x3E}},
+    {'4', {0x0E, 0x1E, 0x36, 0x66, 0x7F, 0x7F, 0x06, 0x06, 0x06}},
+    {'5', {0x7F, 0x7F, 0x60, 0x7E, 0x7F, 0x03, 0x63, 0x7F, 0x3E}},
+    {'6', {0x3E, 0x7F, 0x60, 0x7E, 0x7F, 0x63, 0x63, 0x7F, 0x3E}},
+    {'7', {0x7F, 0x7F, 0x03, 0x06, 0x0C, 0x18, 0x18, 0x18, 0x18}},
+    {'8', {0x3E, 0x7F, 0x63, 0x7F, 0x3E, 0x63, 0x63, 0x7F, 0x3E}},
+    {'9', {0x3E, 0x7F, 0x63, 0x63, 0x7F, 0x3F, 0x03, 0x7F, 0x3E}},
+    {' ', {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
 }};
 
-const std::array<u8, 7>& glyph5(char raw) noexcept {
-    const char ch = static_cast<char>(std::toupper(static_cast<unsigned char>(raw)));
-    for (const auto& g : kParryFont) {
-        if (g.ch == ch) return g.rows;
+[[nodiscard]] const Glyph7x9* find_parry_glyph(char ch) noexcept {
+    for (const auto& g : kParryBigFont) {
+        if (g.ch == ch) return &g;
     }
-    return kParryFont[0].rows;
+    return nullptr;
 }
 
 struct Col4 { u8 r, g, b, a; };
@@ -154,62 +185,129 @@ void put_px(std::vector<u8>& buf, int w, int h, int x, int y, Col4 c) noexcept {
     buf[off + 3u] = static_cast<u8>(std::min<u32>(255u, sa + (buf[off + 3u] * inv) / 255u));
 }
 
-void fill_rect(std::vector<u8>& buf, int w, int h, int x0, int y0, int rw, int rh, Col4 c) noexcept {
-    const int x1 = std::min(w, x0 + rw);
-    const int y1 = std::min(h, y0 + rh);
-    for (int y = std::max(0, y0); y < y1; ++y) {
-        for (int x = std::max(0, x0); x < x1; ++x) {
-            put_px(buf, w, h, x, y, c);
-        }
-    }
-}
+void draw_xmvsf_parry_word(
+    std::vector<u8>& buf,
+    int w,
+    int h,
+    int x0,
+    int y0,
+    const char* text,
+    bool gold_fire_palette,
+    int age,
+    u8 alpha) noexcept {
+    constexpr int kScale = 2;
+    constexpr int kGlyphW = 7;
+    constexpr int kGlyphH = 9;
+    constexpr int kAdvance = (kGlyphW + 1) * kScale; // 16 px per char
+    const bool impact_flash = (age < 4);
+    const int sheen_pos = (age - 4) * 5;
 
-void stroke_rect(std::vector<u8>& buf, int w, int h, int x0, int y0, int rw, int rh, Col4 c) noexcept {
-    fill_rect(buf, w, h, x0, y0, rw, 1, c);
-    fill_rect(buf, w, h, x0, y0 + rh - 1, rw, 1, c);
-    fill_rect(buf, w, h, x0, y0, 1, rh, c);
-    fill_rect(buf, w, h, x0 + rw - 1, y0, 1, rh, c);
-}
+    auto sample_bit = [&](int ci, int gx, int gy) noexcept -> bool {
+        if (gx < 0 || gx >= kGlyphW || gy < 0 || gy >= kGlyphH) return false;
+        const Glyph7x9* gl = find_parry_glyph(text[ci]);
+        if (!gl) return false;
+        return ((gl->rows[static_cast<std::size_t>(gy)] >> (6 - gx)) & 1u) != 0u;
+    };
 
-void draw_str5(std::vector<u8>& buf, int w, int h, int x, int y, const std::string& s, Col4 fg) noexcept {
-    int cx = x;
-    const Col4 sh{6, 12, 28, 240};
-    for (char ch : s) {
-        const auto& rows = glyph5(ch);
-        for (int ry = 0; ry < 7; ++ry) {
-            const u8 bits = rows[static_cast<std::size_t>(ry)];
-            for (int rx = 0; rx < 5; ++rx) {
-                if ((bits & (0x10u >> rx)) != 0u) {
-                    put_px(buf, w, h, cx + rx + 1, y + ry + 1, sh);
-                    put_px(buf, w, h, cx + rx, y + ry, fg);
+    // Pass 1: 3D drop shadow + thick 2px black arcade outline
+    for (int ci = 0; text[ci] != '\0'; ++ci) {
+        const int cx = x0 + ci * kAdvance;
+        for (int gy = 0; gy < kGlyphH; ++gy) {
+            const int slant = (kGlyphH - 1 - gy) / 2;
+            for (int gx = 0; gx < kGlyphW; ++gx) {
+                if (!sample_bit(ci, gx, gy)) continue;
+                const int px0 = cx + gx * kScale + slant;
+                const int py0 = y0 + gy * kScale;
+                const u8 sh_a = static_cast<u8>((static_cast<u32>(alpha) * 200u) / 255u);
+                for (int dy = 0; dy < kScale; ++dy) {
+                    for (int dx = 0; dx < kScale; ++dx) {
+                        put_px(buf, w, h, px0 + dx + 3, py0 + dy + 3, Col4{6u, 10u, 26u, sh_a});
+                    }
+                }
+                for (int oy = -1; oy <= kScale; ++oy) {
+                    for (int ox = -1; ox <= kScale; ++ox) {
+                        put_px(buf, w, h, px0 + ox, py0 + oy, Col4{8u, 8u, 16u, alpha});
+                    }
                 }
             }
         }
-        cx += 6;
     }
-}
 
-void draw_parry_ring(std::vector<u8>& buf, int w, int h, int cx, int cy, int radius, u8 alpha) noexcept {
-    if (radius <= 0 || alpha == 0u) return;
-    const int r2_outer = radius * radius;
-    const int r_in = std::max(0, radius - 3);
-    const int r2_inner = r_in * r_in;
-    const Col4 cyan{88, 232, 255, alpha};
-    const Col4 white{235, 252, 255, alpha};
-    for (int dy = -radius; dy <= radius; ++dy) {
-        for (int dx = -radius; dx <= radius; ++dx) {
-            const int d2 = dx * dx + dy * dy;
-            if (d2 <= r2_outer && d2 >= r2_inner) {
-                put_px(buf, w, h, cx + dx, cy + dy, (d2 >= r2_outer - radius) ? white : cyan);
+    // Pass 2: Vibrant Capcom metallic gradient + animated specular sheen
+    for (int ci = 0; text[ci] != '\0'; ++ci) {
+        const int cx = x0 + ci * kAdvance;
+        for (int gy = 0; gy < kGlyphH; ++gy) {
+            const int slant = (kGlyphH - 1 - gy) / 2;
+            for (int gx = 0; gx < kGlyphW; ++gx) {
+                if (!sample_bit(ci, gx, gy)) continue;
+                const int px0 = cx + gx * kScale + slant;
+                const int py0 = y0 + gy * kScale;
+                for (int dy = 0; dy < kScale; ++dy) {
+                    const int row18 = gy * kScale + dy;
+                    u8 r = 255u, g = 255u, b = 255u;
+                    if (impact_flash) {
+                        r = 255u; g = 255u; b = 255u;
+                    } else if (gold_fire_palette) {
+                        if (row18 <= 2) {
+                            r = 255u; g = 255u; b = 220u;
+                        } else if (row18 <= 7) {
+                            r = 255u; g = static_cast<u8>(240 - (row18 - 3) * 8); b = 48u;
+                        } else if (row18 <= 12) {
+                            r = 255u; g = static_cast<u8>(185 - (row18 - 8) * 20); b = 20u;
+                        } else {
+                            r = static_cast<u8>(235 - (row18 - 13) * 14);
+                            g = static_cast<u8>(80 - (row18 - 13) * 12);
+                            b = 18u;
+                        }
+                    } else {
+                        if (row18 <= 2) {
+                            r = 245u; g = 255u; b = 255u;
+                        } else if (row18 <= 7) {
+                            r = static_cast<u8>(140 - (row18 - 3) * 22);
+                            g = 248u;
+                            b = 255u;
+                        } else if (row18 <= 12) {
+                            r = 28u;
+                            g = static_cast<u8>(215 - (row18 - 8) * 22);
+                            b = 255u;
+                        } else {
+                            r = 18u;
+                            g = static_cast<u8>(115 - (row18 - 13) * 14);
+                            b = static_cast<u8>(235 - (row18 - 13) * 12);
+                        }
+                    }
+                    for (int dx = 0; dx < kScale; ++dx) {
+                        const int lx = (px0 + dx) - x0;
+                        const int diag = lx + row18;
+                        u8 fr = r, fg = g, fb = b;
+                        if (!impact_flash && std::abs(diag - sheen_pos) <= 5) {
+                            fr = static_cast<u8>(std::min(255, static_cast<int>(r) + 110));
+                            fg = static_cast<u8>(std::min(255, static_cast<int>(g) + 110));
+                            fb = static_cast<u8>(std::min(255, static_cast<int>(b) + 110));
+                        }
+                        put_px(buf, w, h, px0 + dx, py0 + dy, Col4{fr, fg, fb, alpha});
+                    }
+                }
             }
         }
     }
-    // Crisp 4-point SF3 cross-flare rays
-    const int ray = radius + 6;
-    for (int k = -ray; k <= ray; ++k) {
-        const u8 ra = static_cast<u8>((static_cast<u32>(alpha) * static_cast<u32>(ray + 1 - std::abs(k))) / static_cast<u32>(ray + 1));
-        put_px(buf, w, h, cx + k, cy, Col4{220, 250, 255, ra});
-        put_px(buf, w, h, cx, cy + k, Col4{220, 250, 255, ra});
+}
+
+void draw_parry_speed_bars(
+    std::vector<u8>& buf, int w, int h, int x0, int y0, int bar_w, bool from_left, u8 alpha) noexcept {
+    const u8 bar_a = static_cast<u8>((static_cast<u32>(alpha) * 175u) / 255u);
+    for (int row = 0; row < 3; ++row) {
+        const int y = y0 + row;
+        for (int i = 0; i < bar_w; ++i) {
+            const int x = x0 + i + (2 - row);
+            const int dist = from_left ? (bar_w - 1 - i) : i;
+            const u8 taper_a = static_cast<u8>((static_cast<u32>(bar_a) * static_cast<u32>(dist)) /
+                                               static_cast<u32>(std::max(1, bar_w)));
+            const u8 r = (row == 1) ? 255u : 64u;
+            const u8 g = (row == 1) ? 245u : 235u;
+            const u8 b = (row == 1) ? 180u : 255u;
+            put_px(buf, w, h, x, y, Col4{r, g, b, taper_a});
+        }
     }
 }
 
@@ -242,7 +340,9 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
             state_.chain_timer[pi] = 0u;
             state_.prev_forward[pi] = 0u;
             state_.prev_down[pi] = 0u;
+            state_.parry_spr_ptr[pi] = 0u;
         }
+        state_.last_triggered_mask = 0u;
         return;
     }
 
@@ -329,6 +429,7 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
 }
 
 u8 ParrySystem::post_frame(MemoryBus& bus) noexcept {
+    state_.last_triggered_mask = 0u;
     if (mode_ == ParryMode::Off) return 0u;
 
     const u16 game_mode   = bus.read16(kAddrGameMode);
@@ -341,6 +442,17 @@ u8 ParrySystem::post_frame(MemoryBus& bus) noexcept {
         const std::size_t pi = static_cast<std::size_t>(p);
         const int fslot = ram::point_slot(p);
         const u32 fbase = kAddrFighterBase[static_cast<std::size_t>(fslot)];
+
+        // Hold the SF3 extended-arm Light Punch pose cleanly throughout the 12f Parry Freeze!
+        if (state_.parry_spr_ptr[pi] != 0u) {
+            const u8 hs = bus.read8(fbase + kOffHitstop);
+            if (hs > 0u && state_.flash_timer[pi] > 0u) {
+                bus.write32(fbase + kOffSpritePtr, state_.parry_spr_ptr[pi]);
+                bus.write16(fbase + kOffAnimMeta1, 0x0000u);
+            } else {
+                state_.parry_spr_ptr[pi] = 0u;
+            }
+        }
 
         // Crisp post-freeze guard exit: once 12-frame Parry Freeze finishes ($85 == 0),
         // release guard stun immediately so defender gets real SF3 counter-attack advantage!
@@ -442,7 +554,17 @@ u8 ParrySystem::post_frame(MemoryBus& bus) noexcept {
         state_.chain_timer[pi]     = 75u;
         state_.flash_timer[pi]     = 14u;
         state_.last_parry_kind[pi] = kind;
+        state_.last_triggered_mask = static_cast<u8>(state_.last_triggered_mask | (1u << p));
         ++state_.total_parries;
+
+        // Replace generic guard pose with fighter's extended-arm Light Punch (LP) sprite (SF3 deflect look!)
+        const u16 cid2 = bus.read16(fbase + kOffCharId2);
+        const u32 lp_spr = resolve_lp_parry_sprite(bus, cid2, kind);
+        state_.parry_spr_ptr[pi] = lp_spr;
+        if (lp_spr != 0u) {
+            bus.write32(fbase + kOffSpritePtr, lp_spr);
+            bus.write16(fbase + kOffAnimMeta1, 0x0000u);
+        }
 
         // Exact CPS-2 screen projection (verified via sub_01E800 / sub_01DE48 & ppu_renderer.cpp)
         // so the electric-cyan Parry ring pops right on the DEFENDER's guard hand/chest.
@@ -522,8 +644,7 @@ void ParrySystem::apply_palette_overrides(
 
 bool ParrySystem::needs_overlay() const noexcept {
     if (mode_ == ParryMode::Off) return false;
-    return state_.chain_timer[0] > 0u || state_.chain_timer[1] > 0u ||
-           state_.flash_timer[0] > 0u || state_.flash_timer[1] > 0u;
+    return state_.chain_timer[0] > 0u || state_.chain_timer[1] > 0u;
 }
 
 void ParrySystem::render_overlay_rgba(
@@ -543,38 +664,43 @@ void ParrySystem::render_overlay_rgba(
     for (int p = 0; p < 2; ++p) {
         const std::size_t pi = static_cast<std::size_t>(p);
 
-        // 1. Expanding SF3 electric-cyan Parry Ring + Cross-Spark on the fighter
-        if (state_.flash_timer[pi] > 0u) {
-            const int age = 14 - static_cast<int>(state_.flash_timer[pi]);
-            const int radius = 6 + age * 2;
-            const u8 alpha = static_cast<u8>(std::clamp(255 - age * 18, 40, 255));
-            draw_parry_ring(out_rgba, canvas_w, canvas_h, ox + state_.spark_x[pi], state_.spark_y[pi], radius, alpha);
+        // Stylish XMVSF-grade "PARRY!" / "AIR PARRY!" / "LOW PARRY!" / "2X PARRY!" arcade callout
+        // (Guard ring VFX is spawned natively in CPS-2 OBJ RAM via Capcom's sub_06B7F2!)
+        if (state_.chain_timer[pi] == 0u || state_.chain_count[pi] == 0u) continue;
+
+        const int age = 75 - static_cast<int>(state_.chain_timer[pi]);
+        const u8 alpha = (state_.chain_timer[pi] < 14u)
+            ? static_cast<u8>((static_cast<u32>(state_.chain_timer[pi]) * 255u) / 14u)
+            : 255u;
+
+        // Snappy 6-frame slide-in from the player's hit-counter side edge
+        const int slide = (age < 6) ? ((6 - age) * (6 - age) * 2) : 0;
+        const int word_parry_w = 6 * 16 + 4; // "PARRY!" = 6 glyphs * 16px + italic slant
+        const int base_y = 66;               // XMVSF hit-counter side zone (below 3v3 life bars)
+        const int base_x = (p == 0)
+            ? (ox + 12 - slide)
+            : (ox + kCps2NativeWidth - 12 - word_parry_w + slide);
+
+        char top_line[16]{};
+        if (state_.chain_count[pi] > 1u) {
+            std::snprintf(top_line, sizeof(top_line), "%uX", static_cast<unsigned>(state_.chain_count[pi]));
+        } else if (state_.last_parry_kind[pi] == 1u) {
+            std::snprintf(top_line, sizeof(top_line), "AIR");
+        } else if (state_.last_parry_kind[pi] == 2u) {
+            std::snprintf(top_line, sizeof(top_line), "LOW");
         }
 
-        // 2. Iconic SF3 "PARRY!" / "AIR PARRY!" / "LOW PARRY!" / "3X PARRY!" arcade callout
-        if (state_.chain_timer[pi] > 0u && state_.chain_count[pi] > 0u) {
-            char label[32]{};
-            if (state_.chain_count[pi] > 1u) {
-                std::snprintf(label, sizeof(label), "%uX PARRY!", static_cast<unsigned>(state_.chain_count[pi]));
-            } else if (state_.last_parry_kind[pi] == 1u) {
-                std::snprintf(label, sizeof(label), "AIR PARRY!");
-            } else if (state_.last_parry_kind[pi] == 2u) {
-                std::snprintf(label, sizeof(label), "LOW PARRY!");
-            } else {
-                std::snprintf(label, sizeof(label), "PARRY!");
-            }
-            const std::string txt(label);
-            const int bw = static_cast<int>(txt.size()) * 6 + 10;
-            const int bx = (p == 0) ? (ox + 16) : (ox + kCps2NativeWidth - 16 - bw);
-            const int by = 48;
-            const u8 fade = (state_.chain_timer[pi] < 15u)
-                ? static_cast<u8>((state_.chain_timer[pi] * 255u) / 15u) : 255u;
+        const bool has_top = (top_line[0] != '\0');
+        const bool hot_chain = (state_.chain_count[pi] >= 3u);
 
-            fill_rect(out_rgba, canvas_w, canvas_h, bx, by, bw, 13, Col4{8, 22, 54, static_cast<u8>((fade * 215u) / 255u)});
-            stroke_rect(out_rgba, canvas_w, canvas_h, bx, by, bw, 13, Col4{72, 232, 255, fade});
-            const Col4 fg = (state_.chain_count[pi] >= 3u)
-                ? Col4{255, 240, 96, fade} : Col4{136, 248, 255, fade};
-            draw_str5(out_rgba, canvas_w, canvas_h, bx + 5, by + 3, txt, fg);
+        if (has_top) {
+            draw_parry_speed_bars(out_rgba, canvas_w, canvas_h, base_x - 2, base_y + 17, word_parry_w + 8, p == 0, alpha);
+            draw_parry_speed_bars(out_rgba, canvas_w, canvas_h, base_x - 4, base_y + 39, word_parry_w + 4, p == 0, alpha);
+            draw_xmvsf_parry_word(out_rgba, canvas_w, canvas_h, base_x + 8, base_y,      top_line, true,      age, alpha);
+            draw_xmvsf_parry_word(out_rgba, canvas_w, canvas_h, base_x,     base_y + 20, "PARRY!", hot_chain, age, alpha);
+        } else {
+            draw_parry_speed_bars(out_rgba, canvas_w, canvas_h, base_x - 4, base_y + 27, word_parry_w + 8, p == 0, alpha);
+            draw_xmvsf_parry_word(out_rgba, canvas_w, canvas_h, base_x,     base_y + 8,  "PARRY!", false,     age, alpha);
         }
     }
 }

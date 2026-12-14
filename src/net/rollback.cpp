@@ -153,6 +153,8 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
         append_raw(&state.parry.last_parry_kind, sizeof(state.parry.last_parry_kind));
         append_raw(&state.parry.spark_x, sizeof(state.parry.spark_x));
         append_raw(&state.parry.spark_y, sizeof(state.parry.spark_y));
+        append_raw(&state.parry.parry_spr_ptr, sizeof(state.parry.parry_spr_ptr));
+        append_raw(&state.parry.last_triggered_mask, sizeof(state.parry.last_triggered_mask));
         append_raw(&state.parry.total_parries, sizeof(state.parry.total_parries));
     }
 

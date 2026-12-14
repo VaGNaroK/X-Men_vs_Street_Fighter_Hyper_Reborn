@@ -55,6 +55,8 @@ public:
         std::array<u8, 2> last_parry_kind{};  // 0=normal, 1=air, 2=low
         std::array<i16, 2> spark_x{};         // Screen X of Parry spark
         std::array<i16, 2> spark_y{};         // Screen Y of Parry spark
+        std::array<u32, 2> parry_spr_ptr{};   // LP sprite ptr stamped during Parry Freeze (SF3 arm-deflect pose)
+        u8 last_triggered_mask = 0u;          // 2-bit mask (bit0=P1, bit1=P2) on exact Parry trigger frame
         u32 total_parries = 0;
     };
 
@@ -102,6 +104,7 @@ public:
         return state_.window_frames[static_cast<std::size_t>(team & 1)];
     }
     [[nodiscard]] u32 total_parries() const noexcept { return state_.total_parries; }
+    [[nodiscard]] u8 last_triggered_mask() const noexcept { return state_.last_triggered_mask; }
 
     [[nodiscard]] Snapshot capture() const noexcept { return state_; }
     void restore(const Snapshot& snap) noexcept { state_ = snap; }
