@@ -3446,7 +3446,7 @@ int test_combo_breaker() {
     CHECK(cb.pre_frame(bus) == 0u);
     CHECK(cb.defender(0).active == 0u);
 
-    // 2. Ground Combo Breaker on MP+MK with 2 Super stocks -> spends 1 stock, invuln, holds attacker
+    // 2. Ground Combo Breaker on MP+MK with 2 Super stocks -> spends 1 stock, invuln, immediate 3P-style pushback + HP dmg!
     cb.reset();
     setup_combo(0u, 2u, 0x28u); // P2 attacking (not blocking)
     bus.input().p1.mp = true;
@@ -3457,34 +3457,23 @@ int test_combo_breaker() {
     CHECK(bus.read8(0x00FF4000u + 0x214u) == 1u);    // 1 Super stock spent
     CHECK(bus.read8(0x00FF4800u + 0x214u) == 1u);    // Synced to partner
     CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x00u);  // Defender invincible
-    CHECK(cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Hold));
-
-    // Advance to frame 7 (Advancing Guard push): attacker takes Heavy Punch damage (144 - 14 = 130) and starts flying!
-    for (int f = 2; f <= static_cast<int>(hal::ComboBreakerSystem::kGuardPhaseEnd) + 1; ++f) {
-        bus.input().p1 = {};
-        (void)cb.pre_frame(bus);
-        cb.post_frame(bus);
-    }
-    CHECK(bus.read16(0x00FF4400u + 0x210u) == 130u);
-    CHECK(bus.read16(0x00FF5044u) == 130u);
+    CHECK(bus.read16(0x00FF4400u + 0x210u) == 130u); // Heavy Punch damage (144 - 14 = 130)
+    CHECK(bus.read16(0x00FF5044u) == 130u);          // Synced to HUD
     CHECK(cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Flying));
 
-    // Advance until opponent hits wall, bounces immediately into Falling (no WallSplat pause!), knocks down, and stands up!
-    bool saw_falling = false;
-    bool saw_knockdown = false;
-    for (int f = 0; f < 90; ++f) {
+    // Advance through 14f Advancing-Guard horizontal pushback + 20f defender anim:
+    // opponent is pushed away smoothly, keeps inputs/PosY untouched (zero air stall!), and defender recovers cleanly!
+    const u16 p2_start_x = bus.read16(0x00FF4400u + 0x0Cu);
+    for (int f = 0; f < 25; ++f) {
         bus.input().p1 = {};
+        bus.input().p2 = {};
+        bus.input().p2.left = true; // Opponent keeps full input control (never swallowed!)
         (void)cb.pre_frame(bus);
+        CHECK(bus.input().p2.left);
         cb.post_frame(bus);
-        if (cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Falling)) {
-            saw_falling = true;
-        }
-        if (cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Knockdown)) {
-            saw_knockdown = true;
-        }
     }
-    CHECK(saw_falling);
-    CHECK(saw_knockdown);
+    CHECK(bus.read16(0x00FF4400u + 0x0Cu) > p2_start_x + 80u);
+    CHECK(bus.read16(0x00FF4400u + 0x10u) == 200u); // PosY never hijacked!
     CHECK(cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::None));
     CHECK(cb.defender(0).active == 0u);
     CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x80u);

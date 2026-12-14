@@ -194,7 +194,9 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
     const bool super_freeze = (bus.read8(kAddrSuperFreeze) != 0u);
     u8 triggered_mask = 0u;
 
-    // 1. Update active launched opponents (Wall-fly -> WallSplat -> Falling -> Knockdown -> Stand)
+    // 1. Update active Advancing-Guard horizontal pushback on opponent
+    //    (100% authentic 3P Pushblock feel: only pushes PosX away smoothly, stops immediately at wall,
+    //     NEVER freezes PosY/gravity/animation or steals opponent's air/ground control!)
     for (int p = 0; p < 2; ++p) {
         auto& ls = launches_[static_cast<std::size_t>(p)];
         if (ls.wall_vfx_timer > 0u && !super_freeze) --ls.wall_vfx_timer;
@@ -207,152 +209,48 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
             continue;
         }
 
-        // Swallow opponent inputs while being blown back by Combo Breaker
-        PlayerInput& oinp = (p == 0) ? bus.input().p1 : bus.input().p2;
-        oinp.lp = oinp.mp = oinp.hp = oinp.lk = oinp.mk = oinp.hk = false;
-        oinp.up = oinp.down = oinp.left = oinp.right = false;
-
         if (super_freeze) continue;
 
-        bus.write16(slot_base + kOffAttackBox0, 0u);
-        bus.write16(slot_base + kOffAttackBox1, 0u);
-        bus.write32(slot_base + kOffVelX, 0u);
-        bus.write32(slot_base + kOffAccX, 0u);
-        bus.write32(slot_base + kOffVelY, 0u);
-        bus.write32(slot_base + kOffAccY, 0u);
-        bus.write8(slot_base + kOffCanBeHit, 0x00u);
-        bus.write16(slot_base + kOffInvulnFlag, 1u);
-
-        const auto phase = static_cast<LaunchPhase>(ls.phase);
         ++ls.timer;
+        const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
+        const i32 def_x = static_cast<i32>(static_cast<i16>(bus.read16(def_base + kOffPosX)));
 
-        if (phase == LaunchPhase::Hold) {
-            // Held in place while defender shows Guard Shield (frames 1..8); transitions to Flying on frame 9
-            bus.write16(slot_base + kOffControl, 0u);
-            bus.write8(slot_base + kOffActionState, 0x00u);
-            bus.write16(slot_base + kOffAnimTimer, 0x0010u);
-            continue;
-        }
-
-        if (phase == LaunchPhase::Flying) {
-            bus.write16(slot_base + kOffControl, 0u);
-            bus.write8(slot_base + kOffActionState, 0x00u);
-            bus.write8(slot_base + kOffPosture, 4u);
-
-            const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
-            const i32 cur_y = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosY)));
-            const i32 def_x = static_cast<i32>(static_cast<i16>(bus.read16(def_base + kOffPosX)));
-
-            // Detect if Capcom's native M68k stage/camera wall clamp stopped horizontal movement last frame
-            bool hit_wall = false;
-            if (ls.timer > 1u) {
-                const i32 progressed = (cur_x - static_cast<i32>(ls.prev_x)) * static_cast<i32>(ls.dir_x);
-                if (progressed <= 2) {
-                    hit_wall = true;
-                }
-            }
-
-            i32 next_x = cur_x + static_cast<i32>(ls.dir_x) * kLaunchSpeedX;
-            ls.vel_y_fp8 = static_cast<i16>(ls.vel_y_fp8 + 96); // gentle gravity (+0.375 px/f^2)
-            i32 next_y = cur_y + (static_cast<i32>(ls.vel_y_fp8) >> 8);
-            if (next_y > static_cast<i32>(ls.ground_y) - 18) {
-                next_y = static_cast<i32>(ls.ground_y) - 18;
-            }
-            if (next_y < 48) next_y = 48;
-
-            // Detect opposite wall / live stage camera edge impact
-            i32 min_sep_x = std::max(0x0038, def_x - kMaxPlayerSepX);
-            i32 max_sep_x = std::min(0x05C8, def_x + kMaxPlayerSepX);
-            const u8 cam_layer = bus.read8(slot_base + ram::kOffCamLayer);
-            const u32 cam_base = ram::camera_base_for_layer(cam_layer);
-            const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamX)));
-            if (cam_x >= 0 && cam_x <= 0x0500) {
-                min_sep_x = std::max(min_sep_x, cam_x + 28);
-                max_sep_x = std::min(max_sep_x, cam_x + 356);
-            }
-            if (ls.dir_x < 0 && next_x <= min_sep_x) {
-                next_x = min_sep_x;
-                hit_wall = true;
-            } else if (ls.dir_x > 0 && next_x >= max_sep_x) {
-                next_x = max_sep_x;
+        // If Capcom's native stage/camera wall clamp stopped horizontal push last frame, end pushback immediately!
+        bool hit_wall = false;
+        if (ls.timer > 1u) {
+            const i32 progressed = (cur_x - static_cast<i32>(ls.prev_x)) * static_cast<i32>(ls.dir_x);
+            if (progressed <= 1) {
                 hit_wall = true;
             }
-            if (ls.timer >= kMaxLaunchFrames) hit_wall = true;
-
-            if (hit_wall) {
-                // Bounce immediately off the wall straight into Falling on the SAME frame (zero air stall!)
-                const i32 bounce_x = std::clamp(cur_x - static_cast<i32>(ls.dir_x) * 3, 0x0038, 0x05C8);
-                ls.phase = static_cast<u8>(LaunchPhase::Falling);
-                ls.timer = 0u;
-                ls.vel_y_fp8 = 1024; // +4.0 px/f immediate downward drop off the wall
-                ls.wall_vfx_timer = 0u;
-                const i32 drop_y = std::min<i32>(cur_y + 4, static_cast<i32>(ls.ground_y));
-                bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(bounce_x)));
-                bus.write16(slot_base + kOffPosY, static_cast<u16>(static_cast<i16>(drop_y)));
-                if (ls.fall_seq_addr != 0u && ls.fall_kf_count > 0u) {
-                    stamp_sprite_only(bus, slot_base, ls.fall_seq_addr, 0u);
-                }
-            } else {
-                ls.prev_x = static_cast<i16>(cur_x);
-                bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
-                bus.write16(slot_base + kOffPosY, static_cast<u16>(static_cast<i16>(next_y)));
-                if (ls.fly_seq_addr != 0u && ls.fly_kf_count > 0u) {
-                    const u16 kf = static_cast<u16>((ls.timer / 3u) % ls.fly_kf_count);
-                    stamp_sprite_only(bus, slot_base, ls.fly_seq_addr, kf);
-                }
-            }
-            continue;
         }
 
-        if (phase == LaunchPhase::WallSplat) {
-            ls.phase = static_cast<u8>(LaunchPhase::Falling);
+        // Smooth decelerating Advancing Guard push curve (14 -> 3 px/frame over 14 frames)
+        const i32 step_x = std::max<i32>(3, 15 - static_cast<i32>(ls.timer));
+        i32 next_x = cur_x + static_cast<i32>(ls.dir_x) * step_x;
+
+        i32 min_sep_x = std::max(0x0038, def_x - kMaxPlayerSepX);
+        i32 max_sep_x = std::min(0x05C8, def_x + kMaxPlayerSepX);
+        const u8 cam_layer = bus.read8(slot_base + ram::kOffCamLayer);
+        const u32 cam_base = ram::camera_base_for_layer(cam_layer);
+        const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamX)));
+        if (cam_x >= 0 && cam_x <= 0x0500) {
+            min_sep_x = std::max(min_sep_x, cam_x + 28);
+            max_sep_x = std::min(max_sep_x, cam_x + 356);
+        }
+        if (ls.dir_x < 0 && next_x <= min_sep_x) {
+            next_x = min_sep_x;
+            hit_wall = true;
+        } else if (ls.dir_x > 0 && next_x >= max_sep_x) {
+            next_x = max_sep_x;
+            hit_wall = true;
+        }
+
+        ls.prev_x = static_cast<i16>(cur_x);
+        bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
+
+        if (hit_wall || ls.timer >= kPushbackFrames) {
+            ls.phase = static_cast<u8>(LaunchPhase::None);
             ls.timer = 0u;
-            ls.vel_y_fp8 = 1024;
-            continue;
-        }
-
-        if (phase == LaunchPhase::Falling) {
-            bus.write16(slot_base + kOffControl, 0u);
-            bus.write8(slot_base + kOffActionState, 0x00u);
-            bus.write8(slot_base + kOffPosture, 4u);
-
-            const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
-            const i32 cur_y = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosY)));
-            const i32 next_x = std::clamp(cur_x - static_cast<i32>(ls.dir_x) * 2, 0x0038, 0x05C8);
-            ls.vel_y_fp8 = static_cast<i16>(std::min<int>(ls.vel_y_fp8 + 256, 2816));
-            const i32 next_y = cur_y + (static_cast<i32>(ls.vel_y_fp8) >> 8);
-
-            bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
-            if (next_y >= static_cast<i32>(ls.ground_y) || ls.timer >= 45u) {
-                bus.write16(slot_base + kOffPosY, ls.ground_y);
-                ls.phase = static_cast<u8>(LaunchPhase::Knockdown);
-                ls.timer = 0u;
-            } else {
-                bus.write16(slot_base + kOffPosY, static_cast<u16>(static_cast<i16>(next_y)));
-                if (ls.fall_seq_addr != 0u && ls.fall_kf_count > 0u) {
-                    const u16 kf = static_cast<u16>(std::min<u32>(ls.timer / 4u, ls.fall_kf_count - 1u));
-                    stamp_sprite_only(bus, slot_base, ls.fall_seq_addr, kf);
-                }
-            }
-            continue;
-        }
-
-        if (phase == LaunchPhase::Knockdown) {
-            bus.write16(slot_base + kOffControl, 0u);
-            bus.write8(slot_base + kOffActionState, 0x00u);
-            bus.write8(slot_base + kOffPosture, 6u);
-            bus.write16(slot_base + kOffPosY, ls.ground_y);
-            if (ls.down_seq_addr != 0u && ls.down_kf_count > 0u) {
-                const u16 kf = static_cast<u16>(
-                    std::min<u32>((static_cast<u32>(ls.timer) * ls.down_kf_count) / kKnockdownFrames,
-                                  ls.down_kf_count - 1u));
-                stamp_sprite_only(bus, slot_base, ls.down_seq_addr, kf);
-            }
-            if (ls.timer >= kKnockdownFrames) {
-                restore_standing_idle(bus, slot_base);
-                ls.phase = static_cast<u8>(LaunchPhase::None);
-                ls.timer = 0u;
-            }
         }
     }
 
@@ -394,25 +292,6 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
 
             if (!super_freeze) {
                 ++ds.frame;
-                if (ds.frame == kGuardPhaseEnd + 1u &&
-                    opp_ls.phase == static_cast<u8>(LaunchPhase::Hold)) {
-                    // Transition opponent from Hold -> Flying across screen + apply Heavy Punch damage!
-                    const u8 opp_action = bus.read8(opp_base + kOffActionState);
-                    if (!is_guard_action(opp_action)) {
-                        const u16 cur_hp = bus.read16(opp_base + kOffFighterHp);
-                        const u16 new_hp = (cur_hp > kBreakerDamageHp)
-                            ? static_cast<u16>(cur_hp - kBreakerDamageHp)
-                            : 1u; // Leaves 1 HP if nearly dead (avoid abrupt mid-state KO glitch)
-                        bus.write16(opp_base + kOffFighterHp, new_hp);
-                        bus.write16(kAddrHudHp[static_cast<std::size_t>(1 - p)], new_hp);
-                    }
-                    opp_ls.phase = static_cast<u8>(LaunchPhase::Flying);
-                    opp_ls.timer = 0u;
-                    opp_ls.prev_x = static_cast<i16>(bus.read16(opp_base + kOffPosX));
-                    const i32 opp_y = static_cast<i32>(static_cast<i16>(bus.read16(opp_base + kOffPosY)));
-                    // If already high in the air, launch on a flatter arc so they reach the wall & drop cleanly
-                    opp_ls.vel_y_fp8 = (opp_y < static_cast<i32>(opp_ls.ground_y) - 36) ? -512 : -1152;
-                }
 
                 if (ds.frame > kTotalDefenderFrames) {
                     ds.active = 0u;
@@ -551,30 +430,28 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
             stamp_sprite_only(bus, slot_base, ds.guard_seq_addr, 0u);
         }
 
-        // Queue opponent interruption & launch (within close/mid combo shockwave range <= 160 px)
+        // Immediate Advancing-Guard style pushback & Heavy Punch damage (within <= 160 px)
+        // Opponent keeps 100% native control & gravity — zero artificial air/wall freeze!
         if (bus.read8(opp_base + kOffActive) != 0u && std::abs(static_cast<int>(opp_x) - static_cast<int>(my_x)) <= 160) {
             const u16 opp_cid2 = bus.read16(opp_base + kOffCharId2);
             if (is_eligible_char(opp_cid2)) {
-                const auto fly_info  = resolve_rom_anim(bus, opp_cid2, kBankHitKnock, kAnimFlyBack);
-                const auto fall_info = resolve_rom_anim(bus, opp_cid2, kBankHitKnock, kAnimWallFall);
-                const auto down_info = resolve_rom_anim(bus, opp_cid2, kBankHitKnock, kAnimKnockdown);
+                const u8 opp_action = bus.read8(opp_base + kOffActionState);
+                if (!is_guard_action(opp_action)) {
+                    const u16 cur_hp = bus.read16(opp_base + kOffFighterHp);
+                    const u16 new_hp = (cur_hp > kBreakerDamageHp)
+                        ? static_cast<u16>(cur_hp - kBreakerDamageHp)
+                        : 1u;
+                    bus.write16(opp_base + kOffFighterHp, new_hp);
+                    bus.write16(kAddrHudHp[static_cast<std::size_t>(1 - p)], new_hp);
+                }
 
-                opp_ls.phase         = static_cast<u8>(LaunchPhase::Hold);
+                opp_ls.phase         = static_cast<u8>(LaunchPhase::Flying);
                 opp_ls.timer         = 0u;
                 opp_ls.dir_x         = face_right ? 1 : -1;
                 opp_ls.vel_y_fp8     = 0;
                 opp_ls.prev_x        = opp_x;
-                const u16 opp_gy     = bus.read16(opp_base + kOffGroundY);
-                const u16 def_gy     = bus.read16(slot_base + kOffGroundY);
-                opp_ls.ground_y      = (opp_gy > 80u && opp_gy < 400u) ? opp_gy
-                                     : (def_gy > 80u && def_gy < 400u) ? def_gy : 200u;
-                opp_ls.fly_seq_addr  = fly_info.seq_addr;
-                opp_ls.fly_kf_count  = fly_info.kf_count;
-                opp_ls.fall_seq_addr = fall_info.seq_addr;
-                opp_ls.fall_kf_count = fall_info.kf_count;
-                opp_ls.down_seq_addr = down_info.seq_addr;
-                opp_ls.down_kf_count = down_info.kf_count;
 
+                // Cancel active attack hitbox on impact frame only; keep opponent's control & gravity intact!
                 bus.write16(opp_base + kOffAttackBox0, 0u);
                 bus.write16(opp_base + kOffAttackBox1, 0u);
                 bus.write8(opp_base + kOffHitstop, 0u);
@@ -598,11 +475,6 @@ void ComboBreakerSystem::post_frame(MemoryBus& bus) noexcept {
         if (defenders_[static_cast<std::size_t>(p)].active != 0u) {
             bus.write8(slot_base + kOffCanBeHit, 0x00u);
             bus.write16(slot_base + kOffInvulnFlag, 1u);
-            bus.write16(slot_base + kOffAttackBox0, 0u);
-            bus.write16(slot_base + kOffAttackBox1, 0u);
-        }
-        if (launches_[static_cast<std::size_t>(p)].phase != static_cast<u8>(LaunchPhase::None)) {
-            bus.write8(slot_base + kOffCanBeHit, 0x00u);
             bus.write16(slot_base + kOffAttackBox0, 0u);
             bus.write16(slot_base + kOffAttackBox1, 0u);
         }
