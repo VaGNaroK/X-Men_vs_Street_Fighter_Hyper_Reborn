@@ -24,12 +24,12 @@ enum class ComboBreakerMode : u8 {
 /// the attacker across the screen into a wall-splat and knockdown.
 class ComboBreakerSystem {
 public:
-    static constexpr u8  kGuardPhaseEnd      = 8u;  ///< Frames 1..8: Guard pose + blue-white shield VFX
-    static constexpr u8  kTotalDefenderFrames = 22u;///< Frames 9..22: Advancing Guard push animation
+    static constexpr u8  kGuardPhaseEnd      = 6u;  ///< Frames 1..6: Native Guard pose + Capcom 0x06B7F2 ring sprite
+    static constexpr u8  kTotalDefenderFrames = 20u;///< Frames 7..20: Native Bank 0x0E Advancing Guard push animation
     static constexpr u8  kCooldownFrames     = 16u; ///< Post-breaker cooldown
     static constexpr u8  kSimultaneousWindow = 3u;  ///< Tolerance window for MP+MK press
     static constexpr u16 kBreakerDamageHp    = 14u; ///< Heavy Punch equivalent damage (144 HP scale)
-    static constexpr u8  kWallSplatFrames    = 7u;  ///< Brief wall-impact pause frames
+    static constexpr u8  kWallSplatFrames    = 0u;  ///< No mid-air pause: bounce immediately down to floor
     static constexpr u8  kKnockdownFrames    = 16u; ///< Ground knockdown duration after wall bounce
     static constexpr u8  kMaxLaunchFrames    = 45u; ///< Safety cap on airborne flight
 
@@ -93,8 +93,9 @@ public:
     [[nodiscard]] static bool is_eligible_char(u16 char_id2) noexcept;
 
     /// Detect MP+MK during hitstun/juggle, consume 1 Super stock, drive defender & launched attacker.
-    /// Returns true on the exact frame a Combo Breaker triggers (for optional SFX hook).
-    bool pre_frame(MemoryBus& bus) noexcept;
+    /// Returns a 2-bit player mask (bit 0 = P1, bit 1 = P2) on the exact frame a Combo Breaker triggers
+    /// so the host can spawn Capcom's native Advancing Guard ring VFX (sub_06B7F2).
+    u8 pre_frame(MemoryBus& bus) noexcept;
 
     /// Re-assert defender invulnerability and opponent helplessness after M68k step.
     void post_frame(MemoryBus& bus) noexcept;

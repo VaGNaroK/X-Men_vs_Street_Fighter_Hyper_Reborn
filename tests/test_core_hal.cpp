@@ -3420,7 +3420,7 @@ int test_combo_breaker() {
     setup_combo(0u, 0u, 0x28u);
     bus.input().p1.mp = true;
     bus.input().p1.mk = true;
-    CHECK(!cb.pre_frame(bus));
+    CHECK(cb.pre_frame(bus) == 0u);
     CHECK(cb.defender(0).active == 0u);
 
     // 2. Ground Combo Breaker on MP+MK with 2 Super stocks -> spends 1 stock, invuln, holds attacker
@@ -3428,16 +3428,15 @@ int test_combo_breaker() {
     setup_combo(0u, 2u, 0x28u); // P2 attacking (not blocking)
     bus.input().p1.mp = true;
     bus.input().p1.mk = true;
-    CHECK(cb.pre_frame(bus));
+    CHECK(cb.pre_frame(bus) == 1u);
     CHECK(cb.defender(0).active == 1u);
     CHECK(!bus.input().p1.mp && !bus.input().p1.mk); // Swallowed!
     CHECK(bus.read8(0x00FF4000u + 0x214u) == 1u);    // 1 Super stock spent
     CHECK(bus.read8(0x00FF4800u + 0x214u) == 1u);    // Synced to partner
     CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x00u);  // Defender invincible
     CHECK(cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Hold));
-    CHECK(cb.needs_overlay());
 
-    // Advance to frame 9 (Advancing Guard push): attacker takes Heavy Punch damage (144 - 14 = 130) and starts flying!
+    // Advance to frame 7 (Advancing Guard push): attacker takes Heavy Punch damage (144 - 14 = 130) and starts flying!
     for (int f = 2; f <= static_cast<int>(hal::ComboBreakerSystem::kGuardPhaseEnd) + 1; ++f) {
         bus.input().p1 = {};
         (void)cb.pre_frame(bus);
@@ -3447,21 +3446,21 @@ int test_combo_breaker() {
     CHECK(bus.read16(0x00FF5044u) == 130u);
     CHECK(cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Flying));
 
-    // Advance until opponent hits wall, falls, knocks down, and stands back up cleanly!
-    bool saw_wall_splat = false;
+    // Advance until opponent hits wall, bounces immediately into Falling (no WallSplat pause!), knocks down, and stands up!
+    bool saw_falling = false;
     bool saw_knockdown = false;
     for (int f = 0; f < 90; ++f) {
         bus.input().p1 = {};
         (void)cb.pre_frame(bus);
         cb.post_frame(bus);
-        if (cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::WallSplat)) {
-            saw_wall_splat = true;
+        if (cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Falling)) {
+            saw_falling = true;
         }
         if (cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::Knockdown)) {
             saw_knockdown = true;
         }
     }
-    CHECK(saw_wall_splat);
+    CHECK(saw_falling);
     CHECK(saw_knockdown);
     CHECK(cb.launch(1).phase == static_cast<u8>(hal::ComboBreakerSystem::LaunchPhase::None));
     CHECK(cb.defender(0).active == 0u);
@@ -3472,7 +3471,7 @@ int test_combo_breaker() {
     setup_combo(4u, 1u, 0x28u);
     bus.input().p1.mp = true;
     bus.input().p1.mk = true;
-    CHECK(cb.pre_frame(bus));
+    CHECK(cb.pre_frame(bus) == 1u);
     CHECK(cb.defender(0).active == 1u);
     CHECK(cb.defender(0).in_air == 1u);
 

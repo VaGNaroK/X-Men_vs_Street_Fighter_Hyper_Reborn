@@ -26,10 +26,11 @@ constexpr u32 kBankIdle                       = 0x0000u;
 constexpr u32 kAnimIdle                       = 0x0000u;
 constexpr u32 kBankGroundGuard                = 0x000Au;
 constexpr u32 kAnimStandGuard                 = 0x0000u;
-constexpr u32 kAnimStandPush                  = 0x0004u;
 constexpr u32 kBankAirGuard                   = 0x000Cu;
 constexpr u32 kAnimAirGuard                   = 0x0000u;
-constexpr u32 kAnimAirPush                    = 0x0004u;
+constexpr u32 kBankAdvGuard                   = 0x000Eu; // Verified L_00D060: real Advancing Guard push bank!
+constexpr u32 kAnimStandPush                  = 0x0000u; // Standing Advancing Guard push (28f)
+constexpr u32 kAnimAirPush                    = 0x0004u; // Air Advancing Guard push (28f)
 constexpr u32 kBankHitKnock                   = 0x001Cu;
 constexpr u32 kAnimFlyBack                    = 0x0020u;
 constexpr u32 kAnimWallFall                   = 0x0022u;
@@ -180,17 +181,17 @@ bool ComboBreakerSystem::is_eligible_char(u16 char_id2) noexcept {
     return (char_id2 <= 0x0024u) && ((char_id2 & 1u) == 0u) && (char_id2 != 0x0010u);
 }
 
-bool ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
-    if (mode_ == ComboBreakerMode::Off) return false;
+u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
+    if (mode_ == ComboBreakerMode::Off) return 0u;
 
     const bool battle_live = (bus.read16(kAddrBattleHudOn) != 0u);
     if (!battle_live) {
         reset();
-        return false;
+        return 0u;
     }
 
     const bool super_freeze = (bus.read8(kAddrSuperFreeze) != 0u);
-    bool triggered_this_frame = false;
+    u8 triggered_mask = 0u;
 
     // 1. Update active launched opponents (Wall-fly -> WallSplat -> Falling -> Knockdown -> Stand)
     for (int p = 0; p < 2; ++p) {
@@ -271,27 +272,19 @@ bool ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
             }
 
             if (hit_wall) {
-                ls.phase = static_cast<u8>(LaunchPhase::WallSplat);
+                // Bounce immediately off the wall straight into Falling (zero mid-air pause!)
+                ls.phase = static_cast<u8>(LaunchPhase::Falling);
                 ls.timer = 0u;
-                ls.wall_vfx_timer = 14u;
-                ls.wall_vfx_x = static_cast<u16>(static_cast<i16>(next_x));
-                ls.wall_vfx_y = static_cast<u16>(static_cast<i16>(next_y));
+                ls.vel_y_fp8 = 640; // +2.5 px/f immediate downward drop off the wall
+                ls.wall_vfx_timer = 0u;
             }
             continue;
         }
 
         if (phase == LaunchPhase::WallSplat) {
-            bus.write16(slot_base + kOffControl, 0u);
-            bus.write8(slot_base + kOffActionState, 0x00u);
-            bus.write8(slot_base + kOffPosture, 4u);
-            if (ls.fall_seq_addr != 0u) {
-                stamp_sprite_only(bus, slot_base, ls.fall_seq_addr, 0u);
-            }
-            if (ls.timer >= kWallSplatFrames) {
-                ls.phase = static_cast<u8>(LaunchPhase::Falling);
-                ls.timer = 0u;
-                ls.vel_y_fp8 = 256; // +1.0 px/f initial downward bounce off wall
-            }
+            ls.phase = static_cast<u8>(LaunchPhase::Falling);
+            ls.timer = 0u;
+            ls.vel_y_fp8 = 640;
             continue;
         }
 
@@ -509,7 +502,7 @@ bool ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
 
         const u32 guard_bank = airborne ? kBankAirGuard : kBankGroundGuard;
         const auto g_info = resolve_rom_anim(bus, char_id2, guard_bank, airborne ? kAnimAirGuard : kAnimStandGuard);
-        const auto p_info = resolve_rom_anim(bus, char_id2, guard_bank, airborne ? kAnimAirPush  : kAnimStandPush);
+        const auto p_info = resolve_rom_anim(bus, char_id2, kBankAdvGuard, airborne ? kAnimAirPush : kAnimStandPush);
         ds.guard_seq_addr = g_info.seq_addr;
         ds.guard_kf_count = g_info.kf_count;
         ds.push_seq_addr  = p_info.seq_addr;
@@ -559,10 +552,10 @@ bool ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
             }
         }
 
-        triggered_this_frame = true;
+        triggered_mask = static_cast<u8>(triggered_mask | (1u << p));
     }
 
-    return triggered_this_frame;
+    return triggered_mask;
 }
 
 void ComboBreakerSystem::post_frame(MemoryBus& bus) noexcept {
@@ -588,13 +581,12 @@ void ComboBreakerSystem::post_frame(MemoryBus& bus) noexcept {
 }
 
 bool ComboBreakerSystem::needs_overlay() const noexcept {
-    if (mode_ == ComboBreakerMode::Off) return false;
-    return defenders_[0].vfx_timer > 0u || defenders_[1].vfx_timer > 0u ||
-           launches_[0].wall_vfx_timer > 0u || launches_[1].wall_vfx_timer > 0u;
+    // Visual effect is rendered natively in CPS-2 hardware OBJ RAM via Capcom's sub_06B7F2!
+    return false;
 }
 
 void ComboBreakerSystem::render_overlay_rgba(
-    const MemoryBus& bus,
+    const MemoryBus& /*bus*/,
     int canvas_w,
     int canvas_h,
     std::vector<u8>& out_rgba,
@@ -603,122 +595,6 @@ void ComboBreakerSystem::render_overlay_rgba(
     const std::size_t needed = static_cast<std::size_t>(canvas_w) * static_cast<std::size_t>(canvas_h) * 4u;
     if (clear_canvas || out_rgba.size() != needed) {
         out_rgba.assign(needed, 0u);
-    }
-    if (!needs_overlay()) return;
-
-    auto blend_px = [&](int x, int y, u8 r, u8 g, u8 b, u8 a) noexcept {
-        if (x < 0 || x >= canvas_w || y < 0 || y >= canvas_h || a == 0u) return;
-        const std::size_t off = (static_cast<std::size_t>(y) * static_cast<std::size_t>(canvas_w) +
-                                 static_cast<std::size_t>(x)) * 4u;
-        const u32 sa = a;
-        const u32 inv = 255u - sa;
-        if (out_rgba[off + 3u] == 0u || a == 255u) {
-            out_rgba[off + 0u] = r;
-            out_rgba[off + 1u] = g;
-            out_rgba[off + 2u] = b;
-            out_rgba[off + 3u] = a;
-        } else {
-            out_rgba[off + 0u] = static_cast<u8>((r * sa + out_rgba[off + 0u] * inv) / 255u);
-            out_rgba[off + 1u] = static_cast<u8>((g * sa + out_rgba[off + 1u] * inv) / 255u);
-            out_rgba[off + 2u] = static_cast<u8>((b * sa + out_rgba[off + 2u] * inv) / 255u);
-            out_rgba[off + 3u] = static_cast<u8>(std::min<u32>(255u, sa + (out_rgba[off + 3u] * inv) / 255u));
-        }
-    };
-
-    const int ox = (canvas_w - 384) / 2;
-    const i32 obj_xoffs = static_cast<i32>(bus.ppu().obj_x_offset() & 0x3FFu);
-    const i32 obj_yoffs = static_cast<i32>(bus.ppu().obj_y_offset() & 0x3FFu);
-
-    // 1. Defender Guard Shield (frames 1..8) + Expanding Advancing Guard Push Wave (frames 9..22)
-    for (int p = 0; p < 2; ++p) {
-        const auto& ds = defenders_[static_cast<std::size_t>(p)];
-        if (ds.vfx_timer == 0u) continue;
-
-        const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
-        const u8 layer = bus.read8(slot_base + ram::kOffCamLayer);
-        const u32 cam_base = ram::camera_base_for_layer(layer);
-        const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamX)));
-        const i32 cam_y = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamY)));
-
-        const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
-        const i32 cur_y = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosY)));
-        const int body_x = ox + (cur_x - cam_x) - obj_xoffs;
-        const int body_y = (cur_y - cam_y) - obj_yoffs - 44;
-
-        const int age = static_cast<int>(kTotalDefenderFrames - ds.vfx_timer);
-        if (age < static_cast<int>(kGuardPhaseEnd)) {
-            // Iconic Capcom blue-white Guard Shield right in front of the defender
-            const int sx = body_x + static_cast<int>(ds.facing_dir) * 20;
-            const int sy = body_y;
-            const double rx = 14.0 + static_cast<double>(age) * 1.2;
-            const double ry = 28.0 + static_cast<double>(age) * 1.5;
-            const int irx = static_cast<int>(std::ceil(rx)) + 2;
-            const int iry = static_cast<int>(std::ceil(ry)) + 2;
-            for (int dy = -iry; dy <= iry; ++dy) {
-                for (int dx = -irx; dx <= irx; ++dx) {
-                    const double nx = static_cast<double>(dx) / rx;
-                    const double ny = static_cast<double>(dy) / ry;
-                    const double r2 = nx * nx + ny * ny;
-                    if (r2 > 1.0) continue;
-                    const double r = std::sqrt(r2);
-                    if (r >= 0.78) {
-                        blend_px(sx + dx, sy + dy, 255u, 255u, 255u, 235u); // Crisp white guard rim
-                    } else if (r >= 0.45) {
-                        blend_px(sx + dx, sy + dy, 90u, 195u, 255u, 165u);  // Capcom blue guard ring
-                    } else {
-                        blend_px(sx + dx, sy + dy, 180u, 235u, 255u, 95u);  // Translucent inner core
-                    }
-                }
-            }
-        } else {
-            // Expanding Advancing Guard push shockwave ring
-            const int page = age - static_cast<int>(kGuardPhaseEnd);
-            const double fade = std::clamp(1.0 - static_cast<double>(page) / 14.0, 0.0, 1.0);
-            const double rad = 22.0 + static_cast<double>(page) * 6.0;
-            const int ir = static_cast<int>(std::ceil(rad)) + 2;
-            const int sx = body_x + static_cast<int>(ds.facing_dir) * (16 + page * 2);
-            const int sy = body_y;
-            for (int dy = -ir; dy <= ir; ++dy) {
-                for (int dx = -ir; dx <= ir; ++dx) {
-                    const double d = std::sqrt(static_cast<double>(dx * dx + dy * dy));
-                    const double band = std::abs(d - rad);
-                    if (band > 3.5) continue;
-                    const u8 a = static_cast<u8>(std::clamp(220.0 * fade * (1.0 - band / 3.5), 0.0, 255.0));
-                    if (band < 1.5) blend_px(sx + dx, sy + dy, 255u, 255u, 255u, a);
-                    else            blend_px(sx + dx, sy + dy, 80u, 210u, 255u, a);
-                }
-            }
-        }
-    }
-
-    // 2. Wall Splat impact shockwave burst
-    for (int p = 0; p < 2; ++p) {
-        const auto& ls = launches_[static_cast<std::size_t>(p)];
-        if (ls.wall_vfx_timer == 0u) continue;
-
-        const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
-        const u8 layer = bus.read8(slot_base + ram::kOffCamLayer);
-        const u32 cam_base = ram::camera_base_for_layer(layer);
-        const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamX)));
-        const i32 cam_y = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamY)));
-
-        const int wx = ox + (static_cast<i32>(static_cast<i16>(ls.wall_vfx_x)) - cam_x) - obj_xoffs;
-        const int wy = (static_cast<i32>(static_cast<i16>(ls.wall_vfx_y)) - cam_y) - obj_yoffs - 36;
-        const int age = 14 - static_cast<int>(ls.wall_vfx_timer);
-        const double fade = std::clamp(1.0 - static_cast<double>(age) / 14.0, 0.0, 1.0);
-        const double rad = 10.0 + static_cast<double>(age) * 3.2;
-        const int ir = static_cast<int>(std::ceil(rad)) + 2;
-
-        for (int dy = -ir; dy <= ir; ++dy) {
-            for (int dx = -ir; dx <= ir; ++dx) {
-                const double d = std::sqrt(static_cast<double>(dx * dx + dy * dy));
-                const double band = std::abs(d - rad);
-                if (band > 3.0) continue;
-                const u8 a = static_cast<u8>(std::clamp(235.0 * fade * (1.0 - band / 3.0), 0.0, 255.0));
-                if (band < 1.3) blend_px(wx + dx, wy + dy, 255u, 255u, 240u, a);
-                else            blend_px(wx + dx, wy + dy, 255u, 196u, 72u, a);
-            }
-        }
     }
 }
 
