@@ -93,8 +93,7 @@ struct VideoGL::GlFuncs {
 
 namespace {
 
-constexpr const char* kVertexShaderSrc = R"GLSL(
-#version 330 core
+constexpr const char* kVertexShaderBody = R"GLSL(
 out vec2 v_uv;
 void main() {
     // Fullscreen triangle without VBO
@@ -105,8 +104,7 @@ void main() {
 }
 )GLSL";
 
-constexpr const char* kFragmentShaderSrc = R"GLSL(
-#version 330 core
+constexpr const char* kFragmentShaderBody = R"GLSL(
 in vec2 v_uv;
 out vec4 frag_color;
 
@@ -210,8 +208,7 @@ void main() {
 }
 )GLSL";
 
-constexpr const char* kOverlayFragSrc = R"GLSL(
-#version 330 core
+constexpr const char* kOverlayFragBody = R"GLSL(
 in vec2 v_uv;
 out vec4 frag_color;
 
@@ -226,7 +223,7 @@ template <typename FnPtr>
 bool load_proc(FnPtr& out, const char* name, std::string& err) {
     void* raw = SDL_GL_GetProcAddress(name);
     if (!raw) {
-        err = std::string("Missing OpenGL 3.3 function: ") + name;
+        err = std::string("Missing OpenGL 3.0+ function: ") + name;
         return false;
     }
     std::memcpy(&out, &raw, sizeof(out));
@@ -264,9 +261,10 @@ bool VideoGL::load_gl_functions(std::string& error_out) {
 }
 
 bool VideoGL::build_pipeline(std::string& error_out) {
-    auto compile = [&](GLenum type, const char* src) -> GLuint {
+    auto compile = [&](GLenum type, const char* body) -> GLuint {
         GLuint sh = gl_->glCreateShader(type);
-        gl_->glShaderSource(sh, 1, &src, nullptr);
+        const char* sources[2] = {glsl_version_header_, body};
+        gl_->glShaderSource(sh, 2, sources, nullptr);
         gl_->glCompileShader(sh);
         GLint ok = 0;
         gl_->glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
@@ -280,9 +278,9 @@ bool VideoGL::build_pipeline(std::string& error_out) {
         return sh;
     };
 
-    const GLuint vs = compile(GL_VERTEX_SHADER, kVertexShaderSrc);
+    const GLuint vs = compile(GL_VERTEX_SHADER, kVertexShaderBody);
     if (!vs) return false;
-    const GLuint fs = compile(GL_FRAGMENT_SHADER, kFragmentShaderSrc);
+    const GLuint fs = compile(GL_FRAGMENT_SHADER, kFragmentShaderBody);
     if (!fs) {
         gl_->glDeleteShader(vs);
         return false;
@@ -333,9 +331,9 @@ bool VideoGL::build_pipeline(std::string& error_out) {
     loc_viewport_size_ = gl_->glGetUniformLocation(shader_program_, "u_viewport_size");
 
     // Overlay alpha-blended OSD pipeline (in-game Pause Menu + Hold-Start indicator)
-    const GLuint ov_vs = compile(GL_VERTEX_SHADER, kVertexShaderSrc);
+    const GLuint ov_vs = compile(GL_VERTEX_SHADER, kVertexShaderBody);
     if (!ov_vs) return false;
-    const GLuint ov_fs = compile(GL_FRAGMENT_SHADER, kOverlayFragSrc);
+    const GLuint ov_fs = compile(GL_FRAGMENT_SHADER, kOverlayFragBody);
     if (!ov_fs) {
         gl_->glDeleteShader(ov_vs);
         return false;
@@ -374,29 +372,74 @@ bool VideoGL::init(const VideoConfig& config, std::string& error_out) {
         return false;
     }
 
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
-    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
-    SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    // Automatic OpenGL context fallback cascade:
+    // 1. OpenGL 3.3 Core (modern GPUs / macOS / Linux / Windows) -> GLSL #version 330 core
+    // 2. OpenGL 3.1 (onboard Intel HD 2000/3000 Sandy Bridge, older GPUs) -> GLSL #version 140
+    // 3. OpenGL 3.0 (legacy Mesa / VM / minimal onboard GPUs) -> GLSL #version 130
+    struct GlAttempt {
+        int major;
+        int minor;
+        int profile_mask;
+        const char* glsl_header;
+        const char* label;
+    };
+    static constexpr std::array<GlAttempt, 3> kAttempts = {{
+        {3, 3, SDL_GL_CONTEXT_PROFILE_CORE, "#version 330 core\n", "OpenGL 3.3 Core"},
+        {3, 1, 0,                           "#version 140\n",      "OpenGL 3.1"},
+        {3, 0, 0,                           "#version 130\n",      "OpenGL 3.0"},
+    }};
 
-    window_ = SDL_CreateWindow(
-        config_.title,
-        SDL_WINDOWPOS_CENTERED,
-        SDL_WINDOWPOS_CENTERED,
-        config_.window_width,
-        config_.window_height,
-        SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN);
-    if (!window_) {
-        error_out = std::string("SDL_CreateWindow failed: ") + SDL_GetError();
-        return false;
+    std::string last_err;
+    const char* active_label = nullptr;
+    for (const auto& att : kAttempts) {
+        SDL_GL_ResetAttributes();
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, att.major);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, att.minor);
+        if (att.profile_mask != 0) {
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, att.profile_mask);
+        }
+        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+
+        window_ = SDL_CreateWindow(
+            config_.title,
+            SDL_WINDOWPOS_CENTERED,
+            SDL_WINDOWPOS_CENTERED,
+            config_.window_width,
+            config_.window_height,
+            SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN);
+        if (!window_) {
+            last_err = std::string("SDL_CreateWindow (") + att.label + ") failed: " + SDL_GetError();
+            continue;
+        }
+
+        gl_ctx_ = SDL_GL_CreateContext(window_);
+        if (gl_ctx_) {
+            gl_major_ = att.major;
+            gl_minor_ = att.minor;
+            glsl_version_header_ = att.glsl_header;
+            active_label = att.label;
+            break;
+        }
+
+        last_err = std::string("SDL_GL_CreateContext (") + att.label + ") failed: " + SDL_GetError();
+        SDL_DestroyWindow(window_);
+        window_ = nullptr;
     }
 
-    gl_ctx_ = SDL_GL_CreateContext(window_);
     if (!gl_ctx_) {
-        error_out = std::string("SDL_GL_CreateContext failed: ") + SDL_GetError();
+        error_out = last_err.empty()
+            ? "SDL_GL_CreateContext failed for OpenGL 3.3, 3.1, and 3.0"
+            : last_err;
         shutdown();
         return false;
     }
+
+    const char* gl_ver_str = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+    const char* gl_ren_str = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+    std::printf("[Video] %s initialized (%s | %s)\n",
+                active_label ? active_label : "OpenGL",
+                gl_ver_str ? gl_ver_str : "unknown",
+                gl_ren_str ? gl_ren_str : "unknown");
 
     SDL_GL_SetSwapInterval(config_.vsync ? 1 : 0);
 

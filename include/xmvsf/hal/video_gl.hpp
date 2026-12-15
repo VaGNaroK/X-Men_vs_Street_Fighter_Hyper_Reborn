@@ -59,10 +59,10 @@ struct VideoConfig {
     CrtMode crt_mode = CrtMode::Off;
     FilterMode filter_mode = FilterMode::Nearest;
     AspectMode aspect_mode = AspectMode::Native;
-    const char* title = "X-Men vs. Street Fighter - Native CPS-2 Runtime (HAL GL 3.3)";
+    const char* title = "X-Men vs. Street Fighter - Native CPS-2 Runtime (HAL GL 3.0+)";
 };
 
-/// OpenGL 3.3 Core + SDL2 PPU presentation backend.
+/// OpenGL 3.3 Core / 3.1 / 3.0 + SDL2 PPU presentation backend (automatic fallback cascade).
 ///
 /// Renders indexed (palette-ID + color-index) frames with live GPU palette lookup
 /// from the CPS-2 4096-color Palette RAM (including 4-bit brightness & index-15 transparency).
@@ -122,6 +122,8 @@ public:
     [[nodiscard]] bool is_initialized() const noexcept { return initialized_; }
     [[nodiscard]] int logical_width() const noexcept { return config_.logical_width; }
     [[nodiscard]] int logical_height() const noexcept { return config_.logical_height; }
+    [[nodiscard]] int gl_major() const noexcept { return gl_major_; }
+    [[nodiscard]] int gl_minor() const noexcept { return gl_minor_; }
 
 private:
     struct GlFuncs;
@@ -152,6 +154,9 @@ private:
     CrtMode crt_mode_ = CrtMode::Off;
     FilterMode filter_mode_ = FilterMode::Nearest;
     AspectMode aspect_mode_ = AspectMode::Native;
+    int gl_major_ = 0;
+    int gl_minor_ = 0;
+    const char* glsl_version_header_ = "#version 330 core\n";
     bool initialized_ = false;
 };
 
