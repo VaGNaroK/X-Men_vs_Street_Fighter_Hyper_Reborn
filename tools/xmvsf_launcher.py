@@ -320,6 +320,16 @@ def run_streaming_command(
     return rc
 
 
+def _center_window(win: object, w: int, h: int) -> None:
+    """Place a Tk/CustomTkinter top-level window centered on the primary screen."""
+    win.update_idletasks()  # type: ignore[attr-defined]
+    sw = int(win.winfo_screenwidth())  # type: ignore[attr-defined]
+    sh = int(win.winfo_screenheight())  # type: ignore[attr-defined]
+    x = max(0, (sw - w) // 2)
+    y = max(0, (sh - h) // 2)
+    win.geometry(f"{w}x{h}+{x}+{y}")  # type: ignore[attr-defined]
+
+
 def launch_gui() -> int:
     try:
         import customtkinter as ctk
@@ -353,8 +363,8 @@ def launch_gui() -> int:
     app_ver = detect_app_version(paths.root_dir)
     root = ctk.CTk(fg_color=BG)
     root.title(f"X-Men vs. Street Fighter: Hyper Reborn v{app_ver} — Launcher")
-    root.geometry("780x590")
-    root.minsize(700, 520)
+    _center_window(root, 880, 600)
+    root.minsize(840, 540)
 
     # Top Header Bar
     hdr = ctk.CTkFrame(root, fg_color="transparent")
@@ -494,7 +504,7 @@ def launch_gui() -> int:
         button_color=FG,
         fg_color="#24365E",
     )
-    fullscreen_sw.pack(side="left", padx=(0, 18))
+    fullscreen_sw.pack(side="left", padx=(0, 14))
 
     training_sw = ctk.CTkSwitch(
         opt_inner,
@@ -505,7 +515,7 @@ def launch_gui() -> int:
         button_color=FG,
         fg_color="#24365E",
     )
-    training_sw.pack(side="left", padx=(0, 18))
+    training_sw.pack(side="left", padx=(0, 14))
 
     free_play_sw = ctk.CTkSwitch(
         opt_inner,
@@ -831,8 +841,8 @@ def _launch_tk_fallback_gui() -> int:
 
     root = tk.Tk()
     root.title("X-Men vs. Street Fighter: Hyper Reborn — Launcher")
-    root.geometry("740x530")
-    root.minsize(660, 480)
+    _center_window(root, 820, 540)
+    root.minsize(760, 480)
 
     # Dark Arcade Theme
     BG = "#0D1324"
