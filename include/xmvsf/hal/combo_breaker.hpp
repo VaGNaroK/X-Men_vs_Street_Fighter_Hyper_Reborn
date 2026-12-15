@@ -24,8 +24,8 @@ enum class ComboBreakerMode : u8 {
 /// the attacker across the screen into a wall-splat and knockdown.
 class ComboBreakerSystem {
 public:
-    static constexpr u8  kGuardPhaseEnd      = 4u;  ///< Frames 1..4: Native Guard brace + Capcom 0x06B7F2 ring sprite
-    static constexpr u8  kTotalDefenderFrames = 18u;///< Frames 5..18: Native extended-arm Push pose (Bank 0x10/0x18 MP)
+    static constexpr u8  kGuardPhaseEnd      = 0u;  ///< Unused: Bank 0x0E already starts in guard brace and transitions to push
+    static constexpr u8  kTotalDefenderFrames = 20u;///< Frames 1..20: 100% native ROM Bank 0x0E 3P Advancing Guard animation
     static constexpr u8  kCalloutFrames      = 56u; ///< Stylish XMVSF "COMBO BREAK!" arcade callout duration
     static constexpr u8  kCooldownFrames     = 16u; ///< Post-breaker cooldown
     static constexpr u8  kSimultaneousWindow = 3u;  ///< Tolerance window for MP+MK press

@@ -29,9 +29,9 @@ constexpr u32 kBankGroundGuard                = 0x000Au;
 constexpr u32 kAnimStandGuard                 = 0x0000u;
 constexpr u32 kBankAirGuard                   = 0x000Cu;
 constexpr u32 kAnimAirGuard                   = 0x0000u;
-constexpr u32 kBankStandPush                  = 0x0010u; // Standing normals (D1=0x02 MP: extended-arm push pose!)
-constexpr u32 kBankAirPush                    = 0x0018u; // Air normals (D1=0x02 Air MP: extended-arm air push!)
-constexpr u32 kAnimPushMp                     = 0x0002u;
+constexpr u32 kBankAdvGuard                   = 0x000Eu; // Verified L_00D060: 100% native 3P Advancing Guard bank!
+constexpr u32 kAnimStandPush                  = 0x0000u; // Standing 3P Advancing Guard (28f)
+constexpr u32 kAnimAirPush                    = 0x0004u; // Air 3P Advancing Guard (28f)
 constexpr u32 kBankHitKnock                   = 0x001Cu;
 constexpr u32 kAnimFlyBack                    = 0x0020u;
 constexpr u32 kAnimWallFall                   = 0x0022u;
@@ -120,6 +120,33 @@ void stamp_sprite_only(MemoryBus& bus, u32 slot_base, u32 seq_addr, u16 kf_idx) 
     bus.write16(slot_base + kOffAnimTimer, 0x0010u);
     bus.write32(slot_base + kOffSpritePtr, spr_ptr);
     bus.write16(slot_base + kOffAnimMeta1, 0x0000u); // Keeps Storm/Magneto detached cape hidden cleanly
+}
+
+/// Select the authentic keyframe inside a ROM animation sequence using its native keyframe durations,
+/// scaled smoothly across `total_frames` so every fighter's Bank 0x0E 3P Advancing Guard plays faithfully.
+[[nodiscard]] u16 select_rom_keyframe_by_duration(
+    const MemoryBus& bus, u32 seq_addr, u16 kf_count, u32 frame_1based, u32 total_frames) noexcept {
+    if (seq_addr < 0x00010000u || kf_count <= 1u) return 0u;
+    u32 total_rom_ticks = 0u;
+    for (u16 i = 0u; i < kf_count; ++i) {
+        const u32 addr = seq_addr + static_cast<u32>(i) * 16u;
+        if (addr + 16u >= kRomLimit) break;
+        const u32 dur = static_cast<u32>(bus.read16(addr + 2u) & 0x7FFFu);
+        total_rom_ticks += (dur > 0u) ? dur : 1u;
+    }
+    if (total_rom_ticks == 0u) return 0u;
+
+    const u32 target_tick = ((frame_1based > 0u ? (frame_1based - 1u) : 0u) * total_rom_ticks) /
+                            std::max<u32>(1u, total_frames);
+    u32 accum = 0u;
+    for (u16 i = 0u; i < kf_count; ++i) {
+        const u32 addr = seq_addr + static_cast<u32>(i) * 16u;
+        if (addr + 16u >= kRomLimit) break;
+        const u32 dur = static_cast<u32>(bus.read16(addr + 2u) & 0x7FFFu);
+        accum += (dur > 0u) ? dur : 1u;
+        if (target_tick < accum) return i;
+    }
+    return static_cast<u16>(kf_count - 1u);
 }
 
 void restore_standing_idle(MemoryBus& bus, u32 slot_base) noexcept {
@@ -337,29 +364,11 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                 bus.write8(slot_base + kOffCanBeHit, 0x00u);
                 bus.write16(slot_base + kOffInvulnFlag, 1u);
 
-                if (ds.frame <= kGuardPhaseEnd) {
-                    if (ds.guard_seq_addr != 0u && ds.guard_kf_count > 0u) {
-                        const u16 kf = static_cast<u16>(
-                            ((static_cast<u32>(ds.frame - 1u)) * ds.guard_kf_count) / kGuardPhaseEnd);
-                        stamp_sprite_only(bus, slot_base, ds.guard_seq_addr,
-                                          static_cast<u16>(std::min<u16>(kf, static_cast<u16>(ds.guard_kf_count - 1u))));
-                    }
-                } else {
-                    if (ds.push_seq_addr != 0u && ds.push_kf_count > 0u) {
-                        // Wind-up (f5) -> Hold peak extended-arm push (f6..f14) -> Retract (f15..f18)
-                        const u32 rel = static_cast<u32>(ds.frame - kGuardPhaseEnd - 1u);
-                        const u16 max_kf = static_cast<u16>(ds.push_kf_count - 1u);
-                        const u16 peak_kf = static_cast<u16>(ds.push_kf_count / 2u);
-                        u16 kf = peak_kf;
-                        if (rel == 0u) {
-                            kf = 0u;
-                        } else if (rel <= 9u) {
-                            kf = std::min<u16>(peak_kf, max_kf);
-                        } else {
-                            kf = max_kf;
-                        }
-                        stamp_sprite_only(bus, slot_base, ds.push_seq_addr, kf);
-                    }
+                // Play 100% native ROM Bank 0x0E (3P Advancing Guard) using its authentic keyframe timings
+                if (ds.push_seq_addr != 0u && ds.push_kf_count > 0u) {
+                    const u16 kf = select_rom_keyframe_by_duration(
+                        bus, ds.push_seq_addr, ds.push_kf_count, ds.frame, kTotalDefenderFrames);
+                    stamp_sprite_only(bus, slot_base, ds.push_seq_addr, kf);
                 }
             }
             continue;
@@ -423,13 +432,13 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
 
         const u32 guard_bank = airborne ? kBankAirGuard : kBankGroundGuard;
         const auto g_info = resolve_rom_anim(bus, char_id2, guard_bank, airborne ? kAnimAirGuard : kAnimStandGuard);
-        const auto p_info = resolve_rom_anim(bus, char_id2, airborne ? kBankAirPush : kBankStandPush, kAnimPushMp);
+        const auto p_info = resolve_rom_anim(bus, char_id2, kBankAdvGuard, airborne ? kAnimAirPush : kAnimStandPush);
         ds.guard_seq_addr = g_info.seq_addr;
         ds.guard_kf_count = g_info.kf_count;
         ds.push_seq_addr  = p_info.seq_addr;
         ds.push_kf_count  = p_info.kf_count;
 
-        // Clear hitstun immediately and apply Frame 1 Guard pose + Hitstop freeze + invulnerability
+        // Clear hitstun immediately and apply Frame 1 native 3P Advancing Guard (Bank 0x0E) + Hitstop freeze
         bus.write16(slot_base + kOffControl, 0u);
         bus.write16(slot_base + kOffSubState, 0u);
         bus.write16(slot_base + kOffSubSubState, 0u);
@@ -442,8 +451,8 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
         bus.write32(slot_base + kOffAccY, 0u);
         bus.write8(slot_base + kOffCanBeHit, 0x00u);
         bus.write16(slot_base + kOffInvulnFlag, 1u);
-        if (ds.guard_seq_addr != 0u) {
-            stamp_sprite_only(bus, slot_base, ds.guard_seq_addr, 0u);
+        if (ds.push_seq_addr != 0u) {
+            stamp_sprite_only(bus, slot_base, ds.push_seq_addr, 0u);
         }
 
         // Immediate Advancing-Guard style pushback & Heavy Punch damage (within <= 160 px)
