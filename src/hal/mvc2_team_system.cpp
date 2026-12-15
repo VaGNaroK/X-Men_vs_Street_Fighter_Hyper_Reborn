@@ -18,6 +18,7 @@ namespace {
 // Verified XMVSF (Euro 961004) CPS-2 Work RAM & ROM Table Addresses (A5 = 0xFF8000)
 // ============================================================================
 constexpr u32 kAddrRoundState     = 0xFF5000u; // -$3000(A5): 0x08 = active fighting round
+constexpr u32 kAddrInGame         = 0xFF5100u; // -$2F00(A5): 0 = Attract/Intro/Title, 1 = active human game (verified 961004)
 constexpr u32 kAddrActivePlayers  = 0xFF5101u; // -$2EFF(A5): bit 0 = P1 joined, bit 1 = P2 joined
 constexpr u32 kAddrGameMode       = 0xFF5104u; // -$2EFC(A5): 0x04 = CharSelect, 0x08 = Battle
 constexpr u32 kAddrSelectSubPhase = 0xFF5144u; // $4(A6): 2 = active select loop
@@ -2224,6 +2225,7 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
     const bool any_point_super = (bus.read8(kAddrPointBase[0] + 0x0257u) != 0u ||
                                   bus.read8(kAddrPointBase[1] + 0x0257u) != 0u);
     const bool live_human_battle =
+        (bus.read8(kAddrInGame) == 1u) &&
         (bus.read8(kAddrActivePlayers) != 0u) &&
         (bus.read8(kAddrPointBase[0] + kOffActive) != 0u) &&
         (bus.read8(kAddrPointBase[1] + kOffActive) != 0u) &&
@@ -2338,9 +2340,9 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     const std::size_t expected_px = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
     if (fb.size() < expected_px) return;
 
-    // Auto-hide during Attract Mode / Opening Demo / Story (no active player joined).
+    // Auto-hide during Attract Mode / Opening Intro / Title Screen (0xFF5100 != 1 or no active player joined).
     const u8 active_players = bus.read8(kAddrActivePlayers);
-    if (active_players == 0u) return;
+    if (bus.read8(kAddrInGame) != 1u || active_players == 0u) return;
 
     // ROM-verified Battle HUD portrait tile table (sub_00532C @ 0x00532C):
     // 3 horizontal 16x32 strips per char_id2 (0x00..0x24 even), base = 0x15400 + word[col], row stride = +0x10.

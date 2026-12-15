@@ -953,6 +953,7 @@ int test_training_mode() {
 
     // Setup live battle round with low timer and damaged P2
     bus.write16(0xFF5104u, 0x0008u); // Battle mode
+    bus.write8(0xFF5100u, 0x01u);    // In active human game (not Attract/Intro/Title)
     bus.write8(0xFF5101u, 0x01u);    // P1 joined (not Attract/Opening Intro)
     bus.write8(0xFF5000u, 0x08u);    // Live round
     bus.write8(0xFF5008u, 0x12u);    // Timer dropped to 12s
@@ -1617,6 +1618,7 @@ int test_mvc2_team_hyper_combo() {
 
     // 6. Authentic Capcom Global Super Freeze (0xFF500A == 1) + Orange-Bar Partner Cut-In!
     setup_battle();
+    bus.write8(0xFF5100u, 0x01u); // Active human game (not Attract/Title)
     bus.write8(0xFF5101u, 0x01u); // P1 active
     bus.write8(0xFF4214u, 3u);
     bus.input().p1.assist1 = true;
@@ -1810,6 +1812,7 @@ int test_mvc2_cross_feature_synergy() {
     {
         hal::MemoryBus bus;
         seed_3v3_battle(bus);
+        bus.write8(0xFF5100u, 0x01u); // Active human game (not Attract/Intro/Title)
         bus.write8(0xFF5101u, 0x01u); // Active human player joined (not Attract/Opening Intro)
         hal::Mvc2TeamSystem mvc;
         mvc.set_mode(hal::TeamMode::Mvc2_3v3);
@@ -1912,6 +1915,7 @@ int test_mvc2_cross_feature_synergy() {
     {
         hal::MemoryBus bus;
         seed_3v3_battle(bus);
+        bus.write8(0xFF5100u, 0x01u); // Active human game (not Attract/Intro/Title)
         bus.write8(0xFF5101u, 0x01u); // Active human player joined (not Attract/Opening Intro)
         hal::Mvc2TeamSystem mvc;
         mvc.set_mode(hal::TeamMode::Mvc2_3v3);
@@ -1972,6 +1976,7 @@ int test_mvc2_cross_feature_synergy() {
     {
         hal::MemoryBus bus;
         seed_3v3_battle(bus);
+        bus.write8(0xFF5100u, 0x01u); // Active human game (not Attract/Intro/Title)
         bus.write8(0xFF5101u, 0x01u); // Active human player joined (not Attract/Opening Intro)
         bus.write16(0xFF4052u, 0x0000u); // Point = Wolverine
         bus.write16(0xFF4852u, 0x0002u); // Partner = Cyclops
@@ -2137,6 +2142,7 @@ int test_training_mode_pro() {
     bus.load_program_rom(rom, rom);
 
     bus.write16(0xFF5104u, 0x0008u); // Battle
+    bus.write8(0xFF5100u, 0x01u);    // Active human game
     bus.write8(0xFF5101u, 0x01u);    // P1 joined
     bus.write8(0xFF5000u, 0x08u);    // Active round
     bus.write8(0xFF4000u, 1u);       // P1 active
@@ -2391,6 +2397,7 @@ int test_native_3v3_hud() {
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
     CHECK(fb[52u * 384u + 155u] == 0x000Fu); // Untouched in Attract/Demo!
 
+    bus.write8(0xFF5100u, 0x01u); // Active human game (not Attract/Title)
     bus.write8(0xFF5101u, 0x01u); // P1 joined
     bus.write16(0xFFFA9Cu, 0x0000u);
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb, live_pal);
