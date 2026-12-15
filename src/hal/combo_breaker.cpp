@@ -25,6 +25,8 @@ constexpr u32 kRomLimit                       = 0x00380000u;
 // Verified animation banks/indices (Spec 021, docs/DESCOBERTAS_RUNTIME_961004.md §13)
 constexpr u32 kBankIdle                       = 0x0000u;
 constexpr u32 kAnimIdle                       = 0x0000u;
+constexpr u32 kBankJumpFall                   = 0x0002u; // Verified L_01280E: Jump/Fall bank
+constexpr u32 kAnimNeutralFall                = 0x0006u; // Verified L_012828: Normal Neutral Jump Fall!
 constexpr u32 kBankGroundGuard                = 0x000Au;
 constexpr u32 kAnimStandGuard                 = 0x0000u;
 constexpr u32 kBankAirGuard                   = 0x000Cu;
@@ -185,6 +187,44 @@ void restore_standing_idle(MemoryBus& bus, u32 slot_base) noexcept {
     }
 }
 
+void restore_air_fall(MemoryBus& bus, u32 slot_base, u32 saved_acc_y) noexcept {
+    // Verified L_0127EE..L_01282A: Control=0, SubState=4 (Airborne Fall), Bank 0x02 / D1=0x06 (Neutral Fall)
+    bus.write16(slot_base + kOffControl, 0u);
+    bus.write16(slot_base + kOffSubState, 4u);
+    bus.write16(slot_base + kOffSubSubState, 0u);
+    bus.write32(slot_base + kOffVelX, 0u);
+    bus.write32(slot_base + kOffAccX, 0u);
+    bus.write32(slot_base + kOffVelY, 0u);
+    bus.write32(slot_base + kOffAccY, saved_acc_y != 0u ? saved_acc_y : kFallbackGravity);
+    bus.write8(slot_base + kOffPosture, 4u);
+    bus.write8(slot_base + kOffActionState, 0x06u);
+    bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
+    bus.write8(slot_base + kOffAnimBank, static_cast<u8>(kBankJumpFall));
+    bus.write8(slot_base + kOffAnimIdx, static_cast<u8>(kAnimNeutralFall));
+    bus.write8(slot_base + kOffHitstun, 0u);
+    bus.write8(slot_base + kOffHitstop, 0u);
+    bus.write8(slot_base + kOffCanBeHit, 0x80u);
+    bus.write16(slot_base + kOffInvulnFlag, 0u);
+
+    const u16 cid2 = bus.read16(slot_base + kOffCharId2);
+    const auto fall_info = resolve_rom_anim(bus, cid2, kBankJumpFall, kAnimNeutralFall);
+    if (fall_info.seq_addr >= 0x00010000u && fall_info.kf_count >= 1u) {
+        const u16 flg = bus.read16(fall_info.seq_addr + 0u);
+        const u16 dur = static_cast<u16>(bus.read16(fall_info.seq_addr + 2u) & 0x7FFFu);
+        const u32 spr = bus.read32(fall_info.seq_addr + 4u);
+        const u16 m1  = bus.read16(fall_info.seq_addr + 12u);
+        bus.write32(slot_base + kOffAnimCur, fall_info.seq_addr);
+        bus.write32(slot_base + kOffAnimNext,
+                    fall_info.kf_count >= 2u ? (fall_info.seq_addr + 16u) : fall_info.seq_addr);
+        bus.write16(slot_base + kOffAnimFlags, flg);
+        bus.write16(slot_base + kOffAnimTimer, dur > 0u ? dur : 4u);
+        bus.write32(slot_base + kOffSpritePtr, spr);
+        bus.write16(slot_base + kOffAnimMeta1, m1);
+    } else {
+        bus.write16(slot_base + kOffAnimTimer, 1u);
+    }
+}
+
 [[nodiscard]] bool is_guard_action(u8 action) noexcept {
     return action == 0x24u || action == 0x26u;
 }
@@ -330,14 +370,7 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                     ds.frame = 0u;
                     ds.cooldown = kCooldownFrames;
                     if (ds.in_air != 0u) {
-                        bus.write16(slot_base + kOffControl, 0u);
-                        bus.write8(slot_base + kOffActionState, 0x06u);
-                        bus.write8(slot_base + kOffPosture, 4u);
-                        bus.write32(slot_base + kOffAccY, ds.saved_acc_y != 0u ? ds.saved_acc_y : kFallbackGravity);
-                        bus.write8(slot_base + kOffHitstop, 0u);
-                        bus.write8(slot_base + kOffCanBeHit, 0x80u);
-                        bus.write16(slot_base + kOffInvulnFlag, 0u);
-                        bus.write16(slot_base + kOffAnimTimer, 1u);
+                        restore_air_fall(bus, slot_base, ds.saved_acc_y);
                     } else {
                         restore_standing_idle(bus, slot_base);
                     }
