@@ -2927,6 +2927,7 @@ int test_air_dash_phase1() {
 
     auto setup_p1 = [&](u16 char_id, u8 air_state, u8 facing = 0x01u /* facing right: +0x4B bit0 */) {
         bus.write16(0x00FFFA9Cu, 1u); // Battle HUD active
+        bus.write8(0x00FF5000u, 0x08u); // Active live fight (after READY... FIGHT!)
         bus.write8(0x00FF500Au, 0u);  // No Super Freeze
         bus.write8(0x00FF4000u + 0x00u, 1u);      // Active
         bus.write16(0x00FF4000u + 0x0Cu, 180u);   // X
@@ -3225,6 +3226,7 @@ int test_air_dash_phase2() {
     hal::AirDashSystem ad;
     ad.set_mode(hal::AirDashMode::TwoWay);
     bus.write16(0x00FFFA9Cu, 1u);
+    bus.write8(0x00FF5000u, 0x08u);
     bus.write8(0x00FF4000u + 0x00u, 1u);
     bus.write16(0x00FF4000u + 0x52u, 0x0012u); // Ryu
     bus.write8(0x00FF4000u + 0x4Bu, 0x01u);    // Facing right (+0x4B bit0)
@@ -3282,6 +3284,7 @@ int test_kof_roll_dodge() {
     // Setup live battle with P1 (Ryu 0x12) at X=120 facing right, P2 (Wolverine 0x00) at X=180 facing left
     auto setup_fighters = [&]() {
         bus.write16(0x00FFFA9Cu, 1u);     // Battle HUD ON
+        bus.write8(0x00FF5000u, 0x08u);   // Active live fight (after READY... FIGHT!)
         bus.write8(0x00FF500Au, 0u);      // Super Freeze OFF
         // P1 Point (0xFF4000)
         bus.write8(0x00FF4000u + 0x00u, 1u);
@@ -3307,6 +3310,13 @@ int test_kof_roll_dodge() {
         bus.input().p2 = {};
     };
 
+    setup_fighters();
+    // 1b. Must NOT trigger during Round Intro / "READY... FIGHT!" (0xFF5000 != 0x08)
+    bus.write8(0x00FF5000u, 0x04u);
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
     setup_fighters();
 
     // 2. LP+MP+HP (LB / 3P) must NOT trigger Roll (preserves Dash/Air Dash!)
@@ -3360,6 +3370,13 @@ int test_kof_roll_dodge() {
     // 4. Guard Cancel Roll: while blocking (action 0x24) with >= 1 Super stock, consumes 1 stock and rolls!
     roll.reset();
     setup_fighters();
+    // 1b. Must NOT trigger during Round Intro / "READY... FIGHT!" (0xFF5000 != 0x08)
+    bus.write8(0x00FF5000u, 0x04u);
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
+    setup_fighters();
     bus.write8(0x00FF4000u + 0xA0u, 0x24u); // Standing Guard (blocking normal or Hyper)
     bus.write8(0x00FF4000u + 0xD5u, 14u);   // Blockstun active
     bus.write8(0x00FF4000u + 0x214u, 2u);   // 2 Super stocks
@@ -3378,6 +3395,13 @@ int test_kof_roll_dodge() {
     // Guard Cancel Roll blocked when Super stocks == 0
     roll.reset();
     setup_fighters();
+    // 1b. Must NOT trigger during Round Intro / "READY... FIGHT!" (0xFF5000 != 0x08)
+    bus.write8(0x00FF5000u, 0x04u);
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
+    setup_fighters();
     bus.write8(0x00FF4000u + 0xA0u, 0x26u); // Crouching Guard
     bus.write8(0x00FF4000u + 0x214u, 0u);   // 0 Super stocks
     bus.input().p1.lp = true;
@@ -3387,6 +3411,13 @@ int test_kof_roll_dodge() {
 
     // 5. GGPO Rollback snapshot + CRC-32 & RuntimeConfig INI round-trip
     roll.reset();
+    setup_fighters();
+    // 1b. Must NOT trigger during Round Intro / "READY... FIGHT!" (0xFF5000 != 0x08)
+    bus.write8(0x00FF5000u, 0x04u);
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
     setup_fighters();
     bus.input().p1.lp = true;
     bus.input().p1.mp = true;
@@ -3427,6 +3458,7 @@ int test_combo_breaker() {
 
     auto setup_combo = [&](u8 posture, u8 p1_stocks, u8 p2_action) {
         bus.write16(0x00FFFA9Cu, 1u);   // Battle HUD ON
+        bus.write8(0x00FF5000u, 0x08u); // Active live fight (after READY... FIGHT!)
         bus.write8(0x00FF500Au, 0u);    // Super Freeze OFF
         // P1 Defender (taking combo!)
         bus.write8(0x00FF4000u + 0x00u, 1u);

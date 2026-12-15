@@ -14,6 +14,7 @@ namespace {
 // Verified CPS-2 M68k fighter RAM offsets (Spec 014 Section 4 & recomp_part_02.cpp:16780..16815)
 constexpr std::array<u32, 2> kAddrPointBase = {0x00FF4000u, 0x00FF4400u};
 constexpr u32 kAddrSuperFreeze  = 0x00FF500Au; // byte != 0 during global Super Freeze
+constexpr u32 kAddrRoundState   = 0x00FF5000u; // -$3000(A5): 0x08 = active live fight (after READY... FIGHT!)
 constexpr u32 kAddrBattleHudOn  = 0x00FFFA9Cu; // word != 0 when battle HUD is active
 
 
@@ -141,7 +142,7 @@ void step_horizontal_air_dash_pos(MemoryBus& bus, int p, const AirDashSystem::Pl
 void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
     if (mode_ == AirDashMode::Off) return;
 
-    const bool battle_live = (bus.read16(kAddrBattleHudOn) != 0u);
+    const bool battle_live = (bus.read16(kAddrBattleHudOn) != 0u) && (bus.read8(kAddrRoundState) == 0x08u);
     const bool super_freeze = (bus.read8(kAddrSuperFreeze) != 0u);
 
     for (int p = 0; p < 2; ++p) {
@@ -341,7 +342,7 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
 
 void AirDashSystem::post_frame(MemoryBus& bus) noexcept {
     if (mode_ == AirDashMode::Off) return;
-    if (bus.read16(kAddrBattleHudOn) == 0u || bus.read8(kAddrSuperFreeze) != 0u) return;
+    if (bus.read16(kAddrBattleHudOn) == 0u || bus.read8(kAddrRoundState) != 0x08u || bus.read8(kAddrSuperFreeze) != 0u) return;
 
     for (int p = 0; p < 2; ++p) {
         auto& ps = players_[static_cast<std::size_t>(p)];
