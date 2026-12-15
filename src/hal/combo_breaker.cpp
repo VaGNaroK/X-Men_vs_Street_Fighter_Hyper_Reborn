@@ -25,8 +25,8 @@ constexpr u32 kRomLimit                       = 0x00380000u;
 // Verified animation banks/indices (Spec 021, docs/DESCOBERTAS_RUNTIME_961004.md §13)
 constexpr u32 kBankIdle                       = 0x0000u;
 constexpr u32 kAnimIdle                       = 0x0000u;
-constexpr u32 kBankJumpFall                   = 0x0002u; // Verified L_01280E: Jump/Fall bank
-constexpr u32 kAnimNeutralFall                = 0x0006u; // Verified L_012828: Normal Neutral Jump Fall!
+constexpr u32 kBankJumpFall                   = 0x0002u; // Verified L_01279E: Jump/Fall bank
+constexpr u32 kAnimNeutralFall                = 0x0012u; // Verified L_0127A0: Mid-Air Neutral Freefall!
 constexpr u32 kBankGroundGuard                = 0x000Au;
 constexpr u32 kAnimStandGuard                 = 0x0000u;
 constexpr u32 kBankAirGuard                   = 0x000Cu;
@@ -188,16 +188,17 @@ void restore_standing_idle(MemoryBus& bus, u32 slot_base) noexcept {
 }
 
 void restore_air_fall(MemoryBus& bus, u32 slot_base, u32 saved_acc_y) noexcept {
-    // Verified L_0127EE..L_01282A: Control=0, SubState=4 (Airborne Fall), Bank 0x02 / D1=0x06 (Neutral Fall)
+    // Verified L_01275E..L_0127B6: Control=0, SubState=2, ActionState=0x1C, Posture=4,
+    // AccY=0x6000, Bank 0x02 / D1=0x12 (Authentic Mid-Air Neutral Freefall!)
     bus.write16(slot_base + kOffControl, 0u);
-    bus.write16(slot_base + kOffSubState, 4u);
+    bus.write16(slot_base + kOffSubState, 2u);
     bus.write16(slot_base + kOffSubSubState, 0u);
     bus.write32(slot_base + kOffVelX, 0u);
     bus.write32(slot_base + kOffAccX, 0u);
     bus.write32(slot_base + kOffVelY, 0u);
-    bus.write32(slot_base + kOffAccY, saved_acc_y != 0u ? saved_acc_y : kFallbackGravity);
+    bus.write32(slot_base + kOffAccY, saved_acc_y != 0u ? saved_acc_y : 0x00006000u);
     bus.write8(slot_base + kOffPosture, 4u);
-    bus.write8(slot_base + kOffActionState, 0x06u);
+    bus.write8(slot_base + kOffActionState, 0x1Cu);
     bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
     bus.write8(slot_base + kOffAnimBank, static_cast<u8>(kBankJumpFall));
     bus.write8(slot_base + kOffAnimIdx, static_cast<u8>(kAnimNeutralFall));
