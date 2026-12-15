@@ -3492,14 +3492,56 @@ int test_combo_breaker() {
     CHECK(cb.defender(0).active == 0u);
     CHECK(bus.read8(0x00FF4000u + 0x83u) == 0x80u);
 
-    // 3. Airborne Combo Breaker works in air juggle (posture == 4)
+    // 3. Airborne Combo Breaker works in air juggle (posture == 4) and restores full
+    //    6-button + 4-direction air control ($102=0x11, $142=0, $131=0, $AA=1, Action=0x1C) on exit!
     cb.reset();
     setup_combo(4u, 1u, 0x28u);
+    // Simulate stale Capcom juggle/air-hit locks that previously blocked MK & air specials
+    bus.write8(0x00FF4000u + 0x100u, 1u);
+    bus.write8(0x00FF4000u + 0x102u, 0xFFu);
+    bus.write8(0x00FF4000u + 0x130u, 1u);
+    bus.write8(0x00FF4000u + 0x131u, 1u);
+    bus.write16(0x00FF4000u + 0x142u, 0xFFFFu);
     bus.input().p1.mp = true;
     bus.input().p1.mk = true;
     CHECK(cb.pre_frame(bus) == 1u);
     CHECK(cb.defender(0).active == 1u);
     CHECK(cb.defender(0).in_air == 1u);
+
+    // Step through full 20-frame defender push + exit frame
+    for (int f = 0; f < static_cast<int>(hal::ComboBreakerSystem::kTotalDefenderFrames); ++f) {
+        bus.input().p1 = {};
+        cb.pre_frame(bus);
+        cb.post_frame(bus);
+    }
+    CHECK(cb.defender(0).active == 0u);
+    CHECK(bus.read8(0x00FF4000u + 0xA0u) == 0x1Cu);  // Super Jump air fall (allows L/R steering)
+    CHECK(bus.read16(0x00FF4000u + 0x08u) == 2u);    // SubState = 2 (Airborne)
+    CHECK(bus.read8(0x00FF4000u + 0xAAu) == 1u);     // Super Jump flag = 1
+    CHECK(bus.read8(0x00FF4000u + 0x100u) == 0u);
+    CHECK(bus.read8(0x00FF4000u + 0x102u) == 0x11u); // Cleared juggle 0xFF lock!
+    CHECK(bus.read8(0x00FF4000u + 0x130u) == 0u);
+    CHECK(bus.read8(0x00FF4000u + 0x131u) == 0u);    // Air specials unlocked!
+    CHECK(bus.read16(0x00FF4000u + 0x142u) == 0u);   // All 6 air normal buttons unlocked!
+    CHECK(bus.read8(0x00FF4000u + 0x85u) == 0u);     // Hitstop cleared!
+
+    // Verify all 6 buttons (LP/MP/HP/LK/MK/HK) and all 4 directions pass through 100% untouched!
+    bus.input().p1 = {};
+    bus.input().p1.lp = bus.input().p1.mp = bus.input().p1.hp = true;
+    bus.input().p1.lk = bus.input().p1.mk = bus.input().p1.hk = true;
+    bus.input().p1.up = bus.input().p1.down = bus.input().p1.left = bus.input().p1.right = true;
+    cb.pre_frame(bus);
+    CHECK(bus.input().p1.lp && bus.input().p1.mp && bus.input().p1.hp);
+    CHECK(bus.input().p1.lk && bus.input().p1.mk && bus.input().p1.hk);
+    CHECK(bus.input().p1.up && bus.input().p1.down && bus.input().p1.left && bus.input().p1.right);
+
+    // Re-trigger once so snapshot test captures an active Combo Breaker state
+    cb.reset();
+    setup_combo(4u, 1u, 0x28u);
+    bus.input().p1 = {};
+    bus.input().p1.mp = true;
+    bus.input().p1.mk = true;
+    CHECK(cb.pre_frame(bus) == 1u);
 
     // 4. GGPO Rollback snapshot + CRC-32 & RuntimeConfig INI round-trip
     std::vector<u8> dummy_opcodes(256u, 0u);

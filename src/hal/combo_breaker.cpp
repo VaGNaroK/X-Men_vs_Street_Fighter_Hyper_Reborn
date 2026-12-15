@@ -67,12 +67,20 @@ constexpr u32 kOffHitstop                     = 0x0085u;
 constexpr u32 kOffActionState                 = 0x00A0u;
 constexpr u32 kOffActionSubFlag               = 0x00A2u;
 constexpr u32 kOffPosture                     = 0x00A4u;
-constexpr u32 kOffAirActionLock               = 0x00AAu; // Verified L_012730: 0 = full air control (Action 0x06), 1 = helpless (0x1C)
+constexpr u32 kOffSuperJumpFlag               = 0x00AAu; // Verified L_012BE6/L_00D1D8: 1 = Super Jump (enables L/R air steering + Action 0x1C)
 constexpr u32 kOffHitstun                     = 0x00D5u;
 constexpr u32 kOffInvulnFlag                  = 0x00F6u;
+constexpr u32 kOffAirComboLock                = 0x0100u; // Verified L_012EB0: cleared on air recovery / jump
+constexpr u32 kOffAirControlState             = 0x0102u; // Verified L_00E676 vs L_012EC0: 0xFF during juggle/hit, 0x11 when controllable!
+constexpr u32 kOffAirMiscFlag                 = 0x010Bu; // Verified L_012BF0: cleared on Super Jump
+constexpr u32 kOffAirSpecialUsed0             = 0x0130u; // Verified L_012EB8: cleared on air recovery
+constexpr u32 kOffAirSpecialUsed1             = 0x0131u; // Verified L_01375A: must be 0 so air actions/specials work!
+constexpr u32 kOffAirChainMask                = 0x0142u; // Verified L_012EC6: Word bitmask of used air buttons (must be 0 for all 6 buttons!)
+constexpr u32 kOffAirLandFlag                 = 0x0145u; // Verified L_01257A: cleared on air recovery
 constexpr u32 kOffFighterHp                   = 0x0210u;
 constexpr u32 kOffSuperLevel                  = 0x0214u;
 constexpr u32 kOffGroundY                     = 0x0254u;
+constexpr u32 kOffAirState2E2                 = 0x02E2u; // Verified L_012ECA: cleared on air recovery
 
 constexpr u32 kFallbackGravity                = 0x0000C000u;
 constexpr i32 kLaunchSpeedX                   = 12;   // px/frame flying backward to opposite wall
@@ -165,6 +173,15 @@ void restore_standing_idle(MemoryBus& bus, u32 slot_base) noexcept {
     bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
     bus.write8(slot_base + kOffAnimBank, 0x00u);
     bus.write8(slot_base + kOffAnimIdx, 0x00u);
+    bus.write8(slot_base + kOffSuperJumpFlag, 0u);
+    bus.write8(slot_base + kOffAirComboLock, 0u);
+    bus.write8(slot_base + kOffAirControlState, 0x11u);
+    bus.write8(slot_base + kOffAirMiscFlag, 0u);
+    bus.write8(slot_base + kOffAirSpecialUsed0, 0u);
+    bus.write8(slot_base + kOffAirSpecialUsed1, 0u);
+    bus.write16(slot_base + kOffAirChainMask, 0u);
+    bus.write8(slot_base + kOffAirLandFlag, 0u);
+    bus.write8(slot_base + kOffAirState2E2, 0u);
     bus.write8(slot_base + kOffHitstun, 0u);
     bus.write8(slot_base + kOffHitstop, 0u);
     bus.write8(slot_base + kOffCanBeHit, 0x80u);
@@ -189,8 +206,11 @@ void restore_standing_idle(MemoryBus& bus, u32 slot_base) noexcept {
 }
 
 void restore_air_fall(MemoryBus& bus, u32 slot_base, u32 saved_acc_y) noexcept {
-    // Verified L_012730..L_0127B6: $AA=0 (full air control!), ActionState=0x06, SubState=2,
-    // Posture=4, AccY=0x6000, Bank 0x02 / D1=0x12 (Authentic controllable Mid-Air Neutral Fall!)
+    // Verified L_012BE0..L_012C04 + L_012EAA..L_012ECA + L_00D1D8..L_00D208:
+    // Full Capcom Super Jump air-recovery state:
+    // - $AA = 1, ActionState = 0x1C, SubState = 2 -> enables Left/Right mid-air steering!
+    // - $102 = 0x11 (clears juggle's 0xFF lock!), $142 = 0 (all 6 buttons free!),
+    //   $100/$10B/$130/$131/$145/$2E2 = 0 -> enables all 6 normals, air specials (Tornado Claw), air dash & air block!
     bus.write16(slot_base + kOffControl, 0u);
     bus.write16(slot_base + kOffSubState, 2u);
     bus.write16(slot_base + kOffSubSubState, 0u);
@@ -199,9 +219,17 @@ void restore_air_fall(MemoryBus& bus, u32 slot_base, u32 saved_acc_y) noexcept {
     bus.write32(slot_base + kOffVelY, 0u);
     bus.write32(slot_base + kOffAccY, saved_acc_y != 0u ? saved_acc_y : 0x00006000u);
     bus.write8(slot_base + kOffPosture, 4u);
-    bus.write8(slot_base + kOffActionState, 0x06u);
+    bus.write8(slot_base + kOffActionState, 0x1Cu);
     bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
-    bus.write8(slot_base + kOffAirActionLock, 0u);
+    bus.write8(slot_base + kOffSuperJumpFlag, 1u);
+    bus.write8(slot_base + kOffAirComboLock, 0u);
+    bus.write8(slot_base + kOffAirControlState, 0x11u);
+    bus.write8(slot_base + kOffAirMiscFlag, 0u);
+    bus.write8(slot_base + kOffAirSpecialUsed0, 0u);
+    bus.write8(slot_base + kOffAirSpecialUsed1, 0u);
+    bus.write16(slot_base + kOffAirChainMask, 0u);
+    bus.write8(slot_base + kOffAirLandFlag, 0u);
+    bus.write8(slot_base + kOffAirState2E2, 0u);
     bus.write8(slot_base + kOffAnimBank, static_cast<u8>(kBankJumpFall));
     bus.write8(slot_base + kOffAnimIdx, static_cast<u8>(kAnimNeutralFall));
     bus.write8(slot_base + kOffHitstun, 0u);
@@ -372,6 +400,7 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                     ds.active = 0u;
                     ds.frame = 0u;
                     ds.cooldown = kCooldownFrames;
+                    ds.swallow_mp_mk = 0u; // Never block MP or MK once Combo Breaker finishes!
                     if (ds.in_air != 0u) {
                         restore_air_fall(bus, slot_base, ds.saved_acc_y);
                     } else {
