@@ -16,10 +16,11 @@ namespace {
 // ============================================================================
 // Verified XMVSF (Euro 961004) CPS-2 Work RAM Addresses (A5 = 0xFF8000)
 // ============================================================================
-constexpr u32 kAddrRoundState = 0xFF5000u; // -$3000(A5): 0x08 = active live fight
-constexpr u32 kAddrTimerBcd   = 0xFF5008u; // -$2FF8(A5): Round timer BCD (0x99 = 99s, verified 00A4AC)
-constexpr u32 kAddrTimerSub   = 0xFF5009u; // -$2FF7(A5): Timer sub-second frame counter (0x28, verified 00A4B2)
-constexpr u32 kAddrGameMode   = 0xFF5104u; // -$2EFC(A5): 0x08 = Battle
+constexpr u32 kAddrRoundState    = 0xFF5000u; // -$3000(A5): 0x08 = active live fight
+constexpr u32 kAddrTimerBcd      = 0xFF5008u; // -$2FF8(A5): Round timer BCD (0x99 = 99s, verified 00A4AC)
+constexpr u32 kAddrTimerSub      = 0xFF5009u; // -$2FF7(A5): Timer sub-second frame counter (0x28, verified 00A4B2)
+constexpr u32 kAddrActivePlayers = 0xFF5101u; // -$2EFF(A5): bit 0 = P1 joined, bit 1 = P2 joined (0 in Attract/Intro)
+constexpr u32 kAddrGameMode      = 0xFF5104u; // -$2EFC(A5): 0x08 = Battle
 constexpr std::array<u32, 4> kAddrFighterBase = {0xFF4000u, 0xFF4400u, 0xFF4800u, 0xFF4C00u};
 constexpr std::array<u32, 2> kAddrTeamActiveHp = {0xFF5040u, 0xFF5044u};
 
@@ -545,9 +546,11 @@ void TrainingSystem::pre_frame(MemoryBus& bus) noexcept {
         return;
     }
 
-    const u16 game_mode   = bus.read16(kAddrGameMode);
-    const u8  round_state = bus.read8(kAddrRoundState);
-    if (game_mode != 0x0008u || round_state != 0x08u) {
+    const u16 game_mode      = bus.read16(kAddrGameMode);
+    const u8  round_state    = bus.read8(kAddrRoundState);
+    const u8  active_players = bus.read8(kAddrActivePlayers);
+    const bool fighters_live = (bus.read8(kAddrFighterBase[0]) != 0u && bus.read8(kAddrFighterBase[1]) != 0u);
+    if (game_mode != 0x0008u || round_state != 0x08u || active_players == 0u || !fighters_live) {
         state_.in_battle = 0u;
         state_.idle_frames = {0u, 0u};
         state_.idle_frames_partner = {0u, 0u};
@@ -617,9 +620,11 @@ void TrainingSystem::pre_frame(MemoryBus& bus) noexcept {
 void TrainingSystem::post_frame(MemoryBus& bus) noexcept {
     if (mode_ == TrainingMode::Off || state_.in_battle == 0u) return;
 
-    const u16 game_mode   = bus.read16(kAddrGameMode);
-    const u8  round_state = bus.read8(kAddrRoundState);
-    if (game_mode != 0x0008u || round_state != 0x08u) {
+    const u16 game_mode      = bus.read16(kAddrGameMode);
+    const u8  round_state    = bus.read8(kAddrRoundState);
+    const u8  active_players = bus.read8(kAddrActivePlayers);
+    const bool fighters_live = (bus.read8(kAddrFighterBase[0]) != 0u && bus.read8(kAddrFighterBase[1]) != 0u);
+    if (game_mode != 0x0008u || round_state != 0x08u || active_players == 0u || !fighters_live) {
         state_.in_battle = 0u;
         return;
     }

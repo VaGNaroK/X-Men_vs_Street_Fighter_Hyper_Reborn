@@ -2223,7 +2223,12 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
                                  state_.teams[1].team_hyper_active != 0u);
     const bool any_point_super = (bus.read8(kAddrPointBase[0] + 0x0257u) != 0u ||
                                   bus.read8(kAddrPointBase[1] + 0x0257u) != 0u);
-    if (!any_team_hyper && !any_point_super && bus.read16(0xFFFA9Cu) == 0u) {
+    const bool live_human_battle =
+        (bus.read8(kAddrActivePlayers) != 0u) &&
+        (bus.read8(kAddrPointBase[0] + kOffActive) != 0u) &&
+        (bus.read8(kAddrPointBase[1] + kOffActive) != 0u) &&
+        (bus.read8(0x00FF500Au) == 0u);
+    if (live_human_battle && !any_team_hyper && !any_point_super && bus.read16(0xFFFA9Cu) == 0u) {
         bus.write16(0xFFFA9Cu, 0x0087u);
         bus.write16(0xFFFA9Eu, 0x002Du);
         bus.write16(0xFFFAA0u, 0x0038u);
@@ -2917,8 +2922,11 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         return;
     }
 
-    // Auto-hide normal Battle HUD whenever Capcom hides it (Super Flash, KO banner, Intro, Victory).
-    if (bus.read16(0xFFFA9Cu) == 0u) return;
+    // Auto-hide normal Battle HUD whenever Capcom hides it (Super Flash, KO banner, Intro, Victory)
+    // or whenever both Point fighters are not actively spawned (Opening Intro / "COMBINE YOUR POWERS").
+    if (bus.read16(0xFFFA9Cu) == 0u ||
+        bus.read8(kAddrPointBase[0] + kOffActive) == 0u ||
+        bus.read8(kAddrPointBase[1] + kOffActive) == 0u) return;
 
     const auto draw_hud_name = [&](int x0, int y0, const char* text, bool is_ko) noexcept {
         int cx = x0;
