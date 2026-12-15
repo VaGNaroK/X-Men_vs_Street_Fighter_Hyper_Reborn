@@ -29,9 +29,9 @@ constexpr u32 kBankGroundGuard                = 0x000Au;
 constexpr u32 kAnimStandGuard                 = 0x0000u;
 constexpr u32 kBankAirGuard                   = 0x000Cu;
 constexpr u32 kAnimAirGuard                   = 0x0000u;
-constexpr u32 kBankAdvGuard                   = 0x000Eu; // Verified L_00D060: real Advancing Guard push bank!
-constexpr u32 kAnimStandPush                  = 0x0000u; // Standing Advancing Guard push (28f)
-constexpr u32 kAnimAirPush                    = 0x0004u; // Air Advancing Guard push (28f)
+constexpr u32 kBankStandPush                  = 0x0010u; // Standing normals (D1=0x02 MP: extended-arm push pose!)
+constexpr u32 kBankAirPush                    = 0x0018u; // Air normals (D1=0x02 Air MP: extended-arm air push!)
+constexpr u32 kAnimPushMp                     = 0x0002u;
 constexpr u32 kBankHitKnock                   = 0x001Cu;
 constexpr u32 kAnimFlyBack                    = 0x0020u;
 constexpr u32 kAnimWallFall                   = 0x0022u;
@@ -136,6 +136,7 @@ void restore_standing_idle(MemoryBus& bus, u32 slot_base) noexcept {
     bus.write8(slot_base + kOffAnimBank, 0x00u);
     bus.write8(slot_base + kOffAnimIdx, 0x00u);
     bus.write8(slot_base + kOffHitstun, 0u);
+    bus.write8(slot_base + kOffHitstop, 0u);
     bus.write8(slot_base + kOffCanBeHit, 0x80u);
     bus.write16(slot_base + kOffInvulnFlag, 0u);
 
@@ -306,6 +307,7 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                         bus.write8(slot_base + kOffActionState, 0x06u);
                         bus.write8(slot_base + kOffPosture, 4u);
                         bus.write32(slot_base + kOffAccY, ds.saved_acc_y != 0u ? ds.saved_acc_y : kFallbackGravity);
+                        bus.write8(slot_base + kOffHitstop, 0u);
                         bus.write8(slot_base + kOffCanBeHit, 0x80u);
                         bus.write16(slot_base + kOffInvulnFlag, 0u);
                         bus.write16(slot_base + kOffAnimTimer, 1u);
@@ -315,7 +317,9 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                     continue;
                 }
 
-                // Keep defender invincible and playing Guard (1..8) -> Pushblock (9..22)
+                // Hold Hitstop=2 so M68k freezes the fighter's Idle/Fall animation state machine
+                // (never overwriting $40 SpritePtr during step_frame!) while sub_01E800 still renders
+                // our stamped Guard (1..4) -> Extended-Arm Push (5..18) sprite to CPS-2 OBJ RAM!
                 bus.write16(slot_base + kOffControl, 0u);
                 bus.write16(slot_base + kOffSubState, 0u);
                 bus.write16(slot_base + kOffSubSubState, 0u);
@@ -323,7 +327,7 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                 bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
                 bus.write8(slot_base + kOffPosture, ds.in_air != 0u ? 4u : 0u);
                 bus.write8(slot_base + kOffHitstun, 0u);
-                bus.write8(slot_base + kOffHitstop, 0u);
+                bus.write8(slot_base + kOffHitstop, 2u);
                 bus.write32(slot_base + kOffVelX, 0u);
                 bus.write32(slot_base + kOffAccX, 0u);
                 bus.write32(slot_base + kOffVelY, 0u);
@@ -342,11 +346,19 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
                     }
                 } else {
                     if (ds.push_seq_addr != 0u && ds.push_kf_count > 0u) {
-                        const u32 span = static_cast<u32>(kTotalDefenderFrames - kGuardPhaseEnd);
+                        // Wind-up (f5) -> Hold peak extended-arm push (f6..f14) -> Retract (f15..f18)
                         const u32 rel = static_cast<u32>(ds.frame - kGuardPhaseEnd - 1u);
-                        const u16 kf = static_cast<u16>((rel * ds.push_kf_count) / span);
-                        stamp_sprite_only(bus, slot_base, ds.push_seq_addr,
-                                          static_cast<u16>(std::min<u16>(kf, static_cast<u16>(ds.push_kf_count - 1u))));
+                        const u16 max_kf = static_cast<u16>(ds.push_kf_count - 1u);
+                        const u16 peak_kf = static_cast<u16>(ds.push_kf_count / 2u);
+                        u16 kf = peak_kf;
+                        if (rel == 0u) {
+                            kf = 0u;
+                        } else if (rel <= 9u) {
+                            kf = std::min<u16>(peak_kf, max_kf);
+                        } else {
+                            kf = max_kf;
+                        }
+                        stamp_sprite_only(bus, slot_base, ds.push_seq_addr, kf);
                     }
                 }
             }
@@ -411,20 +423,20 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
 
         const u32 guard_bank = airborne ? kBankAirGuard : kBankGroundGuard;
         const auto g_info = resolve_rom_anim(bus, char_id2, guard_bank, airborne ? kAnimAirGuard : kAnimStandGuard);
-        const auto p_info = resolve_rom_anim(bus, char_id2, kBankAdvGuard, airborne ? kAnimAirPush : kAnimStandPush);
+        const auto p_info = resolve_rom_anim(bus, char_id2, airborne ? kBankAirPush : kBankStandPush, kAnimPushMp);
         ds.guard_seq_addr = g_info.seq_addr;
         ds.guard_kf_count = g_info.kf_count;
         ds.push_seq_addr  = p_info.seq_addr;
         ds.push_kf_count  = p_info.kf_count;
 
-        // Clear hitstun immediately and apply Frame 1 Guard pose + invulnerability
+        // Clear hitstun immediately and apply Frame 1 Guard pose + Hitstop freeze + invulnerability
         bus.write16(slot_base + kOffControl, 0u);
         bus.write16(slot_base + kOffSubState, 0u);
         bus.write16(slot_base + kOffSubSubState, 0u);
         bus.write8(slot_base + kOffActionState, 0x00u);
         bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
         bus.write8(slot_base + kOffHitstun, 0u);
-        bus.write8(slot_base + kOffHitstop, 0u);
+        bus.write8(slot_base + kOffHitstop, 2u);
         bus.write32(slot_base + kOffVelX, 0u);
         bus.write32(slot_base + kOffVelY, 0u);
         bus.write32(slot_base + kOffAccY, 0u);
@@ -479,6 +491,7 @@ void ComboBreakerSystem::post_frame(MemoryBus& bus) noexcept {
         if (bus.read8(slot_base + kOffActive) == 0u) continue;
 
         if (defenders_[static_cast<std::size_t>(p)].active != 0u) {
+            bus.write8(slot_base + kOffHitstop, 2u);
             bus.write8(slot_base + kOffCanBeHit, 0x00u);
             bus.write16(slot_base + kOffInvulnFlag, 1u);
             bus.write16(slot_base + kOffAttackBox0, 0u);

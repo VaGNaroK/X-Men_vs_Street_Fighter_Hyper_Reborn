@@ -1,4 +1,5 @@
 #include "xmvsf/hal/training_mode.hpp"
+#include "xmvsf/hal/arcade_text.hpp"
 #include "xmvsf/hal/ppu_regs.hpp"
 #include "xmvsf/hal/xmvsf_ram_map.hpp"
 
@@ -880,31 +881,36 @@ void TrainingSystem::render_overlay_rgba(
         draw_str5(out_rgba, canvas_w, canvas_h, fx + 5, fy + 2, ftxt, adv_col);
     }
 
-    char label[40]{};
+    // 3. Bottom-center Training Mode / Live Damage callout in official Spec 022 XMVSF Arcade Typography
     const u16 shown_dmg = (state_.p2_combo_dmg > 0u) ? state_.p2_combo_dmg : state_.p2_last_combo_dmg;
+    const int by = canvas_h - 13;
     if (state_.dmg_display_timer > 0u && shown_dmg > 0u) {
+        char label[40]{};
         std::snprintf(label, sizeof(label), "DMG:%u HIT:%u",
                       static_cast<unsigned>(shown_dmg),
                       static_cast<unsigned>(state_.p2_last_hit_dmg));
+        const int tw = measure_xmvsf_arcade_text_w(label, 1);
+        const int tx = (canvas_w - tw) / 2;
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, tx, by, label,
+                               ArcadeTextPalette::GoldFire, 1, -1, 255u);
     } else if (mode_ == TrainingMode::Full) {
-        std::snprintf(label, sizeof(label), "TRAIN:FULL");
+        static constexpr const char* kPart1 = "TRAIN:";
+        static constexpr const char* kPart2 = "FULL";
+        const int w1 = measure_xmvsf_arcade_text_w(kPart1, 1);
+        const int w2 = measure_xmvsf_arcade_text_w(kPart2, 1);
+        const int total_w = w1 + 2 + w2;
+        const int tx = (canvas_w - total_w) / 2;
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, tx, by, kPart1,
+                               ArcadeTextPalette::ElectricCyan, 1, -1, 255u);
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, tx + w1 + 2, by, kPart2,
+                               ArcadeTextPalette::GoldFire, 1, -1, 255u);
     } else {
-        std::snprintf(label, sizeof(label), "TRAINING");
+        static constexpr const char* kLabel = "TRAINING";
+        const int tw = measure_xmvsf_arcade_text_w(kLabel, 1);
+        const int tx = (canvas_w - tw) / 2;
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, tx, by, kLabel,
+                               ArcadeTextPalette::ElectricCyan, 1, -1, 255u);
     }
-
-    const std::string txt(label);
-    const int bw = static_cast<int>(txt.size()) * 6 + 10;
-    const int bh = 11;
-    const int bx = (canvas_w - bw) / 2;
-    const int by = canvas_h - 14;
-
-    fill_rect(out_rgba, canvas_w, canvas_h, bx, by, bw, bh, Col4{10, 22, 42, 200});
-    const Col4 border = (mode_ == TrainingMode::Full) ? Col4{255, 212, 64, 220} : Col4{88, 228, 160, 220};
-    stroke_rect(out_rgba, canvas_w, canvas_h, bx, by, bw, bh, border);
-    const Col4 fg = (state_.dmg_display_timer > 0u && shown_dmg > 0u)
-        ? Col4{255, 242, 120, 255}
-        : Col4{142, 255, 196, 255};
-    draw_str5(out_rgba, canvas_w, canvas_h, bx + 5, by + 2, txt, fg);
 }
 
 } // namespace xmvsf::hal
