@@ -5,6 +5,32 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.2] — 2026-12-15
+
+### Adicionado
+- **Compatibilidade ampliada de GPU — Cascata OpenGL 3.3 Core → 3.1 → 3.0 (`video_gl.cpp`):**
+  - Detecção automática de contexto OpenGL com fallback progressivo (`OpenGL 3.3 Core` / `#version 330 core` → `OpenGL 3.1` / `#version 140` → `OpenGL 3.0` / `#version 130`), permitindo rodar o jogo em vídeos onboard básicos (Intel HD 2000/3000, GPUs antigas e VMs) mantendo 100% dos filtros (Nearest, Bilinear, Sharp Bilinear, Scanlines, CRT Cabinet).
+- **Regra de Release & Changelog por Build no Spec Kit (Artigo VIII):**
+  - Adicionado Artigo VIII na Constituição (`.specify/memory/constitution.md`) e em `AGENTS.md`, além da extração automática da seção correspondente de `CHANGELOG.md` para o corpo de cada **GitHub Release** no workflow `.github/workflows/release.yml`.
+
+### Melhorado
+- **Tipografia Arcade XMVSF (Spec 022) no Training Mode (`training_mode.cpp`):**
+  - Substituída a caixa simples 5×7 pelo texto estilizado oficial (`TRAIN: FULL`, `TRAINING` e `DMG:XX HIT:XX`) na base central da tela.
+- **Launcher Clean-Room (`xmvsf_launcher.py`):**
+  - Janela agora abre **centralizada na tela** (`_center_window`) com largura **`880x600`** (`minsize 840x540`) para exibir o switch **Combo Breaker** inteiro sem cortes.
+
+### Corrigido
+- **Combo Breaker — Animação nativa 3P Advancing Guard (`Bank 0x0E`):**
+  - Travado `Hitstop = 2` durante os 20 frames do defensor para impedir o M68k de sobrescrever o sprite com Idle/Queda, tocando a animação nativa `Bank 0x0E` (`D1=0x00` chão / `D1=0x04` ar) com as durações reais da ROM.
+- **Combo Breaker — Queda aérea natural e controle total pós-breaker:**
+  - Restaurada a animação nativa de queda livre (`Bank 0x02 / D1 = 0x12`, `SubState = 2`) e reset completo das flags de recuperação aérea da Capcom (`$102 = 0x11`, `$142 = 0`, `$131 = 0`, `$100 = 0`, `$130 = 0`, `$AA = 1`, `ActionState = 0x1C`) + limpeza de `swallow_mp_mk`, liberando os **6 botões** (incluindo MK), especiais aéreos (Tornado Claw), Air Dash e direcional Esquerda/Direita no ar.
+- **Bloqueio de mecânicas durante Intro / `"READY... FIGHT!"`:**
+  - `RollSystem`, `ComboBreakerSystem` e `AirDashSystem` agora exigem `kAddrRoundState (0xFF5000) == 0x08`, impedindo acionar esquiva (`LP+MP`) antes da luta começar.
+- **Abertura e Tela de Título 100% limpas:**
+  - Barras de life 3v3 (`mvc2_team_system.cpp`) e indicador `TRAIN: FULL` (`training_mode.cpp`) agora exigem `kAddrInGame (0xFF5100) == 1` e ambos os Point fighters ativos, permanecendo ocultos durante toda a abertura e tela de título.
+
+---
+
 ## [v0.2.0-alpha.1] — 2026-12-14
 
 ### Adicionado

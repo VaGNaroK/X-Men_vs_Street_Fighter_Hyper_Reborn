@@ -100,6 +100,26 @@ jobs:
     needs: [linux-appimage, windows-portable]
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout repository (for CHANGELOG.md)
+        uses: actions/checkout@v4
+
+      - name: Extract Release Changelog from CHANGELOG.md
+        run: |
+          python3 - "${{ github.ref_name }}" <<'PY'
+          import pathlib, re, sys
+          tag = sys.argv[1]
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          m = re.search(rf"^## \[{re.escape(tag)}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, re.M | re.S)
+          notes = m.group(1).strip() if m else f"Release `{tag}` — veja `CHANGELOG.md` para detalhes."
+          out = (
+              f"## Novidades desta build (`{tag}`)\n\n"
+              f"{notes}\n\n"
+              "---\n"
+              "**Arquivos incluídos:** Linux x86_64 AppImage e Windows x64 Portable (`.zip`).\n"
+          )
+          pathlib.Path("release_notes.md").write_text(out, encoding="utf-8")
+          PY
+
       - name: Download all artifacts
         uses: actions/download-artifact@v4
         with:
@@ -109,6 +129,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          body_path: release_notes.md
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') }}
           files: |

@@ -37,5 +37,10 @@
 3. Usar mensagens no padrão **Conventional Commits** (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`) descrevendo o *porquê* e o *escopo* da alteração, permitindo identificar e reverter qualquer regressão cirurgicamente.
 
 ## Artigo VII — Padrão Visual de Tipografia Arcade XMVSF (Spec 022)
-1. Todo texto de destaque ou callout de gameplay/seleção (`PARRY!`, `COMBO BREAK!`, `3V3 TEAM SELECT` e futuras features) **DEVE** utilizar o renderizador compartilhado `xmvsf::hal::draw_xmvsf_arcade_text(...)` e `draw_xmvsf_speed_bars(...)` de `include/xmvsf/hal/arcade_text.hpp` (fonte 7×9 bold itálica, contorno preto grosso, sombra 3D e gradiente metálico `GoldFire` / `ElectricCyan`, sem caixas retangulares simples).
+1. Todo texto de destaque ou callout de gameplay/seleção (`PARRY!`, `COMBO BREAK!`, `3V3 TEAM SELECT`, `TRAIN: FULL` e futuras features) **DEVE** utilizar o renderizador compartilhado `xmvsf::hal::draw_xmvsf_arcade_text(...)` e `draw_xmvsf_speed_bars(...)` de `include/xmvsf/hal/arcade_text.hpp` (fonte 7×9 bold itálica, contorno preto grosso, sombra 3D e gradiente metálico `GoldFire` / `ElectricCyan`, sem caixas retangulares simples).
 2. Consultar `specs/022-xmvsf-arcade-typography/spec.md` antes de adicionar qualquer novo texto em tela.
+
+## Artigo VIII — Releases, Versionamento e Changelog por Build
+1. Toda nova tag/release (`vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N` ou `vX.Y.Z`) **DEVE** atualizar sincronizadamente `VERSION`, `CHANGELOG.md`, `README.md`, `README.en.md` e `tools/xmvsf_launcher.py` (`DEFAULT_VERSION`).
+2. Cada build de release **DEVE** possuir sua própria seção `## [vX.Y.Z-...]` em `CHANGELOG.md` listando de forma clara tudo o que foi **Adicionado**, **Melhorado** e **Corrigido** naquela build.
+3. O pipeline `.github/workflows/release.yml` extrai automaticamente a seção correspondente de `CHANGELOG.md` e a publica no corpo da **GitHub Release** de cada tag, garantindo rastreabilidade completa de mudanças para quem baixa o AppImage ou o Portable `.zip`.
