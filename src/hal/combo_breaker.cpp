@@ -67,6 +67,7 @@ constexpr u32 kOffHitstop                     = 0x0085u;
 constexpr u32 kOffActionState                 = 0x00A0u;
 constexpr u32 kOffActionSubFlag               = 0x00A2u;
 constexpr u32 kOffPosture                     = 0x00A4u;
+constexpr u32 kOffAirActionLock               = 0x00AAu; // Verified L_012730: 0 = full air control (Action 0x06), 1 = helpless (0x1C)
 constexpr u32 kOffHitstun                     = 0x00D5u;
 constexpr u32 kOffInvulnFlag                  = 0x00F6u;
 constexpr u32 kOffFighterHp                   = 0x0210u;
@@ -188,8 +189,8 @@ void restore_standing_idle(MemoryBus& bus, u32 slot_base) noexcept {
 }
 
 void restore_air_fall(MemoryBus& bus, u32 slot_base, u32 saved_acc_y) noexcept {
-    // Verified L_01275E..L_0127B6: Control=0, SubState=2, ActionState=0x1C, Posture=4,
-    // AccY=0x6000, Bank 0x02 / D1=0x12 (Authentic Mid-Air Neutral Freefall!)
+    // Verified L_012730..L_0127B6: $AA=0 (full air control!), ActionState=0x06, SubState=2,
+    // Posture=4, AccY=0x6000, Bank 0x02 / D1=0x12 (Authentic controllable Mid-Air Neutral Fall!)
     bus.write16(slot_base + kOffControl, 0u);
     bus.write16(slot_base + kOffSubState, 2u);
     bus.write16(slot_base + kOffSubSubState, 0u);
@@ -198,8 +199,9 @@ void restore_air_fall(MemoryBus& bus, u32 slot_base, u32 saved_acc_y) noexcept {
     bus.write32(slot_base + kOffVelY, 0u);
     bus.write32(slot_base + kOffAccY, saved_acc_y != 0u ? saved_acc_y : 0x00006000u);
     bus.write8(slot_base + kOffPosture, 4u);
-    bus.write8(slot_base + kOffActionState, 0x1Cu);
+    bus.write8(slot_base + kOffActionState, 0x06u);
     bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
+    bus.write8(slot_base + kOffAirActionLock, 0u);
     bus.write8(slot_base + kOffAnimBank, static_cast<u8>(kBankJumpFall));
     bus.write8(slot_base + kOffAnimIdx, static_cast<u8>(kAnimNeutralFall));
     bus.write8(slot_base + kOffHitstun, 0u);
