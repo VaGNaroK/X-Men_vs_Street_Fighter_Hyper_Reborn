@@ -69,8 +69,9 @@ constexpr u32 kOffHitstun                     = 0x00D5u; // byte
 constexpr u32 kOffInvulnFlag                  = 0x00F6u; // word (1 during tech roll in sub_012CAA)
 constexpr u32 kOffNoPushTimer                 = 0x0105u; // byte: >0 skips pushbox collision in sub_0104D0 (0xFF4105/0xFF4505)
 constexpr u32 kOffInvulnTimer                 = 0x0106u; // byte: Capcom native invulnerability timer (010792)
-constexpr u32 kOffTechWindow                  = 0x0134u; // byte: Capcom native Ground Tech Roll window (0x78 on techable knockdowns)
-constexpr u32 kOffUntechable                  = 0x0141u; // byte: Capcom native hard/untechable knockdown flag (!=0 blocks tech)
+constexpr u32 kOffTechWindow                  = 0x0134u; // byte: Capcom native Ground Tech Roll window
+constexpr u32 kOffUntechable                  = 0x0141u; // byte: Capcom knockdown bounce/hard-KD flag
+constexpr u32 kOffKnockdownTimer              = 0x0142u; // word: Capcom knockdown ground-bounce timer ($142(A6))
 constexpr u32 kOffHealth                      = 0x0210u; // word: current fighter HP (0 = KO)
 constexpr u32 kOffSuperLevel                  = 0x0214u; // byte (0..3 Super stocks)
 
@@ -431,18 +432,9 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         const u8  action      = bus.read8(slot_base + kOffActionState);
         const u16 ctrl        = bus.read16(slot_base + kOffControl);
         const u8  hitstun     = bus.read8(slot_base + kOffHitstun);
-        const u8  tech_win    = bus.read8(slot_base + kOffTechWindow);
-        const u8  untechable  = bus.read8(slot_base + kOffUntechable);
         const u16 hp_now_val  = bus.read16(slot_base + kOffHealth);
         const bool alive      = (hp_now_val > 0u);
         const bool grab_lock  = is_grab_victim_control(ctrl);
-
-        // Open a brief post-impact forgiveness window whenever a techable knockdown hits the floor
-        if (posture == 6u && alive && !grab_lock && untechable == 0u && tech_win != 0u) {
-            ps.tech_late = kTechLateWindow;
-        } else if (posture != 6u) {
-            ps.tech_late = 0u;
-        }
 
         const bool facing_right = is_facing_right(bus, slot_base);
         const i8 input_dx = static_cast<i8>((inp.right ? 1 : 0) - (inp.left ? 1 : 0));
@@ -451,9 +443,8 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         const bool holding_back =
             (input_dx != 0) && ((facing_right && input_dx < 0) || (!facing_right && input_dx > 0));
 
-        // Buffer LP+MP while falling into a techable knockdown (up to 14 frames before floor impact)
-        if (pair_triggered && posture == 4u && alive && !grab_lock &&
-            ctrl != 0u && untechable == 0u && tech_win != 0u) {
+        // Buffer LP+MP while falling/knocked back in the air (up to 20 frames / ~335ms before floor impact)
+        if (pair_triggered && posture == 4u && alive && !grab_lock && ctrl != 0u) {
             ps.tech_buffer  = kTechBufferFrames;
             ps.tech_dir_fwd = holding_fwd ? 1u : 0u;
             inp.lp = false;
@@ -464,10 +455,9 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
             continue;
         }
 
-        // Launch Ground Tech Roll (Ukemi) immediately on floor impact (Posture == 6) if buffered or pressed
-        const bool can_ground_tech =
-            (posture == 6u) && alive && !grab_lock && (untechable == 0u) &&
-            (tech_win != 0u || ps.tech_late > 0u);
+        // Launch Ground Tech Roll (Ukemi) effortlessly on ANY floor impact / downed state (Posture == 6)
+        // whenever LP+MP was buffered during the fall OR pressed right on the ground (alive & not grabbed).
+        const bool can_ground_tech = (posture == 6u) && alive && !grab_lock;
 
         bool launch = false;
         bool guard_cancel = false;
@@ -523,6 +513,8 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
             ps.tech_late    = 0u;
             ps.tech_callout = kTechCalloutFrames;
             bus.write8(slot_base + kOffTechWindow, 0u);
+            bus.write8(slot_base + kOffUntechable, 0u);
+            bus.write16(slot_base + kOffKnockdownTimer, 0u);
             bus.write8(slot_base + kOffHitstop, 0u);
             bus.write8(slot_base + kOffHitstun, 0u);
         } else {

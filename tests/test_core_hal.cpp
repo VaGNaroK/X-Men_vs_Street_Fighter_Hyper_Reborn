@@ -3563,13 +3563,26 @@ int test_kof_roll_dodge() {
     CHECK(roll.player(0).is_forward == 1u);
     CHECK(roll.player(0).dir_x == 1);
 
-    // Must NOT activate Tech Roll on KO ($210==0), Hard/Untechable ($141!=0), or Throw/Grab ($06==0x0004/0x0008)
+    // Must ALSO work on heavy knockdowns / sweeps where Capcom sets $141=1 and clears $134=0
+    roll.reset();
+    setup_fighters();
+    bus.write16(0x00FF4000u + 0x210u, 100u);
+    bus.write16(0x00FF4000u + 0x06u, 0x0002u);
+    bus.write8(0x00FF4000u + 0xA4u, 6u);
+    bus.write8(0x00FF4000u + 0x134u, 0u);
+    bus.write8(0x00FF4000u + 0x141u, 1u);
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 1u);
+    CHECK(roll.player(0).is_tech_roll == 1u);
+
+    // Must NOT activate Tech Roll on KO ($210==0) or active Throw/Grab ($06==0x0004/0x0008)
     for (int block_case = 0; block_case < 3; ++block_case) {
         roll.reset();
         setup_fighters();
         bus.write16(0x00FF4000u + 0x210u, block_case == 0 ? 0u : 100u);
-        bus.write8(0x00FF4000u + 0x141u,  block_case == 1 ? 1u : 0u);
-        bus.write16(0x00FF4000u + 0x06u,  block_case == 2 ? 0x0008u : 0x0002u);
+        bus.write16(0x00FF4000u + 0x06u,  block_case == 1 ? 0x0004u : (block_case == 2 ? 0x0008u : 0x0002u));
         bus.write8(0x00FF4000u + 0xA4u, 6u);
         bus.write8(0x00FF4000u + 0x134u, 0x78u);
         bus.input().p1.lp = true;
