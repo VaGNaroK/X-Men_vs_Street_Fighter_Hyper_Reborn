@@ -16,6 +16,7 @@ namespace {
 // Verified XMVSF (Euro 961004) CPS-2 Work RAM Addresses (A5 = 0xFF8000)
 // ============================================================================
 constexpr u32 kAddrRoundState = 0xFF5000u; // -$3000(A5): 0x08 = active fighting round
+constexpr u32 kAddrInGame     = 0xFF5100u; // -$2F00(A5): 0 = Attract/Intro/Title, 1 = active human game
 constexpr u32 kAddrGameMode   = 0xFF5104u; // -$2EFC(A5): 0x08 = Battle
 constexpr std::array<u32, 4> kAddrFighterBase = {0xFF4000u, 0xFF4400u, 0xFF4800u, 0xFF4C00u};
 constexpr std::array<u32, 2> kAddrTeamActiveHp = {0xFF5040u, 0xFF5044u};
@@ -139,7 +140,7 @@ void ParrySystem::pre_frame(MemoryBus& bus) noexcept {
 
     const u16 game_mode   = bus.read16(kAddrGameMode);
     const u8  round_state = bus.read8(kAddrRoundState);
-    if (game_mode != 0x0008u || round_state != 0x08u) {
+    if (game_mode != 0x0008u || round_state != 0x08u || bus.read8(kAddrInGame) != 1u) {
         // Disarm any active $147 flag cleanly outside live rounds
         for (int p = 0; p < 2; ++p) {
             const std::size_t pi = static_cast<std::size_t>(p);
@@ -262,7 +263,7 @@ u8 ParrySystem::post_frame(MemoryBus& bus) noexcept {
 
     const u16 game_mode   = bus.read16(kAddrGameMode);
     const u8  round_state = bus.read8(kAddrRoundState);
-    if (game_mode != 0x0008u || round_state != 0x08u) return 0u;
+    if (game_mode != 0x0008u || round_state != 0x08u || bus.read8(kAddrInGame) != 1u) return 0u;
 
     u8 max_triggered_chain = 0u;
 

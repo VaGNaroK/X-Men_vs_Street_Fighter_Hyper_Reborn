@@ -723,6 +723,7 @@ int test_secret_roster() {
 
     // 2. Verify Shadow Battle Palette override & Combat Speed/Damage/Super boost
     bus.write16(0xFF5104u, 0x0008u); // In-Battle mode
+    bus.write8(0xFF5100u, 0x01u);    // Active human game (not Attract/Intro)
     bus.write8(0xFF5000u, 0x08u);    // Active live round
     bus.write16(0xFF4052u, 0x0020u); // P1 Point = Shadow
     bus.write8(0xFF4000u, 0x01u);    // P1 struct active
@@ -811,6 +812,7 @@ int test_parry_system() {
 
     // Setup live battle round with P1 (facing right: $A3 == 1 per sub_012604) vs P2 (facing left: $A3 == 0)
     bus.write16(0xFF5104u, 0x0008u); // Battle mode
+    bus.write8(0xFF5100u, 0x01u);    // Active human game (not Attract/Intro)
     bus.write8(0xFF5000u, 0x08u);    // Live round
     bus.write16(0xFF400Cu, 416u);    // P1 world_x = 416 -> screen_x = (416 - 256) - 64 = 96 (+12 hand = 108)
     bus.write16(0xFF4010u, 200u);    // P1 world_y = 200 -> screen_y = 200 - 52 = 148
@@ -1112,6 +1114,7 @@ int test_mvc2_3v3_system() {
 
     // 3. Battle Start: P1 Point=0xFF4000 (Ryu, $220=0), Partner=0xFF4800 (Cyclops, $220=1)
     bus.write16(0xFF5104u, 0x0008u); // Battle mode
+    bus.write8(0xFF5100u, 0x01u);    // Active human game (not Attract/Intro)
     bus.write8(0xFF5000u, 0x08u);    // Live round
     bus.write8(0xFF4000u, 1u);       // P1 Point active
     bus.write8(0xFF4800u, 0u);       // P1 Partner benched
@@ -1414,6 +1417,7 @@ int test_mvc2_team_hyper_combo() {
         bus.input().p1 = hal::PlayerInput{};
         bus.input().p2 = hal::PlayerInput{};
         bus.write16(0xFF5104u, 0x0008u);
+        bus.write8(0xFF5100u, 0x01u);
         bus.write8(0xFF5000u, 0x08u);
         bus.write8(0xFF4000u, 1u);
         bus.write8(0xFF4800u, 0u);
@@ -1732,6 +1736,7 @@ int test_mvc2_team_hyper_combo() {
 /// directly on the bus, exactly like `test_mvc2_3v3_system` does after character select.
 void seed_3v3_battle(hal::MemoryBus& bus) {
     bus.write16(0xFF5104u, 0x0008u); // Battle mode
+    bus.write8(0xFF5100u, 0x01u);    // Active human game (not Attract/Intro)
     bus.write8(0xFF5000u, 0x08u);    // Live round
     bus.write8(0xFF4000u, 1u);       // P1 Point active
     bus.write8(0xFF4800u, 0u);       // P1 Partner benched
@@ -1898,6 +1903,7 @@ int test_mvc2_cross_feature_synergy() {
         parry.set_mode(hal::ParryMode::Classic);
 
         bus.write16(0xFF5104u, 0x0008u);
+        bus.write8(0xFF5100u, 0x01u);
         bus.write8(0xFF5000u, 0x08u);
         bus.write8(0xFF4000u, 1u);       // P1 Point (Ryu) attacking
         bus.write8(0xFF4220u, 0x00u);
@@ -2975,6 +2981,7 @@ int test_air_dash_phase1() {
 
     auto setup_p1 = [&](u16 char_id, u8 air_state, u8 facing = 0x01u /* facing right: +0x4B bit0 */) {
         bus.write16(0x00FFFA9Cu, 1u); // Battle HUD active
+        bus.write8(0x00FF5100u, 0x01u); // Active human game (not Opening Intro demo)
         bus.write8(0x00FF5000u, 0x08u); // Active live fight (after READY... FIGHT!)
         bus.write8(0x00FF500Au, 0u);  // No Super Freeze
         bus.write8(0x00FF4000u + 0x00u, 1u);      // Active
@@ -3279,6 +3286,7 @@ int test_air_dash_phase2() {
     hal::AirDashSystem ad;
     ad.set_mode(hal::AirDashMode::TwoWay);
     bus.write16(0x00FFFA9Cu, 1u);
+    bus.write8(0x00FF5100u, 0x01u);
     bus.write8(0x00FF5000u, 0x08u);
     bus.write8(0x00FF4000u + 0x00u, 1u);
     bus.write16(0x00FF4000u + 0x52u, 0x0012u); // Ryu
@@ -3337,6 +3345,7 @@ int test_kof_roll_dodge() {
     // Setup live battle with P1 (Ryu 0x12) at X=120 facing right, P2 (Wolverine 0x00) at X=180 facing left
     auto setup_fighters = [&]() {
         bus.write16(0x00FFFA9Cu, 1u);     // Battle HUD ON
+        bus.write8(0x00FF5100u, 0x01u);   // Active human game (not Opening Intro demo)
         bus.write8(0x00FF5000u, 0x08u);   // Active live fight (after READY... FIGHT!)
         bus.write8(0x00FF500Au, 0u);      // Super Freeze OFF
         // P1 Point (0xFF4000)
@@ -3365,7 +3374,14 @@ int test_kof_roll_dodge() {
 
     setup_fighters();
     // 1b. Must NOT trigger during Round Intro / "READY... FIGHT!" (0xFF5000 != 0x08)
+    //     OR during Opening Intro / Attract Demo fights (0xFF5100 == 0)!
     bus.write8(0x00FF5000u, 0x04u);
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
+    setup_fighters();
+    bus.write8(0x00FF5100u, 0x00u); // Opening Intro / Attract Demo!
     bus.input().p1.lp = true;
     bus.input().p1.mp = true;
     roll.pre_frame(bus);
@@ -3424,7 +3440,14 @@ int test_kof_roll_dodge() {
     roll.reset();
     setup_fighters();
     // 1b. Must NOT trigger during Round Intro / "READY... FIGHT!" (0xFF5000 != 0x08)
+    //     OR during Opening Intro / Attract Demo fights (0xFF5100 == 0)!
     bus.write8(0x00FF5000u, 0x04u);
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
+    setup_fighters();
+    bus.write8(0x00FF5100u, 0x00u); // Opening Intro / Attract Demo!
     bus.input().p1.lp = true;
     bus.input().p1.mp = true;
     roll.pre_frame(bus);
@@ -3449,7 +3472,14 @@ int test_kof_roll_dodge() {
     roll.reset();
     setup_fighters();
     // 1b. Must NOT trigger during Round Intro / "READY... FIGHT!" (0xFF5000 != 0x08)
+    //     OR during Opening Intro / Attract Demo fights (0xFF5100 == 0)!
     bus.write8(0x00FF5000u, 0x04u);
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
+    setup_fighters();
+    bus.write8(0x00FF5100u, 0x00u); // Opening Intro / Attract Demo!
     bus.input().p1.lp = true;
     bus.input().p1.mp = true;
     roll.pre_frame(bus);
@@ -3466,7 +3496,14 @@ int test_kof_roll_dodge() {
     roll.reset();
     setup_fighters();
     // 1b. Must NOT trigger during Round Intro / "READY... FIGHT!" (0xFF5000 != 0x08)
+    //     OR during Opening Intro / Attract Demo fights (0xFF5100 == 0)!
     bus.write8(0x00FF5000u, 0x04u);
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
+    setup_fighters();
+    bus.write8(0x00FF5100u, 0x00u); // Opening Intro / Attract Demo!
     bus.input().p1.lp = true;
     bus.input().p1.mp = true;
     roll.pre_frame(bus);
@@ -3511,6 +3548,7 @@ int test_combo_breaker() {
 
     auto setup_combo = [&](u8 posture, u8 p1_stocks, u8 p2_action) {
         bus.write16(0x00FFFA9Cu, 1u);   // Battle HUD ON
+        bus.write8(0x00FF5100u, 0x01u); // Active human game (not Opening Intro demo)
         bus.write8(0x00FF5000u, 0x08u); // Active live fight (after READY... FIGHT!)
         bus.write8(0x00FF500Au, 0u);    // Super Freeze OFF
         // P1 Defender (taking combo!)

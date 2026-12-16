@@ -16,6 +16,7 @@ constexpr std::array<u32, 2> kAddrPointBase   = {0x00FF4000u, 0x00FF4400u};
 constexpr std::array<u32, 2> kAddrPartnerBase = {0x00FF4800u, 0x00FF4C00u};
 constexpr u32 kAddrSuperFreeze                = 0x00FF500Au; // byte != 0 during global Super Freeze
 constexpr u32 kAddrRoundState                 = 0x00FF5000u; // -$3000(A5): 0x08 = active live fight (after READY... FIGHT!)
+constexpr u32 kAddrInGame                     = 0x00FF5100u; // -$2F00(A5): 0 = Attract/Intro/Title, 1 = active human game
 constexpr u32 kAddrBattleHudOn                = 0x00FFFA9Cu; // word != 0 when battle HUD is active
 
 constexpr u32 kRomAnimTable                   = 0x0008A918u; // Universal animation root table (sub_010380)
@@ -246,9 +247,9 @@ void RollSystem::apply_roll_frame_to_bus(
 void RollSystem::pre_frame(MemoryBus& bus) noexcept {
     if (mode_ == RollMode::Off) return;
 
-    // Gate on live fighting round (0xFF5000 == 0x08), NOT 0xFFFA9C (Capcom zeroes 0xFFFA9C during
-    // Super Combos, which would otherwise cancel Guard Cancel Roll against Hyper Combos!).
-    const bool battle_live = (bus.read8(kAddrRoundState) == 0x08u);
+    // Gate on active human game (0xFF5100 == 1) + live fighting round (0xFF5000 == 0x08),
+    // never affecting Opening Intro / Attract Demo fighters, and NOT 0xFFFA9C (hidden during Supers).
+    const bool battle_live = (bus.read8(kAddrInGame) == 1u) && (bus.read8(kAddrRoundState) == 0x08u);
     if (!battle_live) {
         reset();
         return;
@@ -474,7 +475,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
 
 void RollSystem::post_frame(MemoryBus& bus) noexcept {
     if (mode_ == RollMode::Off) return;
-    if (bus.read8(kAddrRoundState) != 0x08u) return;
+    if (bus.read8(kAddrInGame) != 1u || bus.read8(kAddrRoundState) != 0x08u) return;
 
     for (int p = 0; p < 2; ++p) {
         const auto& ps = players_[static_cast<std::size_t>(p)];
