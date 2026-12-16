@@ -1512,60 +1512,60 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
     // attack/exit timers frozen so all 3 fighters unleash together the instant the freeze ends!
     if (in_super_freeze) return;
 
-    // Helper: cleanly returns a Point fighter whose Hyper Combo hit the safety cap (e.g. Gambit Royal Flush
-    // "See ya, mon chéri!" loop after combo-cancelled Triple Hyper) back to authentic ROM Standing Idle
-    // (Bank 0x00 / D1 = 0x00) so its looping special animation never stays stuck until the player moves!
-    const auto reset_point_to_standing_idle = [](MemoryBus& b, u32 pbase) noexcept {
-        b.write8(pbase + kOffActionState, 0u);
-        b.write8(pbase + 0x00A2u, 0xFFu);
-        b.write8(pbase + kOffSpecialFlag, 0u);
-        b.write8(pbase + kOffSpecialId, 0u);
-        b.write8(pbase + 0x0257u, 0u); // Clear in-Super-Flash flag
-        b.write16(pbase + kOffHurtState, 0u);
-        b.write32(pbase + kOffHurtSub, 0u);
-        b.write16(pbase + kOffSubState, 0u);
-        b.write16(pbase + 0x000Au, 0u);
-        b.write8(pbase + 0x0060u, 0u); // AnimBank = 0x00 (Idle)
-        b.write8(pbase + 0x0061u, 0u); // AnimIdx  = 0x00 (Idle)
-        b.write16(pbase + kOffHitbox60, 0u);
-        b.write16(pbase + kOffHitbox3C, 0u);
-        b.write16(pbase + kOffHitbox66, 0u);
-        b.write16(pbase + kOffHitbox64, 0u);
-
-        // Load authentic Standing Idle animation (Bank 0x00 / D1 = 0x00) from ROM table 0x0008A918
-        const u16 cid2 = b.read16(pbase + kOffCharId2);
-        const u32 root = (cid2 <= 0x0024u && (cid2 & 1u) == 0u)
-            ? b.read32(0x0008A918u + static_cast<u32>(cid2) * 2u) : 0u;
-        if (root >= 0x00010000u && root < 0x00380000u) {
-            const i16 bank_off = static_cast<i16>(b.read16(root + 0x0000u));
-            const i32 bank_s = static_cast<i32>(root) + static_cast<i32>(bank_off);
-            if (bank_s >= 0x00010000 && bank_s < 0x00380000) {
-                const u32 bank = static_cast<u32>(bank_s);
-                const u32 seq = bank + static_cast<u32>(b.read16(bank + 0x0000u));
-                if (seq >= 0x00010000u && seq + 32u < 0x00380000u) {
-                    const u16 flg = b.read16(seq + 0u);
-                    const u16 dur = static_cast<u16>(b.read16(seq + 2u) & 0x7FFFu);
-                    const u32 spr = b.read32(seq + 4u);
-                    const u16 m1  = b.read16(seq + 12u);
-                    b.write32(pbase + 0x0034u, seq);
-                    b.write32(pbase + 0x0038u, seq + 16u);
-                    b.write16(pbase + 0x003Cu, flg);
-                    b.write16(pbase + 0x003Eu, dur > 0u ? dur : 4u);
-                    b.write32(pbase + 0x0040u, spr);
-                    b.write16(pbase + 0x0066u, m1);
-                    return;
-                }
-            }
-        }
-        b.write16(pbase + 0x003Eu, 1u);
-    };
-
     // Safety cap for Point: guarantees no combo-cancelled Hyper (e.g. Wolverine Berserker Barrage X
     // or Gambit Royal Flush) can ever loop infinitely if a character's internal phase counter stalls.
+    // Restores authentic ROM Standing Idle (Bank 0x00 / D1 = 0x00) without cutting off normal Hypers!
     if (bus.read8(point_base + kOffActionState) == 0x2Au) {
         if (tm.team_hyper_point_frames < 0xFFu) ++tm.team_hyper_point_frames;
         if (tm.team_hyper_point_frames > kTeamHyperPointMaxFrames) {
-            reset_point_to_standing_idle(bus, point_base);
+            bus.write32(point_base + 0x0014u, 0u); // VelX = 0
+            bus.write32(point_base + 0x0018u, 0u); // AccX = 0
+            bus.write32(point_base + 0x001Cu, 0u); // VelY = 0
+            bus.write32(point_base + 0x0020u, 0u); // AccY = 0
+            const u16 gy = bus.read16(point_base + kOffGroundY);
+            if (gy != 0u) bus.write16(point_base + 0x0010u, gy); // Snap PosY to ground_y
+            bus.write8(point_base + 0x00A4u, 0u);  // Posture = Standing
+            bus.write8(point_base + kOffActionState, 0u);
+            bus.write8(point_base + 0x00A2u, 0xFFu);
+            bus.write8(point_base + kOffSpecialFlag, 0u);
+            bus.write8(point_base + kOffSpecialId, 0u);
+            bus.write8(point_base + 0x0257u, 0u);
+            bus.write16(point_base + kOffHurtState, 0u);
+            bus.write32(point_base + kOffHurtSub, 0u);
+            bus.write16(point_base + kOffSubState, 0u);
+            bus.write16(point_base + 0x000Au, 0u);
+            bus.write8(point_base + 0x0060u, 0u);
+            bus.write8(point_base + 0x0061u, 0u);
+            bus.write16(point_base + kOffHitbox60, 0u);
+            bus.write16(point_base + kOffHitbox3C, 0u);
+            bus.write16(point_base + kOffHitbox66, 0u);
+            bus.write16(point_base + kOffHitbox64, 0u);
+            bool loaded_idle = false;
+            const u16 cid2 = bus.read16(point_base + kOffCharId2);
+            const u32 root = (cid2 <= 0x0024u && (cid2 & 1u) == 0u)
+                ? bus.read32(0x0008A918u + static_cast<u32>(cid2) * 2u) : 0u;
+            if (root >= 0x00010000u && root < 0x00380000u) {
+                const i16 bank_off = static_cast<i16>(bus.read16(root + 0x0000u));
+                const i32 bank_s = static_cast<i32>(root) + static_cast<i32>(bank_off);
+                if (bank_s >= 0x00010000 && bank_s < 0x00380000) {
+                    const u32 bank = static_cast<u32>(bank_s);
+                    const u32 seq = bank + static_cast<u32>(bus.read16(bank + 0x0000u));
+                    if (seq >= 0x00010000u && seq + 32u < 0x00380000u) {
+                        const u16 flg = bus.read16(seq + 0u);
+                        const u16 dur = static_cast<u16>(bus.read16(seq + 2u) & 0x7FFFu);
+                        const u32 spr = bus.read32(seq + 4u);
+                        const u16 m1  = bus.read16(seq + 12u);
+                        bus.write32(point_base + 0x0034u, seq);
+                        bus.write32(point_base + 0x0038u, seq + 16u);
+                        bus.write16(point_base + 0x003Cu, flg);
+                        bus.write16(point_base + 0x003Eu, dur > 0u ? dur : 4u);
+                        bus.write32(point_base + 0x0040u, spr);
+                        bus.write16(point_base + 0x0066u, m1);
+                        loaded_idle = true;
+                    }
+                }
+            }
+            if (!loaded_idle) bus.write16(point_base + 0x003Eu, 1u);
             tm.team_hyper_point_frames = 0u;
         }
     } else {
@@ -1739,13 +1739,6 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
         despawn_vfx_owned_by(bus, ext_base);
         tm.team_hyper_active   = 0u;
         tm.team_hyper_p2_active = 0u;
-        // If Point's Hyper (e.g. Gambit Royal Flush) is still stuck in $A0==0x2A when the entire
-        // Team Hyper finishes, cleanly restore Point to Standing Idle (Bank 0x00) so it never loops!
-        if (bus.read8(point_base + kOffActionState) == 0x2Au &&
-            bus.read8(point_base + 0x00A4u) != 4u) {
-            reset_point_to_standing_idle(bus, point_base);
-            tm.team_hyper_point_frames = 0u;
-        }
         // Restore full CRAM brightness (0xF000 across all 4 palette pages, matching sub_009B10)
         // in case a partner's Super Flash (sub_009C70) left the stage background dimmed.
         if (bus.read8(kAddrPointBase[0] + 0x0257u) == 0u &&
