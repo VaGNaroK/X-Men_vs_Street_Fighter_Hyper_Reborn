@@ -92,7 +92,10 @@ constexpr std::array<i32, RollSystem::kTotalFrames> kRollStepPx = {
 }
 
 [[nodiscard]] bool is_neutral_ground_action(u8 action) noexcept {
-    return action == 0x00u || action == 0x02u || action == 0x0Cu;
+    // Standing Idle (0x00), Walk (0x02), Crouch-Down (0x0A), Crouching (0x0C),
+    // Stand-Up (0x0E), Ground Dash/Run (0x14), Backdash (0x16)
+    return action == 0x00u || action == 0x02u || action == 0x0Au ||
+           action == 0x0Cu || action == 0x0Eu || action == 0x14u || action == 0x16u;
 }
 
 struct AnimSequenceInfo {
@@ -243,7 +246,9 @@ void RollSystem::apply_roll_frame_to_bus(
 void RollSystem::pre_frame(MemoryBus& bus) noexcept {
     if (mode_ == RollMode::Off) return;
 
-    const bool battle_live = (bus.read16(kAddrBattleHudOn) != 0u) && (bus.read8(kAddrRoundState) == 0x08u);
+    // Gate on live fighting round (0xFF5000 == 0x08), NOT 0xFFFA9C (Capcom zeroes 0xFFFA9C during
+    // Super Combos, which would otherwise cancel Guard Cancel Roll against Hyper Combos!).
+    const bool battle_live = (bus.read8(kAddrRoundState) == 0x08u);
     if (!battle_live) {
         reset();
         return;
@@ -295,6 +300,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                     ps.active = 0u;
                     ps.frame = 0u;
                     ps.cooldown = kCooldownFrames;
+                    ps.swallow_lp_mp = 0u;
                     bus.write16(slot_base + kOffControl, 0u);
                     bus.write16(slot_base + kOffSubState, 0u);
                     bus.write16(slot_base + kOffSubSubState, 0u);
@@ -404,8 +410,10 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                 }
             }
         } else if (ctrl == 0u && hitstun == 0u) {
-            // Allow neutral/walk/crouch AND 1-2 frame startup cancel if LP/MP were pressed 1-2 frames apart
-            const bool recent_stagger = (ps.lp_recent > 0u && ps.mp_recent > 0u);
+            // Allow all neutral/movement ground states AND early startup cancel (action 0x28)
+            // when LP & MP were pressed 1..5 frames apart on a gamepad!
+            const bool recent_stagger =
+                (ps.lp_recent > 0u || ps.mp_recent > 0u) && (lp_now || mp_now);
             if (is_neutral_ground_action(action) || (action == 0x28u && recent_stagger)) {
                 launch = true;
             }
@@ -466,7 +474,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
 
 void RollSystem::post_frame(MemoryBus& bus) noexcept {
     if (mode_ == RollMode::Off) return;
-    if (bus.read16(kAddrBattleHudOn) == 0u || bus.read8(kAddrRoundState) != 0x08u) return;
+    if (bus.read8(kAddrRoundState) != 0x08u) return;
 
     for (int p = 0; p < 2; ++p) {
         const auto& ps = players_[static_cast<std::size_t>(p)];

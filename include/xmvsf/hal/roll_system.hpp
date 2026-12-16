@@ -30,7 +30,7 @@ public:
     static constexpr u8 kInvulnEnd          = 19u; ///< Frames 1..19: invincible (+0x83 = 0x00)
     static constexpr u8 kCrossThroughEnd    = 21u; ///< Frames 1..21: pushbox disabled (+0x7C = 0)
     static constexpr u8 kCooldownFrames     = 4u;  ///< Anti-spam cooldown after roll ends
-    static constexpr u8 kSimultaneousWindow = 3u;  ///< Frame tolerance for LP+MP press
+    static constexpr u8 kSimultaneousWindow = 6u;  ///< Frame tolerance (~83ms) for LP+MP press on gamepads
     static constexpr u8 kVfxFrames          = 18u; ///< Output-only KOF flash/trail VFX duration
 
     struct PlayerState {
