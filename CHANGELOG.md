@@ -5,6 +5,21 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.4] — 2026-12-16
+
+### Adicionado
+- **Atalho nativo de Tech Hit (Ukemi) nos botões de rolagem `LP + MP` (`roll_system.cpp`):**
+  - Integração cirúrgica com o motor original da Capcom (`$134(A6) = 0xFF`, idêntico à instrução `013898: ST $134(A6)`): apertar ou segurar **`LP + MP`** (sem `HP`) durante qualquer queda recuperável, arremesso (`$06 == 0x0008`, ROM `0133AA`) ou `Super Freeze` arma o **Ground Tech Roll nativo da Capcom** (`Action 0x22` / `sub_012CAA`) ao tocar o chão — com zero conflito e zero bytes extras no GGPO Rollback.
+- **Fallback automático `SDL_Renderer` (Direct3D 9/11 / Software) para GPUs antigas (`video_gl.cpp` / `video_gl.hpp`):**
+  - Adicionado 4º nível automático na cascata de vídeo (`OpenGL 3.3 Core` → `3.1` → `3.0` → **`SDL_Renderer` Direct3D / Software**), permitindo rodar o jogo a 60 FPS em PCs antigos como **Intel HD Graphics 2000** no Windows 10/11 mesmo sem o driver OpenGL ICD da Intel instalado.
+  - Suporte completo no modo `SDL_Renderer` a fullscreen, aspect ratio (`Native / 4:3 / Stretch`), filtro (`Nearest / Bilinear`), scanlines e menu de pausa, além da variável opcional `XMVSF_VIDEO_BACKEND=sdl` para teste.
+
+### Corrigido
+- **Validação real da versão OpenGL na cascata de contexto (`video_gl.cpp`):**
+  - `parse_gl_version_string()` agora verifica `glGetString(GL_VERSION)`, carregamento de funções e compilação dos shaders **dentro** do loop de fallback, rejeitando corretamente contextos legados como `1.1.0 | GDI Generic` no Windows (que antes falhavam em `glGenVertexArrays`) e avançando automaticamente para `3.1` / `3.0` / `SDL_Renderer`.
+
+---
+
 ## [v0.2.0-alpha.3] — 2026-12-16
 
 ### Melhorado

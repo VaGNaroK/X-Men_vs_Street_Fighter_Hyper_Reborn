@@ -30,7 +30,7 @@ from typing import Callable, Optional
 
 REPO_ISSUES_URL = "https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues/new"
 REQUIRED_ASSETS = ("rom_data.bin", "gfx_4bpp.bin")
-DEFAULT_VERSION = "0.2.0-alpha.3"
+DEFAULT_VERSION = "0.2.0-alpha.4"
 
 
 def detect_app_version(root_dir: Path) -> str:
