@@ -17,40 +17,28 @@ enum class RollMode : u8 {
     KofGuard = 2  ///< Neutral Roll + Guard Cancel Roll (1 Super stock while blocking)
 };
 
-/// Clean-Room, GGPO-deterministic KOF-style Roll / Dodge & Ground Tech Roll system (Spec 020).
+/// Clean-Room, GGPO-deterministic KOF-style Roll / Dodge system (Spec 020).
 /// Reuses each fighter's authentic Capcom crouch transition (Bank 0x0A) followed by
 /// their native Ground Tech Roll animation (Bank 0x24: D1=0x04 Forward, D1=0x02 Back)
 /// from ROM table 0x0008A918 / 0x0008A9D6, with strike/projectile invincibility (+0x83=0),
-/// opponent cross-through (+0x7C=0), punishable recovery, optional Guard Cancel Roll,
-/// and buffered Ground Tech Roll (Ukemi) on LP+MP upon knockdown impact ($134 != 0).
+/// opponent cross-through (+0x7C=0), punishable recovery, and optional Guard Cancel Roll.
 class RollSystem {
 public:
-    static constexpr u8 kTotalFrames         = 26u; ///< Total ground roll duration (~0.43s @ 59.64 Hz)
-    static constexpr u8 kCrouchStartupEnd    = 3u;  ///< Frames 1..3: crouch-down preparation (standing roll)
-    static constexpr u8 kRollAnimEnd         = 26u; ///< Frames 4..26: native tech-roll -> stand-up animation
-    static constexpr u8 kInvulnEnd           = 19u; ///< Frames 1..19: invincible (+0x83 = 0x00)
-    static constexpr u8 kCrossThroughEnd     = 21u; ///< Frames 1..21: pushbox disabled (+0x7C = 0)
-    static constexpr u8 kTechTotalFrames     = 22u; ///< Total Ground Tech Roll (Ukemi) duration (~0.37s)
-    static constexpr u8 kTechInvulnEnd       = 17u; ///< Frames 1..17: invincible during Ground Tech Roll
-    static constexpr u8 kTechCrossThroughEnd = 18u; ///< Frames 1..18: cross-through during Ground Tech Roll
-    static constexpr u8 kTechBufferFrames    = 24u; ///< Pre-landing LP+MP input buffer (~400 ms)
-    static constexpr u8 kTechLateWindow      = 6u;  ///< Reserved (Posture==6 accepts LP+MP anytime while alive)
-    static constexpr u8 kTechCalloutFrames   = 32u; ///< Spec 022 "TECH ROLL!" arcade callout duration
-    static constexpr u8 kCooldownFrames      = 4u;  ///< Anti-spam cooldown after roll ends
-    static constexpr u8 kSimultaneousWindow  = 6u;  ///< Frame tolerance (~83ms) for LP+MP press on gamepads
-    static constexpr u8 kVfxFrames           = 18u; ///< Output-only KOF flash/trail VFX duration
+    static constexpr u8 kTotalFrames        = 26u; ///< Total roll duration (~0.43s @ 59.64 Hz)
+    static constexpr u8 kCrouchStartupEnd   = 3u;  ///< Frames 1..3: crouch-down preparation
+    static constexpr u8 kRollAnimEnd        = 26u; ///< Frames 4..26: native tech-roll -> stand-up animation
+    static constexpr u8 kInvulnEnd          = 19u; ///< Frames 1..19: invincible (+0x83 = 0x00)
+    static constexpr u8 kCrossThroughEnd    = 21u; ///< Frames 1..21: pushbox disabled (+0x7C = 0)
+    static constexpr u8 kCooldownFrames     = 4u;  ///< Anti-spam cooldown after roll ends
+    static constexpr u8 kSimultaneousWindow = 6u;  ///< Frame tolerance (~83ms) for LP+MP press on gamepads
+    static constexpr u8 kVfxFrames          = 18u; ///< Output-only KOF flash/trail VFX duration
 
     struct PlayerState {
         u8  active          = 0u; ///< 1 while roll is executing
-        u8  frame           = 0u; ///< Current roll frame (1..kTotalFrames / kTechTotalFrames)
+        u8  frame           = 0u; ///< Current roll frame (1..kTotalFrames)
         i8  dir_x           = 0;  ///< World movement direction (+1 right, -1 left)
         u8  is_forward      = 0u; ///< 1 = forward roll, 0 = back roll
         u8  is_guard_cancel = 0u; ///< 1 = launched via Guard Cancel Roll (1 Super stock)
-        u8  is_tech_roll    = 0u; ///< 1 = launched via Ground Tech Roll (Ukemi) on knockdown impact
-        u8  tech_buffer     = 0u; ///< Buffered LP+MP frames remaining while falling into knockdown
-        u8  tech_dir_fwd    = 0u; ///< 1 = holding Forward when buffering Tech Roll, 0 = Back (default)
-        u8  tech_late       = 0u; ///< Post-impact forgiveness frames remaining on techable knockdown
-        u8  tech_callout    = 0u; ///< Output-only Spec 022 "TECH ROLL!" callout timer
         u8  cooldown        = 0u; ///< Remaining post-roll cooldown frames
         u8  prev_lp         = 0u; ///< Previous frame LP state
         u8  prev_mp         = 0u; ///< Previous frame MP state
