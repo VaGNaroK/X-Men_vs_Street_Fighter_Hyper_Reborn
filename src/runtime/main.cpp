@@ -170,7 +170,7 @@ void print_controls_help(const hal::InputManager& input_mgr) {
         << "  P2 Keys : Arrows=Move, Num4/5/6=LP/MP/HP, Num1/2/3=LK/MK/HK, 6=Coin, 2=Start\n"
         << "  USB Pad : DPad/LStick=Move, X/Y/RB=Punches, A/B/RT=Kicks, LB=3P, LT=3K, Back=Coin, Start=Start\n"
         << "  Display : F3=CRT/Scanlines, F4=Aspect (Native/4:3/Stretch), F8=Filter (Nearest/Bilinear/Sharp), F11/Alt+Enter=Fullscreen\n"
-        << "  Menu    : Hold START 3s (Gamepad/Keys) or press TAB -> Pause & Quick Settings Menu (auto-saved!)\n"
+        << "  Menu    : Hold START 2s (Gamepad/Keys) or press TAB -> Pause & Quick Settings Menu (auto-saved!)\n"
         << "  Secrets : On AKUMA press LEFT=Zero Chun-Li, RIGHT=Shadow (toggle Secret Roster/Boost in Pause Menu)\n"
         << "  Parry   : SF3 3rd Strike Parry (tap Forward=High/Mid/Air, Down=Low; toggle Classic/Easy/Off in Menu)\n"
         << "  Training: Infinite Timer & P2 Infinite HP (F9=Rec P2 Dummy, F10=Loop Dummy; Hitboxes/Inputs/FrameData in Menu)\n"

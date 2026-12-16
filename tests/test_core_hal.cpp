@@ -2990,7 +2990,7 @@ int test_air_dash_phase1() {
     ad.post_frame(bus);
     CHECK(ad.player(0).active_frames == 0u); // Excluded!
 
-    // 3. 2-Way double-tap Forward (F -> neutral -> F) on Ryu
+    // 3. Double-tap Forward (F -> neutral -> F) must NOT trigger Air Dash (strictly 3P / LB only!)
     ad.reset();
     ad.set_mode(hal::AirDashMode::TwoWay);
     setup_p1(0x0012u /* Ryu */, 4u);
@@ -3000,7 +3000,11 @@ int test_air_dash_phase1() {
     bus.input().p1.right = false;
     ad.pre_frame(bus); ad.post_frame(bus);
     bus.input().p1.right = true;
+    ad.pre_frame(bus); ad.post_frame(bus);
+    CHECK(ad.player(0).active_frames == 0u); // Double-tap must NOT trigger!
+    // Trigger with LB (assist1) + Forward in 2-Way mode
     bus.input().p1.up = true; // Ignored in 2-Way!
+    bus.input().p1.assist1 = true;
     const i16 pre_dash_x = static_cast<i16>(bus.read16(0x00FF4000u + 0x0Cu));
     ad.pre_frame(bus);
     CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
@@ -3008,6 +3012,7 @@ int test_air_dash_phase1() {
     CHECK(ad.player(0).dir_x == 1 && ad.player(0).dir_y == 0); // Strictly horizontal in 2-Way
     CHECK(static_cast<i16>(bus.read16(0x00FF4000u + 0x0Cu)) > pre_dash_x); // True PosX step applied!
     CHECK(bus.read32(0x00FF4000u + 0x1Cu) == 0u);
+    bus.input().p1.assist1 = false;
 
     // 4. Attack cancel after kCancelMinFrame carries forward momentum AND restores gravity!
     ad.post_frame(bus); // elapsed=1
@@ -3583,6 +3588,24 @@ int test_combo_breaker() {
     CHECK(bus.input().p1.lp && bus.input().p1.mp && bus.input().p1.hp);
     CHECK(bus.input().p1.lk && bus.input().p1.mk && bus.input().p1.hk);
     CHECK(bus.input().p1.up && bus.input().p1.down && bus.input().p1.left && bus.input().p1.right);
+
+    // 3b. Must NOT trigger during opponent Hyper/Super Combo ($259 != 0) or Throw/Command Grab (ctrl == 0x08)!
+    cb.reset();
+    setup_combo(0u, 2u, 0x28u);
+    bus.write8(0x00FF4400u + 0x259u, 0x08u); // Opponent performing Hyper Combo (e.g. Zangief Final Atomic Buster)
+    bus.input().p1.mp = true;
+    bus.input().p1.mk = true;
+    CHECK(cb.pre_frame(bus) == 0u);
+    CHECK(cb.defender(0).active == 0u);
+
+    cb.reset();
+    setup_combo(0u, 2u, 0x28u);
+    bus.write8(0x00FF4400u + 0x259u, 0x00u);
+    bus.write16(0x00FF4000u + 0x06u, 0x0008u); // Defender locked in Throw / Command Grab
+    bus.input().p1.mp = true;
+    bus.input().p1.mk = true;
+    CHECK(cb.pre_frame(bus) == 0u);
+    CHECK(cb.defender(0).active == 0u);
 
     // Re-trigger once so snapshot test captures an active Combo Breaker state
     cb.reset();

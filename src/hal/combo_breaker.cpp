@@ -81,6 +81,8 @@ constexpr u32 kOffAirLandFlag                 = 0x0145u; // Verified L_01257A: c
 constexpr u32 kOffFighterHp                   = 0x0210u;
 constexpr u32 kOffSuperLevel                  = 0x0214u;
 constexpr u32 kOffGroundY                     = 0x0254u;
+constexpr u32 kOffSuperFlashFlag              = 0x0257u; // != 0 during Hyper Combo flash
+constexpr u32 kOffSpecialFlag                 = 0x0259u; // 0x08 = Hyper Combo, 0x0C = Team Hyper
 constexpr u32 kOffAirState2E2                 = 0x02E2u; // Verified L_012ECA: cleared on air recovery
 
 constexpr u32 kFallbackGravity                = 0x0000C000u;
@@ -261,10 +263,37 @@ void restore_air_fall(MemoryBus& bus, u32 slot_base, u32 saved_acc_y) noexcept {
     return action == 0x24u || action == 0x26u;
 }
 
-[[nodiscard]] bool is_taking_combo(const MemoryBus& bus, u32 slot_base) noexcept {
+[[nodiscard]] bool is_opponent_in_super(const MemoryBus& bus, u32 opp_point_base, u32 opp_part_base) noexcept {
+    if (bus.read8(opp_point_base + kOffActive) != 0u) {
+        if (bus.read8(opp_point_base + kOffSpecialFlag) != 0u ||
+            bus.read8(opp_point_base + kOffSuperFlashFlag) != 0u) {
+            return true;
+        }
+    }
+    if (bus.read8(opp_part_base + kOffActive) != 0u) {
+        if (bus.read8(opp_part_base + kOffSpecialFlag) != 0u ||
+            bus.read8(opp_part_base + kOffSuperFlashFlag) != 0u) {
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] bool is_taking_combo(
+    const MemoryBus& bus, u32 slot_base, u32 opp_point_base, u32 opp_part_base) noexcept {
+    // Never allow Combo Breaker during an opponent's Hyper/Super Combo (e.g. Final Atomic Buster,
+    // Shinku Hadouken, Berserker Barrage X, Team Hyper) or while locked in a Throw / Command Grab!
+    if (is_opponent_in_super(bus, opp_point_base, opp_part_base)) return false;
+
     const u8 action = bus.read8(slot_base + kOffActionState);
     if (is_guard_action(action)) return false; // Blocking uses Guard Cancel Roll, not Combo Breaker!
+    if (action == 0x28u) return false;         // Throw/Grab state
+
     const u16 ctrl = bus.read16(slot_base + kOffControl);
+    // Verified L_00C4BC..L_00C4CA: $06 == 0x0004 or 0x0008 is Throw / Command Grab victim lock
+    // (e.g. Zangief SPD/FAB, Rogue Kiss), while 0x0002 / 0x000C is normal hitstun/juggle.
+    if (ctrl == 0x0004u || ctrl == 0x0008u) return false;
+
     const u8 hitstun = bus.read8(slot_base + kOffHitstun);
     const u8 posture = bus.read8(slot_base + kOffPosture);
     if (posture == 6u) return false; // Already lying flat knocked down
@@ -461,8 +490,10 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
 
         if (!chord_triggered) continue;
 
-        // Must be taking a combo (hitstun/juggle, ground or air) and have >= 1 Super stock
-        if (!is_taking_combo(bus, slot_base)) continue;
+        // Must be taking a normal/special combo (NOT a Super/Hyper Combo or Throw/Command Grab)
+        // and have >= 1 Super stock.
+        const u32 opp_part_base = kAddrPartnerBase[static_cast<std::size_t>(1 - p)];
+        if (!is_taking_combo(bus, slot_base, opp_base, opp_part_base)) continue;
         const u8 stocks = bus.read8(slot_base + kOffSuperLevel);
         if (stocks < 1u) continue;
 

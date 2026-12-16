@@ -94,9 +94,9 @@ struct MenuStatusInfo {
     std::size_t native_func_count = 0;
 };
 
-/// In-game arcade Pause Menu OSD + 3-second Start-hold detector (pure software RGBA8 renderer).
+/// In-game arcade Pause Menu OSD + 2-second Start-hold detector (pure software RGBA8 renderer).
 ///
-/// - Hold P1/P2 Start (gamepad or keyboard) for 3.0 seconds (180 frames @ 59.64 Hz) at any time
+/// - Hold P1/P2 Start (gamepad or keyboard) for 2.0 seconds (120 frames @ 59.64 Hz) at any time
 ///   (title, character select, or live fight) to pause and open the modal settings overlay.
 /// - Also supports instant open/close via `toggle()`.
 /// - Navigable with Gamepad D-Pad/Analog + A/B/Start OR Keyboard WASD/Arrows + Enter/ESC.
@@ -104,8 +104,8 @@ class OverlayMenu {
 public:
     static constexpr int kCanvasWidth  = 384;
     static constexpr int kCanvasHeight = 224;
-    static constexpr int kHoldTriggerFrames = 180; // 3.0 seconds @ ~60 Hz
-    static constexpr int kHoldShowBarFrames = 30;  // Show "HOLD START" bar after 0.5s
+    static constexpr int kHoldTriggerFrames = 120; // 2.0 seconds @ ~60 Hz
+    static constexpr int kHoldShowBarFrames = 20;  // Show "HOLD START" bar after ~0.33s
 
     OverlayMenu() = default;
 

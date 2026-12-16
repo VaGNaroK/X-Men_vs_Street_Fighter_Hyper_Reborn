@@ -249,40 +249,14 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
             continue;
         }
 
-        // Check new air dash trigger when airborne and eligible
+        // Check new air dash trigger when airborne and eligible.
+        // Strictly requires 3P (LP+MP+HP) or LB (assist1) — never triggers on directional double-tap!
         if (is_airborne_state(air_state) && !stunned_or_special && ps.used == 0u) {
             bool triggered = false;
             i8 trig_x = 0;
             i8 trig_y = 0;
 
-            // 1. Double-tap detection:
-            //    - 2-Way: F -> neutral -> F or B -> neutral -> B
-            //    - 8-Way: any directional tap -> neutral -> same direction (including diagonals UF/DF/U/D!)
-            const bool cur_has_dir  = (mode_ == AirDashMode::EightWay)
-                ? (cur_dir_x != 0 || cur_dir_y != 0)
-                : (cur_dir_x != 0);
-            const bool prev_neutral = (mode_ == AirDashMode::EightWay)
-                ? (ps.prev_dir_x == 0 && ps.prev_dir_y == 0)
-                : (ps.prev_dir_x == 0);
-            const i8 tap_y = (mode_ == AirDashMode::EightWay) ? cur_dir_y : 0;
-
-            if (cur_has_dir && prev_neutral) {
-                if (ps.tap_timer > 0u && ps.last_tap_dir == cur_dir_x && ps.last_tap_dy == tap_y) {
-                    triggered = true;
-                    trig_x = cur_dir_x;
-                    trig_y = tap_y;
-                    ps.tap_timer = 0u;
-                    ps.last_tap_dir = 0;
-                    ps.last_tap_dy = 0;
-                } else {
-                    ps.last_tap_dir = cur_dir_x;
-                    ps.last_tap_dy = tap_y;
-                    ps.tap_timer = kTapWindow;
-                }
-            }
-
-            // 2. PP (any 2 punches) or LB (3P) + direction shortcut (exact Magneto/Storm 8-Way feel!)
-            if (!triggered && rising_dash_btn) {
+            if (rising_dash_btn) {
                 if (mode_ == AirDashMode::TwoWay) {
                     if (cur_dir_x != 0) {
                         triggered = true;
