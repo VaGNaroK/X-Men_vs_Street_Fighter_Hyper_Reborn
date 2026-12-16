@@ -3529,12 +3529,24 @@ int test_kof_roll_dodge() {
     CHECK(bus.read8(0x00FF4000u + 0x134u) == 0xFFu); // Armed even when held + during Super Freeze!
     bus.write8(0x00FF500Au, 0u);
 
-    // Must NOT arm when $134==0, KO ($210==0), or active Grab ($06==0x0008)
-    for (int block_case = 0; block_case < 3; ++block_case) {
+    // Also works during throws ($06==0x0008, where Capcom opens $134=0x78 at 0133AA!)
+    roll.reset();
+    setup_fighters();
+    bus.write16(0x00FF4000u + 0x210u, 100u);
+    bus.write16(0x00FF4000u + 0x06u, 0x0008u); // Throw state (013376)
+    bus.write8(0x00FF4000u + 0xA4u, 4u);
+    bus.write8(0x00FF4000u + 0x134u, 0x78u);   // Capcom opened $134=0x78 at 0133AA
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(bus.read8(0x00FF4000u + 0x134u) == 0xFFu);
+
+    // Must NOT arm when $134==0 or KO ($210==0)
+    for (int block_case = 0; block_case < 2; ++block_case) {
         roll.reset();
         setup_fighters();
         bus.write16(0x00FF4000u + 0x210u, block_case == 1 ? 0u : 100u);
-        bus.write16(0x00FF4000u + 0x06u,  block_case == 2 ? 0x0008u : 0x0002u);
+        bus.write16(0x00FF4000u + 0x06u,  0x0002u);
         bus.write8(0x00FF4000u + 0xA4u, 4u);
         bus.write8(0x00FF4000u + 0x134u, block_case == 0 ? 0x00u : 0x78u);
         bus.input().p1.lp = true;

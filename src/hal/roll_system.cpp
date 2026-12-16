@@ -384,18 +384,17 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
              (mp_rising && ps.lp_recent > 0u));
 
         // Native Capcom Ground Tech Hit (Ukemi) shortcut on LP+MP:
-        // Accepts BOTH tap (pair_triggered) AND held LP+MP (without HP), even during Super Freeze!
-        // During recoverable knockdown falls, Capcom opens $134(A6)=0x78 and waits for QCB+P (013882)
-        // to run `013898: ST $134(A6)` (0xFF). Arming 0xFF here lets Capcom's own M68k engine execute
-        // 100% of the authentic Tech Roll (Action 0x22 / sub_012CAA) on floor impact with zero conflict.
+        // Accepts BOTH tap (pair_triggered) AND held LP+MP (without HP), including during throws
+        // ($06==0x0008, where Capcom explicitly opens $134=0x78 at 0133AA!) and Super Freeze!
+        // Writing $134(A6)=0xFF (identical to 013898: ST $134(A6)) never interrupts active grabs:
+        // Capcom's own M68k engine only consumes $134 on floor impact if the knockdown is techable.
         const u8 posture     = bus.read8(slot_base + kOffPosture);
         const u8 tech_win    = bus.read8(slot_base + kOffTechWindow);
         const u16 ctrl       = bus.read16(slot_base + kOffControl);
-        const bool grab_lock = (ctrl == 0x0004u || ctrl == 0x0008u);
         const bool falling_or_down = (ctrl != 0u) || (posture == 4u) || (posture == 6u);
         const bool tech_pair = !hp_now && (pair_triggered || (lp_now && mp_now));
         if (tech_pair && falling_or_down && tech_win > 0u && tech_win < 0x80u &&
-            !grab_lock && bus.read16(slot_base + kOffHealth) > 0u) {
+            bus.read16(slot_base + kOffHealth) > 0u) {
             bus.write8(slot_base + kOffTechWindow, 0xFFu);
             inp.lp = false;
             inp.mp = false;
