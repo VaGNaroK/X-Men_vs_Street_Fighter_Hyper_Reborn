@@ -3577,6 +3577,23 @@ int test_kof_roll_dodge() {
     CHECK(roll.player(0).active == 1u);
     CHECK(roll.player(0).is_tech_roll == 1u);
 
+    // Must ALSO work on Action 0x1E (first floor bounce where Capcom sets Posture=4, Control=0!)
+    // AND near-floor falling impact (PosY >= floor_y - 20 with VelY >= 0), snapping cleanly to $254(A6)!
+    roll.reset();
+    setup_fighters();
+    bus.write16(0x00FF4000u + 0x210u, 100u);
+    bus.write16(0x00FF4000u + 0x06u, 0x0000u); // Control=0 during 0x1E bounce!
+    bus.write8(0x00FF4000u + 0xA4u, 4u);       // Posture=4 during 0x1E bounce!
+    bus.write8(0x00FF4000u + 0xA0u, 0x1Eu);    // Action 0x1E (air knockdown bounce)
+    bus.write16(0x00FF4000u + 0x254u, 0x0028u);// Stage floor Y
+    bus.write16(0x00FF4000u + 0x10u, 0x0020u); // Slightly off floor
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 1u);
+    CHECK(roll.player(0).is_tech_roll == 1u);
+    CHECK(bus.read16(0x00FF4000u + 0x10u) == 0x0028u); // Snapped cleanly to exact stage floor $254!
+
     // Must NOT activate Tech Roll on KO ($210==0) or active Throw/Grab ($06==0x0004/0x0008)
     for (int block_case = 0; block_case < 3; ++block_case) {
         roll.reset();

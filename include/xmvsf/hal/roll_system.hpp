@@ -33,7 +33,7 @@ public:
     static constexpr u8 kTechTotalFrames     = 22u; ///< Total Ground Tech Roll (Ukemi) duration (~0.37s)
     static constexpr u8 kTechInvulnEnd       = 17u; ///< Frames 1..17: invincible during Ground Tech Roll
     static constexpr u8 kTechCrossThroughEnd = 18u; ///< Frames 1..18: cross-through during Ground Tech Roll
-    static constexpr u8 kTechBufferFrames    = 20u; ///< Pre-landing LP+MP input buffer (~335 ms)
+    static constexpr u8 kTechBufferFrames    = 24u; ///< Pre-landing LP+MP input buffer (~400 ms)
     static constexpr u8 kTechLateWindow      = 6u;  ///< Reserved (Posture==6 accepts LP+MP anytime while alive)
     static constexpr u8 kTechCalloutFrames   = 32u; ///< Spec 022 "TECH ROLL!" arcade callout duration
     static constexpr u8 kCooldownFrames      = 4u;  ///< Anti-spam cooldown after roll ends

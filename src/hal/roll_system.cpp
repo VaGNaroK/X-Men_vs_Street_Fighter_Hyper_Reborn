@@ -38,10 +38,11 @@ constexpr u32 kOffControl                     = 0x0006u; // word (0 = own contro
 constexpr u32 kOffSubState                    = 0x0008u; // word ($08: action substate)
 constexpr u32 kOffSubSubState                 = 0x000Au; // word ($0A: action sub-substate)
 constexpr u32 kOffPosX                        = 0x000Cu; // word (i16 world X)
-constexpr u32 kOffPosY                        = 0x0010u; // word (i16 world Y)
+constexpr u32 kOffPosY                        = 0x0010u; // word (i16 world Y; larger = closer to floor, $254 = floor)
+constexpr u32 kOffPosYFrac                    = 0x0012u; // word (fractional PosY cleared on landing in sub_01252A)
 constexpr u32 kOffVelX                        = 0x0014u; // long (16.16)
 constexpr u32 kOffAccX                        = 0x0018u; // long (16.16)
-constexpr u32 kOffVelY                        = 0x001Cu; // long (16.16)
+constexpr u32 kOffVelY                        = 0x001Cu; // long (16.16: negative = up, positive = falling down)
 constexpr u32 kOffAccY                        = 0x0020u; // long (16.16)
 constexpr u32 kOffAnimCur                     = 0x0034u; // long ($34: current anim frame ptr)
 constexpr u32 kOffAnimNext                    = 0x0038u; // long ($38: next anim frame ptr)
@@ -65,6 +66,7 @@ constexpr u32 kOffHitstop                     = 0x0085u; // byte
 constexpr u32 kOffActionState                 = 0x00A0u; // byte (00=idle, 02=walk, 0C=crouch, 24/26=guard)
 constexpr u32 kOffActionSubFlag               = 0x00A2u; // byte (0xFF=idle, 0=walk fwd, 1=walk back — sub_01291E)
 constexpr u32 kOffPosture                     = 0x00A4u; // byte (0=stand, 2=crouch, 4=air, 6=down)
+constexpr u32 kOffAirFlagAA                   = 0x00AAu; // byte (cleared on landing in sub_01252A)
 constexpr u32 kOffHitstun                     = 0x00D5u; // byte
 constexpr u32 kOffInvulnFlag                  = 0x00F6u; // word (1 during tech roll in sub_012CAA)
 constexpr u32 kOffNoPushTimer                 = 0x0105u; // byte: >0 skips pushbox collision in sub_0104D0 (0xFF4105/0xFF4505)
@@ -72,8 +74,10 @@ constexpr u32 kOffInvulnTimer                 = 0x0106u; // byte: Capcom native 
 constexpr u32 kOffTechWindow                  = 0x0134u; // byte: Capcom native Ground Tech Roll window
 constexpr u32 kOffUntechable                  = 0x0141u; // byte: Capcom knockdown bounce/hard-KD flag
 constexpr u32 kOffKnockdownTimer              = 0x0142u; // word: Capcom knockdown ground-bounce timer ($142(A6))
+constexpr u32 kOffAirFlag145                  = 0x0145u; // byte (cleared on landing in sub_01252A)
 constexpr u32 kOffHealth                      = 0x0210u; // word: current fighter HP (0 = KO)
 constexpr u32 kOffSuperLevel                  = 0x0214u; // byte (0..3 Super stocks)
+constexpr u32 kOffFloorY                      = 0x0254u; // word: exact stage floor Y verified in sub_01252A ($254(A6))
 
 constexpr i32 kMaxPlayerSepX                  = 310;     // Keep within CPS-2 camera separation envelope
 
@@ -433,6 +437,9 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         const u16 ctrl        = bus.read16(slot_base + kOffControl);
         const u8  hitstun     = bus.read8(slot_base + kOffHitstun);
         const u16 hp_now_val  = bus.read16(slot_base + kOffHealth);
+        const i16 pos_y       = static_cast<i16>(bus.read16(slot_base + kOffPosY));
+        const i16 floor_y     = static_cast<i16>(bus.read16(slot_base + kOffFloorY));
+        const i32 vel_y       = static_cast<i32>(bus.read32(slot_base + kOffVelY));
         const bool alive      = (hp_now_val > 0u);
         const bool grab_lock  = is_grab_victim_control(ctrl);
 
@@ -443,8 +450,19 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         const bool holding_back =
             (input_dx != 0) && ((facing_right && input_dx < 0) || (!facing_right && input_dx > 0));
 
-        // Buffer LP+MP while falling/knocked back in the air (up to 20 frames / ~335ms before floor impact)
-        if (pair_triggered && posture == 4u && alive && !grab_lock && ctrl != 0u) {
+        // Detect ALL authentic CPS-2 knockdown floor-contact / bounce / downed states:
+        // 1. Posture == 6: flat knockdown / sweep / ground splat (00DB64 / 00E6EC)
+        // 2. Action == 0x1E: first floor bounce / tumble after air knockdown or throw (00E628..00E640: Posture=4, Ctrl=0!)
+        // 3. Action == 0x2E: getting up off the floor from knockdown (00E762)
+        // 4. Falling toward floor within 20px of stage floor $254(A6) (sub_01252A: VelY >= 0, PosY >= floor_y - 20)
+        const bool near_floor_fall =
+            (posture == 4u) && (ctrl != 0u) && (vel_y >= 0) &&
+            (floor_y != 0) && (pos_y >= static_cast<i16>(floor_y - 20));
+        const bool in_knockdown_floor =
+            (posture == 6u) || (action == 0x1Eu) || (action == 0x2Eu) || near_floor_fall;
+
+        // Buffer LP+MP while flying/falling in the air (up to 24 frames / ~400ms before floor impact)
+        if (pair_triggered && posture == 4u && !in_knockdown_floor && alive && !grab_lock && ctrl != 0u) {
             ps.tech_buffer  = kTechBufferFrames;
             ps.tech_dir_fwd = holding_fwd ? 1u : 0u;
             inp.lp = false;
@@ -455,9 +473,8 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
             continue;
         }
 
-        // Launch Ground Tech Roll (Ukemi) effortlessly on ANY floor impact / downed state (Posture == 6)
-        // whenever LP+MP was buffered during the fall OR pressed right on the ground (alive & not grabbed).
-        const bool can_ground_tech = (posture == 6u) && alive && !grab_lock;
+        // Launch Ground Tech Roll (Ukemi) effortlessly on floor impact, bounce (0x1E), or downed (Posture=6 / 0x2E)
+        const bool can_ground_tech = in_knockdown_floor && alive && !grab_lock;
 
         bool launch = false;
         bool guard_cancel = false;
@@ -512,6 +529,12 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
             ps.tech_dir_fwd = 0u;
             ps.tech_late    = 0u;
             ps.tech_callout = kTechCalloutFrames;
+            if (floor_y != 0) {
+                bus.write16(slot_base + kOffPosY, static_cast<u16>(floor_y));
+                bus.write16(slot_base + kOffPosYFrac, 0u);
+            }
+            bus.write8(slot_base + kOffAirFlagAA, 0u);
+            bus.write8(slot_base + kOffAirFlag145, 0u);
             bus.write8(slot_base + kOffTechWindow, 0u);
             bus.write8(slot_base + kOffUntechable, 0u);
             bus.write16(slot_base + kOffKnockdownTimer, 0u);
