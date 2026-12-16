@@ -6,8 +6,11 @@
 #include <array>
 #include <span>
 #include <string>
+#include <vector>
 
 struct SDL_Window;
+struct SDL_Renderer;
+struct SDL_Texture;
 using SDL_GLContext = void*;
 
 namespace xmvsf::hal {
@@ -49,6 +52,9 @@ struct ViewportRect {
 [[nodiscard]] const char* filter_mode_name(FilterMode mode) noexcept;
 [[nodiscard]] const char* aspect_mode_name(AspectMode mode) noexcept;
 
+/// Parses leading "<major>.<minor>" from an OpenGL GL_VERSION string (e.g. "3.1.0 - Build ..." or "1.1.0").
+[[nodiscard]] bool parse_gl_version_string(const char* version_str, int& major_out, int& minor_out) noexcept;
+
 struct VideoConfig {
     int window_width  = 1152; // 3x 384
     int window_height = 672;  // 3x 224
@@ -62,10 +68,12 @@ struct VideoConfig {
     const char* title = "X-Men vs. Street Fighter - Native CPS-2 Runtime (HAL GL 3.0+)";
 };
 
-/// OpenGL 3.3 Core / 3.1 / 3.0 + SDL2 PPU presentation backend (automatic fallback cascade).
+/// OpenGL 3.3 Core / 3.1 / 3.0 + SDL_Renderer (Direct3D/Software) PPU presentation backend.
 ///
 /// Renders indexed (palette-ID + color-index) frames with live GPU palette lookup
-/// from the CPS-2 4096-color Palette RAM (including 4-bit brightness & index-15 transparency).
+/// from the CPS-2 4096-color Palette RAM (including 4-bit brightness & index-15 transparency),
+/// and automatically falls back to SDL_Renderer (Direct3D 9/11 on Windows, Software as last resort)
+/// when OpenGL 3.0+ is unavailable (e.g. Intel HD 2000 on Windows 10/11 without OpenGL ICD).
 class VideoGL {
 public:
     VideoGL() = default;
@@ -124,17 +132,27 @@ public:
     [[nodiscard]] int logical_height() const noexcept { return config_.logical_height; }
     [[nodiscard]] int gl_major() const noexcept { return gl_major_; }
     [[nodiscard]] int gl_minor() const noexcept { return gl_minor_; }
+    [[nodiscard]] bool using_sdl_renderer() const noexcept { return renderer_ != nullptr; }
 
 private:
     struct GlFuncs;
 
     bool load_gl_functions(std::string& error_out);
     bool build_pipeline(std::string& error_out);
+    bool init_sdl_renderer(std::string& error_out);
+    void release_gl_resources() noexcept;
 
     VideoConfig config_{};
     SDL_Window* window_ = nullptr;
     SDL_GLContext gl_ctx_ = nullptr;
     GlFuncs* gl_ = nullptr;
+
+    // Automatic SDL_Renderer fallback (Direct3D 9/11 on Windows / Software)
+    SDL_Renderer* renderer_ = nullptr;
+    SDL_Texture* sdl_frame_tex_ = nullptr;
+    SDL_Texture* sdl_overlay_tex_ = nullptr;
+    std::array<Rgba8, kCps2PaletteColors> cpu_palette_{};
+    std::vector<Rgba8> cpu_rgba_buffer_;
 
     u32 vao_ = 0;
     u32 shader_program_ = 0;

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace xmvsf::hal {
@@ -35,6 +36,25 @@ const char* aspect_mode_name(AspectMode mode) noexcept {
         case AspectMode::Stretch:   return "Stretch (Fill)";
     }
     return "Unknown";
+}
+
+bool parse_gl_version_string(const char* version_str, int& major_out, int& minor_out) noexcept {
+    major_out = 0;
+    minor_out = 0;
+    if (!version_str || version_str[0] == '\0') {
+        return false;
+    }
+    int maj = 0;
+    int min = 0;
+    if (std::sscanf(version_str, "%d.%d", &maj, &min) != 2) {
+        return false;
+    }
+    if (maj < 0 || min < 0) {
+        return false;
+    }
+    major_out = maj;
+    minor_out = min;
+    return true;
 }
 
 ViewportRect compute_display_viewport(
@@ -365,6 +385,89 @@ bool VideoGL::build_pipeline(std::string& error_out) {
     return true;
 }
 
+void VideoGL::release_gl_resources() noexcept {
+    if (gl_) {
+        if (tex_indexed_) {
+            glDeleteTextures(1, &tex_indexed_);
+            tex_indexed_ = 0;
+        }
+        if (tex_palette_) {
+            glDeleteTextures(1, &tex_palette_);
+            tex_palette_ = 0;
+        }
+        if (tex_overlay_) {
+            glDeleteTextures(1, &tex_overlay_);
+            tex_overlay_ = 0;
+        }
+        if (overlay_program_) {
+            gl_->glDeleteProgram(overlay_program_);
+            overlay_program_ = 0;
+        }
+        if (shader_program_) {
+            gl_->glDeleteProgram(shader_program_);
+            shader_program_ = 0;
+        }
+        if (vao_) {
+            gl_->glDeleteVertexArrays(1, &vao_);
+            vao_ = 0;
+        }
+        delete gl_;
+        gl_ = nullptr;
+    }
+    if (gl_ctx_) {
+        SDL_GL_DeleteContext(gl_ctx_);
+        gl_ctx_ = nullptr;
+    }
+    if (window_) {
+        SDL_DestroyWindow(window_);
+        window_ = nullptr;
+    }
+    tex_width_ = 0;
+    tex_height_ = 0;
+    overlay_w_ = 0;
+    overlay_h_ = 0;
+    gl_major_ = 0;
+    gl_minor_ = 0;
+}
+
+bool VideoGL::init_sdl_renderer(std::string& error_out) {
+    window_ = SDL_CreateWindow(
+        config_.title,
+        SDL_WINDOWPOS_CENTERED,
+        SDL_WINDOWPOS_CENTERED,
+        config_.window_width,
+        config_.window_height,
+        SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN);
+    if (!window_) {
+        error_out = std::string("SDL_CreateWindow (SDL_Renderer fallback) failed: ") + SDL_GetError();
+        return false;
+    }
+
+    const Uint32 accel_flags = static_cast<Uint32>(SDL_RENDERER_ACCELERATED) |
+                               (config_.vsync ? static_cast<Uint32>(SDL_RENDERER_PRESENTVSYNC) : 0u);
+    renderer_ = SDL_CreateRenderer(window_, -1, accel_flags);
+    if (!renderer_) {
+        renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_SOFTWARE);
+    }
+    if (!renderer_) {
+        error_out = std::string("SDL_CreateRenderer fallback failed: ") + SDL_GetError();
+        SDL_DestroyWindow(window_);
+        window_ = nullptr;
+        return false;
+    }
+
+    SDL_RendererInfo info{};
+    if (SDL_GetRendererInfo(renderer_, &info) == 0) {
+        const bool is_accel = (info.flags & SDL_RENDERER_ACCELERATED) != 0;
+        std::printf("[Video] SDL_Renderer fallback initialized (%s | %s)\n",
+                    info.name ? info.name : "unknown",
+                    is_accel ? "accelerated" : "software");
+    } else {
+        std::printf("[Video] SDL_Renderer fallback initialized\n");
+    }
+    return true;
+}
+
 bool VideoGL::init(const VideoConfig& config, std::string& error_out) {
     config_ = config;
     if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) {
@@ -372,10 +475,14 @@ bool VideoGL::init(const VideoConfig& config, std::string& error_out) {
         return false;
     }
 
+    const char* forced_backend = std::getenv("XMVSF_VIDEO_BACKEND");
+    const bool force_sdl = forced_backend && std::strcmp(forced_backend, "sdl") == 0;
+
     // Automatic OpenGL context fallback cascade:
     // 1. OpenGL 3.3 Core (modern GPUs / macOS / Linux / Windows) -> GLSL #version 330 core
     // 2. OpenGL 3.1 (onboard Intel HD 2000/3000 Sandy Bridge, older GPUs) -> GLSL #version 140
     // 3. OpenGL 3.0 (legacy Mesa / VM / minimal onboard GPUs) -> GLSL #version 130
+    // 4. SDL_Renderer (Direct3D 9/11 on Windows / Software) -> works on Intel HD 2000 without GL ICD
     struct GlAttempt {
         int major;
         int minor;
@@ -389,63 +496,89 @@ bool VideoGL::init(const VideoConfig& config, std::string& error_out) {
         {3, 0, 0,                           "#version 130\n",      "OpenGL 3.0"},
     }};
 
+    bool gl_ready = false;
     std::string last_err;
-    const char* active_label = nullptr;
-    for (const auto& att : kAttempts) {
-        SDL_GL_ResetAttributes();
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, att.major);
-        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, att.minor);
-        if (att.profile_mask != 0) {
-            SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, att.profile_mask);
-        }
-        SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+    if (!force_sdl) {
+        for (const auto& att : kAttempts) {
+            SDL_GL_ResetAttributes();
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, att.major);
+            SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, att.minor);
+            if (att.profile_mask != 0) {
+                SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, att.profile_mask);
+            }
+            SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 
-        window_ = SDL_CreateWindow(
-            config_.title,
-            SDL_WINDOWPOS_CENTERED,
-            SDL_WINDOWPOS_CENTERED,
-            config_.window_width,
-            config_.window_height,
-            SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN);
-        if (!window_) {
-            last_err = std::string("SDL_CreateWindow (") + att.label + ") failed: " + SDL_GetError();
-            continue;
-        }
+            window_ = SDL_CreateWindow(
+                config_.title,
+                SDL_WINDOWPOS_CENTERED,
+                SDL_WINDOWPOS_CENTERED,
+                config_.window_width,
+                config_.window_height,
+                SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_SHOWN);
+            if (!window_) {
+                last_err = std::string("SDL_CreateWindow (") + att.label + ") failed: " + SDL_GetError();
+                continue;
+            }
 
-        gl_ctx_ = SDL_GL_CreateContext(window_);
-        if (gl_ctx_) {
-            gl_major_ = att.major;
-            gl_minor_ = att.minor;
+            gl_ctx_ = SDL_GL_CreateContext(window_);
+            if (!gl_ctx_) {
+                last_err = std::string("SDL_GL_CreateContext (") + att.label + ") failed: " + SDL_GetError();
+                release_gl_resources();
+                continue;
+            }
+
+            const char* gl_ver_str = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+            const char* gl_ren_str = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+            int actual_major = 0;
+            int actual_minor = 0;
+            const bool parsed = parse_gl_version_string(gl_ver_str, actual_major, actual_minor);
+            const bool meets_req = parsed &&
+                (actual_major > att.major || (actual_major == att.major && actual_minor >= att.minor));
+            if (!meets_req) {
+                std::printf("[Video] Skipping %s: driver returned %s (%s)\n",
+                            att.label,
+                            gl_ver_str ? gl_ver_str : "unknown",
+                            gl_ren_str ? gl_ren_str : "unknown");
+                last_err = std::string(att.label) + " unavailable (driver returned " +
+                           (gl_ver_str ? gl_ver_str : "unknown") + " | " +
+                           (gl_ren_str ? gl_ren_str : "unknown") + ")";
+                release_gl_resources();
+                continue;
+            }
+
+            gl_major_ = actual_major;
+            gl_minor_ = actual_minor;
             glsl_version_header_ = att.glsl_header;
-            active_label = att.label;
+
+            std::string pipeline_err;
+            if (!load_gl_functions(pipeline_err) || !build_pipeline(pipeline_err)) {
+                std::printf("[Video] Skipping %s: %s\n", att.label, pipeline_err.c_str());
+                last_err = pipeline_err;
+                release_gl_resources();
+                continue;
+            }
+
+            std::printf("[Video] %s initialized (%s | %s)\n",
+                        att.label,
+                        gl_ver_str ? gl_ver_str : "unknown",
+                        gl_ren_str ? gl_ren_str : "unknown");
+            SDL_GL_SetSwapInterval(config_.vsync ? 1 : 0);
+            gl_ready = true;
             break;
         }
-
-        last_err = std::string("SDL_GL_CreateContext (") + att.label + ") failed: " + SDL_GetError();
-        SDL_DestroyWindow(window_);
-        window_ = nullptr;
     }
 
-    if (!gl_ctx_) {
-        error_out = last_err.empty()
-            ? "SDL_GL_CreateContext failed for OpenGL 3.3, 3.1, and 3.0"
-            : last_err;
-        shutdown();
-        return false;
-    }
-
-    const char* gl_ver_str = reinterpret_cast<const char*>(glGetString(GL_VERSION));
-    const char* gl_ren_str = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-    std::printf("[Video] %s initialized (%s | %s)\n",
-                active_label ? active_label : "OpenGL",
-                gl_ver_str ? gl_ver_str : "unknown",
-                gl_ren_str ? gl_ren_str : "unknown");
-
-    SDL_GL_SetSwapInterval(config_.vsync ? 1 : 0);
-
-    if (!load_gl_functions(error_out) || !build_pipeline(error_out)) {
-        shutdown();
-        return false;
+    if (!gl_ready) {
+        if (!force_sdl) {
+            std::printf("[Video] OpenGL 3.0+ unavailable (%s) — falling back to SDL_Renderer (Direct3D/Software)\n",
+                        last_err.empty() ? "no compatible context" : last_err.c_str());
+        }
+        std::string sdl_err;
+        if (!init_sdl_renderer(sdl_err)) {
+            error_out = last_err.empty() ? sdl_err : (last_err + "; " + sdl_err);
+            shutdown();
+            return false;
+        }
     }
 
     crt_mode_ = config_.crt_mode;
@@ -491,54 +624,68 @@ AspectMode VideoGL::cycle_aspect_mode() noexcept {
 }
 
 void VideoGL::shutdown() noexcept {
-    if (gl_) {
-        if (tex_indexed_) {
-            glDeleteTextures(1, &tex_indexed_);
-            tex_indexed_ = 0;
-        }
-        if (tex_palette_) {
-            glDeleteTextures(1, &tex_palette_);
-            tex_palette_ = 0;
-        }
-        if (tex_overlay_) {
-            glDeleteTextures(1, &tex_overlay_);
-            tex_overlay_ = 0;
-        }
-        if (overlay_program_) {
-            gl_->glDeleteProgram(overlay_program_);
-            overlay_program_ = 0;
-        }
-        if (shader_program_) {
-            gl_->glDeleteProgram(shader_program_);
-            shader_program_ = 0;
-        }
-        if (vao_) {
-            gl_->glDeleteVertexArrays(1, &vao_);
-            vao_ = 0;
-        }
-        delete gl_;
-        gl_ = nullptr;
+    if (sdl_overlay_tex_) {
+        SDL_DestroyTexture(sdl_overlay_tex_);
+        sdl_overlay_tex_ = nullptr;
     }
-    if (gl_ctx_) {
-        SDL_GL_DeleteContext(gl_ctx_);
-        gl_ctx_ = nullptr;
+    if (sdl_frame_tex_) {
+        SDL_DestroyTexture(sdl_frame_tex_);
+        sdl_frame_tex_ = nullptr;
     }
-    if (window_) {
-        SDL_DestroyWindow(window_);
-        window_ = nullptr;
+    if (renderer_) {
+        SDL_DestroyRenderer(renderer_);
+        renderer_ = nullptr;
     }
+    cpu_rgba_buffer_.clear();
+    release_gl_resources();
+    overlay_visible_ = false;
     initialized_ = false;
 }
 
 void VideoGL::upload_palette(std::span<const Rgba8, kCps2PaletteColors> palette) noexcept {
     if (!initialized_) return;
+    if (renderer_) {
+        std::memcpy(cpu_palette_.data(), palette.data(), sizeof(cpu_palette_));
+        return;
+    }
     glBindTexture(GL_TEXTURE_2D, tex_palette_);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 16, 256, GL_RGBA, GL_UNSIGNED_BYTE, palette.data());
 }
 
 void VideoGL::upload_indexed_frame(std::span<const u16> indexed_pixels, int width, int height) noexcept {
     if (!initialized_ || width <= 0 || height <= 0) return;
-    if (indexed_pixels.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) return;
+    const std::size_t pixel_count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    if (indexed_pixels.size() < pixel_count) return;
+
+    if (renderer_) {
+        if (!sdl_frame_tex_ || width != tex_width_ || height != tex_height_) {
+            if (sdl_frame_tex_) {
+                SDL_DestroyTexture(sdl_frame_tex_);
+            }
+            sdl_frame_tex_ = SDL_CreateTexture(
+                renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, width, height);
+            tex_width_ = width;
+            tex_height_ = height;
+        }
+        if (!sdl_frame_tex_) return;
+
+        if (cpu_rgba_buffer_.size() < pixel_count) {
+            cpu_rgba_buffer_.resize(pixel_count);
+        }
+        for (std::size_t i = 0; i < pixel_count; ++i) {
+            const u16 px = indexed_pixels[i];
+            const u32 color_idx = static_cast<u32>(px & 0x0Fu);
+            const u32 pal_idx = static_cast<u32>((px >> 8) & 0xFFu);
+            if (color_idx == 15u) {
+                cpu_rgba_buffer_[i] = Rgba8{0, 0, 0, 255};
+            } else {
+                const Rgba8 c = cpu_palette_[(pal_idx << 4) | color_idx];
+                cpu_rgba_buffer_[i] = Rgba8{c.r, c.g, c.b, 255};
+            }
+        }
+        SDL_UpdateTexture(sdl_frame_tex_, nullptr, cpu_rgba_buffer_.data(), width * 4);
+        return;
+    }
 
     glBindTexture(GL_TEXTURE_2D, tex_indexed_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 2);
@@ -555,6 +702,27 @@ void VideoGL::upload_overlay_rgba(std::span<const u8> rgba_pixels, int width, in
     if (!initialized_ || width <= 0 || height <= 0) return;
     if (rgba_pixels.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u) return;
 
+    if (renderer_) {
+        if (!sdl_overlay_tex_ || width != overlay_w_ || height != overlay_h_) {
+            if (sdl_overlay_tex_) {
+                SDL_DestroyTexture(sdl_overlay_tex_);
+            }
+            sdl_overlay_tex_ = SDL_CreateTexture(
+                renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STREAMING, width, height);
+            if (sdl_overlay_tex_) {
+                SDL_SetTextureBlendMode(sdl_overlay_tex_, SDL_BLENDMODE_BLEND);
+                SDL_SetTextureScaleMode(sdl_overlay_tex_, SDL_ScaleModeNearest);
+            }
+            overlay_w_ = width;
+            overlay_h_ = height;
+        }
+        if (sdl_overlay_tex_) {
+            SDL_UpdateTexture(sdl_overlay_tex_, nullptr, rgba_pixels.data(), width * 4);
+            overlay_visible_ = true;
+        }
+        return;
+    }
+
     glBindTexture(GL_TEXTURE_2D, tex_overlay_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     if (width != overlay_w_ || height != overlay_h_) {
@@ -569,6 +737,47 @@ void VideoGL::upload_overlay_rgba(std::span<const u8> rgba_pixels, int width, in
 
 void VideoGL::present() noexcept {
     if (!initialized_) return;
+
+    if (renderer_) {
+        int win_w = 0, win_h = 0;
+        SDL_GetRendererOutputSize(renderer_, &win_w, &win_h);
+
+        SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_NONE);
+        SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 255);
+        SDL_RenderClear(renderer_);
+
+        const ViewportRect vp = compute_display_viewport(
+            win_w, win_h, config_.logical_width, config_.logical_height, aspect_mode_);
+
+        if (sdl_frame_tex_ && vp.w > 0 && vp.h > 0) {
+            SDL_SetTextureScaleMode(
+                sdl_frame_tex_,
+                (filter_mode_ == FilterMode::Nearest) ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+            const SDL_Rect dst{vp.x, vp.y, vp.w, vp.h};
+            SDL_RenderCopy(renderer_, sdl_frame_tex_, nullptr, &dst);
+
+            if (crt_mode_ != CrtMode::Off && config_.logical_height > 0 && vp.h >= config_.logical_height * 2) {
+                const Uint8 alpha = (crt_mode_ == CrtMode::CrtCabinet) ? 76u : 56u;
+                SDL_SetRenderDrawBlendMode(renderer_, SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(renderer_, 0, 0, 0, alpha);
+                const double step = static_cast<double>(vp.h) / static_cast<double>(config_.logical_height);
+                for (int row = 0; row < config_.logical_height; ++row) {
+                    const int y = vp.y + static_cast<int>(std::floor((static_cast<double>(row) + 0.5) * step));
+                    SDL_RenderDrawLine(renderer_, vp.x, y, vp.x + vp.w - 1, y);
+                }
+            }
+        }
+
+        if (overlay_visible_ && sdl_overlay_tex_ && overlay_w_ > 0 && overlay_h_ > 0 && vp.w > 0 && vp.h > 0) {
+            const ViewportRect ov_vp = compute_display_viewport(
+                vp.w, vp.h, overlay_w_, overlay_h_, AspectMode::Native);
+            const SDL_Rect ov_dst{vp.x + ov_vp.x, vp.y + ov_vp.y, ov_vp.w, ov_vp.h};
+            SDL_RenderCopy(renderer_, sdl_overlay_tex_, nullptr, &ov_dst);
+        }
+
+        SDL_RenderPresent(renderer_);
+        return;
+    }
 
     int win_w = 0, win_h = 0;
     SDL_GL_GetDrawableSize(window_, &win_w, &win_h);

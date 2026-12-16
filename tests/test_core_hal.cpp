@@ -587,6 +587,18 @@ int test_gamepad_and_2p_input() {
     const auto vp_wide = hal::compute_display_viewport(1920, 1080, 480, 224, hal::AspectMode::Arcade4x3);
     CHECK(vp_wide.w == 1800 && vp_wide.h == 1080 && vp_wide.x == 60 && vp_wide.y == 0);
 
+    // 4b. OpenGL version string parsing (rejects Windows GDI Generic 1.1.0, accepts 3.0/3.1/3.3+)
+    {
+        int maj = 0, min = 0;
+        CHECK(hal::parse_gl_version_string("1.1.0", maj, min) && maj == 1 && min == 1);
+        CHECK(hal::parse_gl_version_string("3.1.0 - Build 9.17.10.4229", maj, min) && maj == 3 && min == 1);
+        CHECK(hal::parse_gl_version_string("3.3.0 Core", maj, min) && maj == 3 && min == 3);
+        CHECK(hal::parse_gl_version_string("4.6.0 NVIDIA 550.0", maj, min) && maj == 4 && min == 6);
+        CHECK(!hal::parse_gl_version_string(nullptr, maj, min));
+        CHECK(!hal::parse_gl_version_string("", maj, min));
+        CHECK(!hal::parse_gl_version_string("invalid", maj, min));
+    }
+
     // 5. Hold-Start 3s Pause Menu trigger, navigation, RGBA rendering, and INI config persistence
     hal::OverlayMenu menu;
     CHECK(!menu.is_open() && !menu.needs_overlay());
