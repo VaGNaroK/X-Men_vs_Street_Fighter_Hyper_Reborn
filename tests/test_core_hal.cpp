@@ -3520,6 +3520,15 @@ int test_kof_roll_dodge() {
     CHECK(roll.player(0).active == 0u);              // Zero conflict with RollSystem!
     CHECK(!bus.input().p1.lp && !bus.input().p1.mp); // Swallowed cleanly
 
+    // Also works when LP+MP is HELD (not rising edge) AND even during Super Freeze!
+    bus.write8(0x00FF500Au, 1u);             // Super Freeze active
+    bus.write8(0x00FF4000u + 0x134u, 0x78u); // Fresh knockdown tech window
+    bus.input().p1.lp = true;                // Still held from previous frame
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(bus.read8(0x00FF4000u + 0x134u) == 0xFFu); // Armed even when held + during Super Freeze!
+    bus.write8(0x00FF500Au, 0u);
+
     // Must NOT arm when $134==0, KO ($210==0), or active Grab ($06==0x0008)
     for (int block_case = 0; block_case < 3; ++block_case) {
         roll.reset();

@@ -370,12 +370,10 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
             inp.mp = false;
         }
 
-        if (super_freeze || ps.cooldown > 0u) continue;
-
         const u16 char_id2 = bus.read16(slot_base + kOffCharId2);
         if (!is_roll_eligible_char(char_id2)) continue;
 
-        // Track 3-frame simultaneous LP+MP window (strictly WITHOUT HP so LB/3P Dash stays intact!)
+        // Track 6-frame simultaneous LP+MP window (strictly WITHOUT HP so LB/3P Dash stays intact!)
         if (lp_rising && !hp_now) ps.lp_recent = kSimultaneousWindow;
         if (mp_rising && !hp_now) ps.mp_recent = kSimultaneousWindow;
 
@@ -385,18 +383,18 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
              (lp_rising && ps.mp_recent > 0u) ||
              (mp_rising && ps.lp_recent > 0u));
 
-        if (!pair_triggered) continue;
-
         // Native Capcom Ground Tech Hit (Ukemi) shortcut on LP+MP:
+        // Accepts BOTH tap (pair_triggered) AND held LP+MP (without HP), even during Super Freeze!
         // During recoverable knockdown falls, Capcom opens $134(A6)=0x78 and waits for QCB+P (013882)
-        // to run `013898: ST $134(A6)` (0xFF). Writing 0xFF here lets Capcom's own M68k engine execute
+        // to run `013898: ST $134(A6)` (0xFF). Arming 0xFF here lets Capcom's own M68k engine execute
         // 100% of the authentic Tech Roll (Action 0x22 / sub_012CAA) on floor impact with zero conflict.
         const u8 posture     = bus.read8(slot_base + kOffPosture);
         const u8 tech_win    = bus.read8(slot_base + kOffTechWindow);
         const u16 ctrl       = bus.read16(slot_base + kOffControl);
         const bool grab_lock = (ctrl == 0x0004u || ctrl == 0x0008u);
         const bool falling_or_down = (ctrl != 0u) || (posture == 4u) || (posture == 6u);
-        if (falling_or_down && tech_win > 0u && tech_win < 0x80u &&
+        const bool tech_pair = !hp_now && (pair_triggered || (lp_now && mp_now));
+        if (tech_pair && falling_or_down && tech_win > 0u && tech_win < 0x80u &&
             !grab_lock && bus.read16(slot_base + kOffHealth) > 0u) {
             bus.write8(slot_base + kOffTechWindow, 0xFFu);
             inp.lp = false;
@@ -406,6 +404,9 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
             ps.mp_recent = 0u;
             continue;
         }
+
+        if (super_freeze || ps.cooldown > 0u) continue;
+        if (!pair_triggered) continue;
 
         if (!is_grounded_posture(posture)) continue;
 
