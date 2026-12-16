@@ -1358,6 +1358,32 @@ int test_mvc2_3v3_system() {
     CHECK(mvc.team(1).slot_member[1] == 1u);
     mvc.restore(snap);
     CHECK(mvc.team(1).slot_member[1] == 2u);
+
+    // 9. Arcade Mode multi-stage 3v3 persistence: if P1 picked {Ryu, Wolverine, Cyclops} and
+    //    promoted Cyclops into hardware slot 1 during Stage 1, Stage 2 (hw_c0=Ryu, hw_c1=Cyclops)
+    //    must keep Wolverine as members[2] instead of replacing with a random fallback fighter!
+    {
+        auto s_arc = mvc.capture();
+        s_arc.in_battle = 0u;
+        s_arc.battle_initialized = 0u;
+        s_arc.teams[0].pick3_stage = 3u;
+        s_arc.teams[0].members[0].char_id = 0x0012u; // Ryu
+        s_arc.teams[0].members[0].initialized = 1u;
+        s_arc.teams[0].members[1].char_id = 0x0000u; // Wolverine
+        s_arc.teams[0].members[1].initialized = 1u;
+        s_arc.teams[0].members[2].char_id = 0x0002u; // Cyclops
+        s_arc.teams[0].members[2].initialized = 1u;
+        mvc.restore(s_arc);
+
+        bus.write16(0xFF5104u, 0x0008u); // Stage 2 Battle
+        bus.write8(0xFF5000u, 0x08u);
+        bus.write16(0xFF4052u, 0x0012u); // hw_c0 = Ryu
+        bus.write16(0xFF4852u, 0x0002u); // hw_c1 = Cyclops (promoted in Stage 1!)
+        mvc.pre_frame(bus);
+        CHECK(mvc.team(0).members[0].char_id == 0x0012u); // Ryu
+        CHECK(mvc.team(0).members[1].char_id == 0x0002u); // Cyclops
+        CHECK(mvc.team(0).members[2].char_id == 0x0000u); // Wolverine preserved (NOT random fallback!)
+    }
     return 0;
 }
 

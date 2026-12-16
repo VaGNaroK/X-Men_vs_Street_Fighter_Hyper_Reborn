@@ -1827,6 +1827,12 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         const u32 point_base   = kAddrPointBase[static_cast<std::size_t>(t)];
         const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
 
+        // Snapshot previous 3-member roster BEFORE overwriting members[0..1] so that in 1P Arcade
+        // Mode, if the player promoted/tagged their 3rd fighter (e.g. Cyclops) into a hardware slot
+        // in Stage 1, Stage 2+ preserves the exact original 3-character team instead of replacing
+        // members[2] with a random fallback fighter!
+        const auto prev_members = tm.members;
+
         const u16 hw_c0 = bus.read16(point_base + kOffCharId2);
         const u16 hw_c1 = bus.read16(partner_base + kOffCharId2);
 
@@ -1848,12 +1854,28 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.members[1].red_regen_tick  = 0u;
         tm.members[1].initialized     = 1u;
 
-        // If player picked a 3rd member on Select Screen (pick3_stage == 3), keep it!
-        // Otherwise (CPU team, Attract demo, or toggled 3v3 mid-match), pick a deterministic 3rd fighter.
-        if (tm.pick3_stage != 3u || tm.members[2].initialized == 0u ||
-            tm.members[2].char_id == hw_c0 || tm.members[2].char_id == hw_c1) {
+        // If player picked a 3-member team on Select Screen (pick3_stage == 3), preserve the exact
+        // remaining member from prev_members[0..2] (even if members[2] was promoted into hw_c0/hw_c1
+        // in the previous Arcade stage!). Otherwise (CPU team / Attract demo), pick a deterministic 3rd.
+        bool kept_picked_member = false;
+        if (tm.pick3_stage == 3u) {
+            // Check slot 2 first (fast path when no promotion happened), then slots 0..1
+            static constexpr std::array<std::size_t, 3> kSearchOrder = {2u, 1u, 0u};
+            for (const std::size_t idx : kSearchOrder) {
+                const auto& cand = prev_members[idx];
+                if (cand.initialized != 0u && cand.char_id != hw_c0 && cand.char_id != hw_c1) {
+                    tm.members[2].char_id   = cand.char_id;
+                    tm.members[2].alt_color = cand.alt_color;
+                    tm.members[2].is_shadow = cand.is_shadow;
+                    kept_picked_member = true;
+                    break;
+                }
+            }
+        }
+        if (!kept_picked_member) {
             tm.members[2].char_id   = pick_distinct_fallback_char(hw_c0, hw_c1, t);
             tm.members[2].alt_color = static_cast<u8>(t);
+            tm.members[2].is_shadow = 0u;
         }
         tm.members[2].green_hp        = kMaxHp;
         tm.members[2].red_hp          = kMaxHp;
