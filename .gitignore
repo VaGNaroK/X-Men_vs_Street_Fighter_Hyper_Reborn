@@ -38,3 +38,6 @@ AppDir/
 *.swp
 *~
 .DS_Store
+
+# Local planning notes (kept outside Git)
+PLANO_PERSONAGENS_SECRETOS.md

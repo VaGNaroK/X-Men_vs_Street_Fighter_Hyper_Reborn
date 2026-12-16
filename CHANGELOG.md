@@ -5,6 +5,31 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.3] — 2026-12-16
+
+### Melhorado
+- **Acesso mais rápido ao Menu de Pausa (`overlay_menu.hpp`):**
+  - Tempo de **Hold START** reduzido de `3.0s` (`180` frames) para **`2.0s` (`120` frames)**, com barra de progresso aparecendo a partir de `~0.33s`.
+- **Balanceamento de dano do Especial Triplo (`mvc2_team_system.cpp`):**
+  - Escalonamento recalibrado para **`0.60x`** (`40%` de refund com divisão inteira sem zerar ticks multi-hit de `1..2 HP`), entregando dano consistente de **~4 blocos cinzas da barra de life (~64 HP)** em um Triplo de perto.
+- **Responsividade do Roll KOF (`roll_system.cpp` / `roll_system.hpp`):**
+  - Janela de simultaneidade de `LP+MP` ampliada para **`6` frames (~83 ms)** para controle/arcade stick.
+  - Agora aceita todos os estados terrestres de movimentação (**Idle `0x00`, Walk `0x02`, Agachando `0x0A`, Agachado `0x0C`, Levantando `0x0E`, Corrida/Dash `0x14`, Backdash `0x16`**), cancelamento limpo de startup por desfasamento e permanece ativo durante Hyper Combos (Guard Cancel Roll).
+
+### Corrigido
+- **Air Dash Universal restrito a 3P / LB (`air_dash.cpp`):**
+  - Removido o disparo acidental por *double-tap* direcional no ar (`f,f` / `b,b`); o Air Dash agora dispara **estritamente** com **3 Socos (`LP+MP+HP`)** ou **`LB`**.
+- **Combo Breaker bloqueado em Supers e Agarrões (`combo_breaker.cpp`):**
+  - Impede acionar Combo Breaker durante **Hyper/Super Combos** do oponente (`$259 != 0` / `$257 != 0` no Point ou Partner) ou enquanto o defensor estiver preso em **Agarrão / Command Grab** (`Control == 0x0004` ou `0x0008`, como Final Atomic Buster e Spinning Piledriver do Zangief).
+- **Persistência do trio 3v3 entre fases do Modo Arcade (`mvc2_team_system.cpp`):**
+  - Corrigido bug onde promover/trocar para o 3º lutador escolhido (ex.: `{Ryu, Wolverine, Cyclops}`) fazia a fase seguinte sortear um 3º personagem aleatório — agora o trio original escolhido pelo jogador é preservado em todas as fases do Arcade.
+- **Especial Triplo do Gambit (`Royal Flush`) sem loop nem teleporte (`mvc2_team_system.hpp` / `.cpp`):**
+  - Aumentado `kTeamHyperPointMaxFrames` para **`210` frames (~3.5s)** para que o Royal Flush completo do Gambit (rajada + mortal fora da tela + chuva de cartas + aterrissagem) finalize 100% nativamente, restaurando `Bank 0x00` Standing Idle caso algum Hyper realmente atinja o teto de segurança.
+- **Abertura / Attract Mode 100% imune aos botões (`roll_system.cpp`, `combo_breaker.cpp`, `air_dash.cpp`, `parry_system.cpp`):**
+  - Todos os 4 sistemas de combate agora exigem **`kAddrInGame (0xFF5100) == 1`**, impedindo que apertar esquiva ou outros comandos durante a intro afete os personagens da demonstração.
+
+---
+
 ## [v0.2.0-alpha.2] — 2026-12-15
 
 ### Adicionado
