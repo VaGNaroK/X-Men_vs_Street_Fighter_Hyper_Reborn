@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 
+#include "xmvsf/hal/arcade_text.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
 #include "xmvsf/hal/xmvsf_ram_map.hpp"
 
@@ -68,6 +69,9 @@ constexpr u32 kOffHitstun                     = 0x00D5u; // byte
 constexpr u32 kOffInvulnFlag                  = 0x00F6u; // word (1 during tech roll in sub_012CAA)
 constexpr u32 kOffNoPushTimer                 = 0x0105u; // byte: >0 skips pushbox collision in sub_0104D0 (0xFF4105/0xFF4505)
 constexpr u32 kOffInvulnTimer                 = 0x0106u; // byte: Capcom native invulnerability timer (010792)
+constexpr u32 kOffTechWindow                  = 0x0134u; // byte: Capcom native Ground Tech Roll window (0x78 on techable knockdowns)
+constexpr u32 kOffUntechable                  = 0x0141u; // byte: Capcom native hard/untechable knockdown flag (!=0 blocks tech)
+constexpr u32 kOffHealth                      = 0x0210u; // word: current fighter HP (0 = KO)
 constexpr u32 kOffSuperLevel                  = 0x0214u; // byte (0..3 Super stocks)
 
 constexpr i32 kMaxPlayerSepX                  = 310;     // Keep within CPS-2 camera separation envelope
@@ -79,6 +83,18 @@ constexpr std::array<i32, RollSystem::kTotalFrames> kRollStepPx = {
     7, 7, 7, 7, 7, 7, 6, 6,          // Frames 12..19: sustained roll
     5, 4, 3, 2, 1, 1, 0              // Frames 20..26: punishable recovery deceleration
 };
+
+// Per-frame horizontal displacement (px/frame) for Ground Tech Roll (Ukemi) across frames 1..22 (~116 px)
+constexpr std::array<i32, RollSystem::kTechTotalFrames> kTechRollStepPx = {
+    8, 8, 8, 7, 7, 7, 7, 6,          // Frames 1..8  : immediate crisp escape burst off the floor
+    6, 6, 6, 5, 5, 5, 4, 4,          // Frames 9..16 : sustained roll
+    3, 3, 2, 1, 1, 0                 // Frames 17..22: stand-up recovery
+};
+
+[[nodiscard]] bool is_grab_victim_control(u16 ctrl) noexcept {
+    // Verified L_00C4BC..L_00C4CA: 0x0004 / 0x0008 = active Throw / Command Grab victim lock
+    return ctrl == 0x0004u || ctrl == 0x0008u;
+}
 
 [[nodiscard]] bool is_facing_right(const MemoryBus& bus, u32 slot_base) noexcept {
     return (bus.read8(slot_base + kOffFacing) & 1u) != 0u;
@@ -187,26 +203,38 @@ void RollSystem::apply_roll_frame_to_bus(
     //    - Zero all 4 hurtbox indices ($74/$76/$78/$7A) verified in sub_010FB4 (010FB8..010FC8):
     //      when all 4 are 0, ALL melee hits AND projectiles (Hadouken, Yoga Fire, Optic Blast) pass cleanly through!
     //    - Set $106(A6) native invuln timer + $F6 flag, and cross-through ($105 > 0, $7C = 0)
-    const bool invuln = (ps.frame >= 1u && ps.frame <= kInvulnEnd);
+    const u8 invuln_end = (ps.is_tech_roll != 0u) ? kTechInvulnEnd : kInvulnEnd;
+    const u8 cross_end  = (ps.is_tech_roll != 0u) ? kTechCrossThroughEnd : kCrossThroughEnd;
+    const bool invuln = (ps.frame >= 1u && ps.frame <= invuln_end);
     bus.write8(slot_base + kOffCanBeHit, invuln ? 0x00u : 0x80u);
     bus.write16(slot_base + kOffInvulnFlag, invuln ? 1u : 0u);
     bus.write8(slot_base + kOffInvulnTimer, invuln ? 2u : 0u);
     if (invuln) {
         bus.write32(slot_base + kOffHurtBox01, 0u);
         bus.write32(slot_base + kOffHurtBox23, 0u);
-    } else if (ps.frame == kInvulnEnd + 1u) {
-        bus.write32(slot_base + kOffHurtBox01, ps.saved_hurt_74);
-        bus.write32(slot_base + kOffHurtBox23, ps.saved_hurt_78);
+    } else if (ps.frame == invuln_end + 1u) {
+        if (ps.saved_hurt_74 != 0u || ps.saved_hurt_78 != 0u) {
+            bus.write32(slot_base + kOffHurtBox01, ps.saved_hurt_74);
+            bus.write32(slot_base + kOffHurtBox23, ps.saved_hurt_78);
+        }
     }
 
-    const bool cross_through = (ps.frame >= 1u && ps.frame <= kCrossThroughEnd);
+    const bool cross_through = (ps.frame >= 1u && ps.frame <= cross_end);
     bus.write16(slot_base + kOffPushBox, cross_through ? 0u : 4u);
     bus.write8(slot_base + kOffNoPushTimer, cross_through ? 2u : 0u);
 
     // 4. Advance horizontal world position with smooth KOF deceleration & safe camera/stage clamping
-    const std::size_t step_idx = static_cast<std::size_t>(
-        std::clamp<int>(static_cast<int>(ps.frame) - 1, 0, static_cast<int>(kTotalFrames) - 1));
-    const i32 step = kRollStepPx[step_idx] * static_cast<i32>(ps.dir_x);
+    i32 raw_step = 0;
+    if (ps.is_tech_roll != 0u) {
+        const std::size_t step_idx = static_cast<std::size_t>(
+            std::clamp<int>(static_cast<int>(ps.frame) - 1, 0, static_cast<int>(kTechTotalFrames) - 1));
+        raw_step = kTechRollStepPx[step_idx];
+    } else {
+        const std::size_t step_idx = static_cast<std::size_t>(
+            std::clamp<int>(static_cast<int>(ps.frame) - 1, 0, static_cast<int>(kTotalFrames) - 1));
+        raw_step = kRollStepPx[step_idx];
+    }
+    const i32 step = raw_step * static_cast<i32>(ps.dir_x);
     const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
     i32 next_x = cur_x + step;
 
@@ -223,11 +251,18 @@ void RollSystem::apply_roll_frame_to_bus(
 
     bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
 
-    // 5. Two-stage authentic Capcom animation (crouch -> roll -> stand up seamlessly):
-    //    Stage 1 (frames 1..3)  : Crouch-down transition (Bank 0x0A, D1=0x08)
-    //    Stage 2 (frames 4..26) : Native Tech Roll (Bank 0x24, D1=0x04 Fwd / D1=0x02 Back),
-    //                             whose final keyframes already stand the fighter up into Idle!
-    if (ps.frame <= kCrouchStartupEnd) {
+    // 5. Authentic Capcom animation:
+    //    - Ground Tech Roll (Ukemi): goes straight into Bank 0x24 (frames 1..22) -> stands up!
+    //    - Standing/Guard Cancel Roll: Stage 1 (frames 1..3) Bank 0x0A crouch -> Stage 2 (frames 4..26) Bank 0x24!
+    if (ps.is_tech_roll != 0u) {
+        if (ps.roll_seq_addr != 0u && ps.roll_kf_count > 0u) {
+            const u32 rel = static_cast<u32>(ps.frame - 1u);
+            const u16 kf = static_cast<u16>((rel * static_cast<u32>(ps.roll_kf_count)) /
+                                            static_cast<u32>(kTechTotalFrames));
+            stamp_anim_keyframe(bus, slot_base, ps.roll_seq_addr,
+                                static_cast<u16>(std::min<u16>(kf, static_cast<u16>(ps.roll_kf_count - 1u))));
+        }
+    } else if (ps.frame <= kCrouchStartupEnd) {
         if (ps.crouch_seq_addr != 0u && ps.crouch_kf_count > 0u) {
             const u16 kf = static_cast<u16>(
                 (static_cast<u32>(ps.frame - 1u) * static_cast<u32>(ps.crouch_kf_count)) /
@@ -263,8 +298,11 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         const u32 opp_base  = kAddrPointBase[static_cast<std::size_t>(1 - p)];
         const u32 part_base = kAddrPartnerBase[static_cast<std::size_t>(p)];
 
-        if (ps.vfx_timer > 0u && !super_freeze) --ps.vfx_timer;
-        if (ps.cooldown > 0u && !super_freeze)  --ps.cooldown;
+        if (ps.vfx_timer > 0u && !super_freeze)    --ps.vfx_timer;
+        if (ps.tech_callout > 0u && !super_freeze) --ps.tech_callout;
+        if (ps.cooldown > 0u && !super_freeze)     --ps.cooldown;
+        if (ps.tech_buffer > 0u && !super_freeze)  --ps.tech_buffer;
+        if (ps.tech_late > 0u && !super_freeze)    --ps.tech_late;
         if (ps.lp_recent > 0u) --ps.lp_recent;
         if (ps.mp_recent > 0u) --ps.mp_recent;
 
@@ -296,10 +334,13 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
 
             if (!super_freeze) {
                 ++ps.frame;
-                if (ps.frame > kTotalFrames) {
+                const u8 max_frames = (ps.is_tech_roll != 0u) ? kTechTotalFrames : kTotalFrames;
+                if (ps.frame > max_frames) {
+                    const bool was_tech = (ps.is_tech_roll != 0u);
                     // Roll completed: replicate Capcom's sub_01291E Idle reset cleanly!
                     ps.active = 0u;
                     ps.frame = 0u;
+                    ps.is_tech_roll = 0u;
                     ps.cooldown = kCooldownFrames;
                     ps.swallow_lp_mp = 0u;
                     bus.write16(slot_base + kOffControl, 0u);
@@ -319,11 +360,13 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                     bus.write8(slot_base + kOffCanBeHit, 0x80u);
                     bus.write16(slot_base + kOffInvulnFlag, 0u);
                     bus.write8(slot_base + kOffInvulnTimer, 0u);
-                    bus.write32(slot_base + kOffHurtBox01, ps.saved_hurt_74);
-                    bus.write32(slot_base + kOffHurtBox23, ps.saved_hurt_78);
+                    if (ps.saved_hurt_74 != 0u || ps.saved_hurt_78 != 0u) {
+                        bus.write32(slot_base + kOffHurtBox01, ps.saved_hurt_74);
+                        bus.write32(slot_base + kOffHurtBox23, ps.saved_hurt_78);
+                    }
 
                     // Load authentic standing Idle animation (Bank 0x00, D1=0x00) so a roll
-                    // started from Walking never resumes the Walk animation/velocity loop!
+                    // started from Walking or Knockdown immediately restores Idle + standing hurtboxes!
                     const u16 cid2 = bus.read16(slot_base + kOffCharId2);
                     const auto idle_info = resolve_rom_anim(bus, cid2, 0x0000u, 0x0000u);
                     if (idle_info.seq_addr >= 0x00010000u && idle_info.kf_count >= 2u) {
@@ -334,7 +377,8 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                         bus.write32(slot_base + kOffAnimCur, idle_info.seq_addr);
                         bus.write32(slot_base + kOffAnimNext, idle_info.seq_addr + 16u);
                         bus.write16(slot_base + kOffAnimFlags, flg);
-                        bus.write16(slot_base + kOffAnimTimer, dur > 0u ? dur : 4u);
+                        // For Tech Roll, set AnimTimer=1 so sub_001AC2 immediately refreshes standing hurtboxes on next tick
+                        bus.write16(slot_base + kOffAnimTimer, was_tech ? 1u : (dur > 0u ? dur : 4u));
                         bus.write32(slot_base + kOffSpritePtr, spr);
                         bus.write16(slot_base + kOffAnimMeta1, m1);
                     } else {
@@ -373,7 +417,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         const u16 char_id2 = bus.read16(slot_base + kOffCharId2);
         if (!is_roll_eligible_char(char_id2)) continue;
 
-        // Track 3-frame simultaneous LP+MP window (strictly WITHOUT HP so LB/3P Dash stays intact!)
+        // Track 6-frame simultaneous LP+MP window (strictly WITHOUT HP so LB/3P Dash stays intact!)
         if (lp_rising && !hp_now) ps.lp_recent = kSimultaneousWindow;
         if (mp_rising && !hp_now) ps.mp_recent = kSimultaneousWindow;
 
@@ -383,40 +427,79 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
              (lp_rising && ps.mp_recent > 0u) ||
              (mp_rising && ps.lp_recent > 0u));
 
-        if (!pair_triggered) continue;
+        const u8  posture     = bus.read8(slot_base + kOffPosture);
+        const u8  action      = bus.read8(slot_base + kOffActionState);
+        const u16 ctrl        = bus.read16(slot_base + kOffControl);
+        const u8  hitstun     = bus.read8(slot_base + kOffHitstun);
+        const u8  tech_win    = bus.read8(slot_base + kOffTechWindow);
+        const u8  untechable  = bus.read8(slot_base + kOffUntechable);
+        const u16 hp_now_val  = bus.read16(slot_base + kOffHealth);
+        const bool alive      = (hp_now_val > 0u);
+        const bool grab_lock  = is_grab_victim_control(ctrl);
 
-        const u8 posture = bus.read8(slot_base + kOffPosture);
-        if (!is_grounded_posture(posture)) continue;
+        // Open a brief post-impact forgiveness window whenever a techable knockdown hits the floor
+        if (posture == 6u && alive && !grab_lock && untechable == 0u && tech_win != 0u) {
+            ps.tech_late = kTechLateWindow;
+        } else if (posture != 6u) {
+            ps.tech_late = 0u;
+        }
 
-        const u8 action  = bus.read8(slot_base + kOffActionState);
-        const u16 ctrl   = bus.read16(slot_base + kOffControl);
-        const u8 hitstun = bus.read8(slot_base + kOffHitstun);
+        const bool facing_right = is_facing_right(bus, slot_base);
+        const i8 input_dx = static_cast<i8>((inp.right ? 1 : 0) - (inp.left ? 1 : 0));
+        const bool holding_fwd =
+            (input_dx != 0) && ((facing_right && input_dx > 0) || (!facing_right && input_dx < 0));
+        const bool holding_back =
+            (input_dx != 0) && ((facing_right && input_dx < 0) || (!facing_right && input_dx > 0));
 
-        const bool in_guard = is_guard_action(action);
+        // Buffer LP+MP while falling into a techable knockdown (up to 14 frames before floor impact)
+        if (pair_triggered && posture == 4u && alive && !grab_lock &&
+            ctrl != 0u && untechable == 0u && tech_win != 0u) {
+            ps.tech_buffer  = kTechBufferFrames;
+            ps.tech_dir_fwd = holding_fwd ? 1u : 0u;
+            inp.lp = false;
+            inp.mp = false;
+            ps.swallow_lp_mp = 1u;
+            ps.lp_recent = 0u;
+            ps.mp_recent = 0u;
+            continue;
+        }
+
+        // Launch Ground Tech Roll (Ukemi) immediately on floor impact (Posture == 6) if buffered or pressed
+        const bool can_ground_tech =
+            (posture == 6u) && alive && !grab_lock && (untechable == 0u) &&
+            (tech_win != 0u || ps.tech_late > 0u);
+
         bool launch = false;
         bool guard_cancel = false;
+        bool tech_roll = false;
 
-        if (in_guard) {
-            // RF-04: Guard Cancel Roll (blocks normal, special, OR Hyper Combo) costs 1 Super stock
-            if (mode_ == RollMode::KofGuard) {
-                const u8 stocks = bus.read8(slot_base + kOffSuperLevel);
-                if (stocks >= 1u) {
-                    const u8 next_stocks = static_cast<u8>(stocks - 1u);
-                    bus.write8(slot_base + kOffSuperLevel, next_stocks);
-                    bus.write8(part_base + kOffSuperLevel, next_stocks);
-                    bus.write8(slot_base + kOffHitstop, 0u);
-                    bus.write8(slot_base + kOffHitstun, 0u);
-                    launch = true;
-                    guard_cancel = true;
+        if (can_ground_tech && (ps.tech_buffer > 0u || pair_triggered)) {
+            launch = true;
+            tech_roll = true;
+        } else if (pair_triggered && is_grounded_posture(posture)) {
+            const bool in_guard = is_guard_action(action);
+            if (in_guard) {
+                // RF-04: Guard Cancel Roll (blocks normal, special, OR Hyper Combo) costs 1 Super stock
+                if (mode_ == RollMode::KofGuard) {
+                    const u8 stocks = bus.read8(slot_base + kOffSuperLevel);
+                    if (stocks >= 1u) {
+                        const u8 next_stocks = static_cast<u8>(stocks - 1u);
+                        bus.write8(slot_base + kOffSuperLevel, next_stocks);
+                        bus.write8(part_base + kOffSuperLevel, next_stocks);
+                        bus.write8(slot_base + kOffHitstop, 0u);
+                        bus.write8(slot_base + kOffHitstun, 0u);
+                        launch = true;
+                        guard_cancel = true;
+                    }
                 }
-            }
-        } else if (ctrl == 0u && hitstun == 0u) {
-            // Allow all neutral/movement ground states AND early startup cancel (action 0x28)
-            // when LP & MP were pressed 1..5 frames apart on a gamepad!
-            const bool recent_stagger =
-                (ps.lp_recent > 0u || ps.mp_recent > 0u) && (lp_now || mp_now);
-            if (is_neutral_ground_action(action) || (action == 0x28u && recent_stagger)) {
-                launch = true;
+            } else if (ctrl == 0u && hitstun == 0u) {
+                // Allow all neutral/movement ground states AND early startup cancel (action 0x28)
+                // when LP & MP were pressed 1..5 frames apart on a gamepad!
+                const bool recent_stagger =
+                    (ps.lp_recent > 0u || ps.mp_recent > 0u) && (lp_now || mp_now);
+                if (is_neutral_ground_action(action) || (action == 0x28u && recent_stagger)) {
+                    launch = true;
+                }
             }
         }
 
@@ -429,17 +512,29 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         ps.lp_recent = 0u;
         ps.mp_recent = 0u;
 
-        // Determine Roll direction: Back + LP+MP -> Back Roll; Neutral or Forward + LP+MP -> Forward Roll
-        const bool facing_right = is_facing_right(bus, slot_base);
-        const i8 input_dx = static_cast<i8>((inp.right ? 1 : 0) - (inp.left ? 1 : 0));
-        const bool holding_back =
-            (input_dx != 0) && ((facing_right && input_dx < 0) || (!facing_right && input_dx > 0));
+        // Determine Roll direction:
+        // - Ground Tech Roll: Neutral/Back -> Back Roll (safe escape from OTG/Supers); Forward -> Forward Roll
+        // - Standing/Guard Cancel Roll: Back -> Back Roll; Neutral/Forward -> Forward Roll
+        bool go_forward = false;
+        if (tech_roll) {
+            go_forward = (ps.tech_buffer > 0u) ? (ps.tech_dir_fwd != 0u) : holding_fwd;
+            ps.tech_buffer  = 0u;
+            ps.tech_dir_fwd = 0u;
+            ps.tech_late    = 0u;
+            ps.tech_callout = kTechCalloutFrames;
+            bus.write8(slot_base + kOffTechWindow, 0u);
+            bus.write8(slot_base + kOffHitstop, 0u);
+            bus.write8(slot_base + kOffHitstun, 0u);
+        } else {
+            go_forward = !holding_back;
+        }
 
         ps.active          = 1u;
         ps.frame           = 1u;
-        ps.is_forward      = holding_back ? 0u : 1u;
-        ps.dir_x           = holding_back ? (facing_right ? -1 : 1) : (facing_right ? 1 : -1);
+        ps.is_forward      = go_forward ? 1u : 0u;
+        ps.dir_x           = go_forward ? (facing_right ? 1 : -1) : (facing_right ? -1 : 1);
         ps.is_guard_cancel = guard_cancel ? 1u : 0u;
+        ps.is_tech_roll    = tech_roll ? 1u : 0u;
 
         // Resolve authentic ROM animations for this fighter (Bank 0x0A crouch -> Bank 0x24 tech roll)
         const auto crouch_info  = resolve_rom_anim(bus, char_id2, kBankCrouch, kAnimCrouchDown);
@@ -485,7 +580,9 @@ void RollSystem::post_frame(MemoryBus& bus) noexcept {
         if (bus.read8(slot_base + kOffActive) == 0u) continue;
 
         // Re-assert invulnerability ($74..$7B hurtboxes = 0 per sub_010FB4, $106 > 0) and cross-through after M68k step
-        const bool invuln = (ps.frame >= 1u && ps.frame <= kInvulnEnd);
+        const u8 invuln_end = (ps.is_tech_roll != 0u) ? kTechInvulnEnd : kInvulnEnd;
+        const u8 cross_end  = (ps.is_tech_roll != 0u) ? kTechCrossThroughEnd : kCrossThroughEnd;
+        const bool invuln = (ps.frame >= 1u && ps.frame <= invuln_end);
         bus.write8(slot_base + kOffCanBeHit, invuln ? 0x00u : 0x80u);
         bus.write16(slot_base + kOffInvulnFlag, invuln ? 1u : 0u);
         bus.write8(slot_base + kOffInvulnTimer, invuln ? 2u : 0u);
@@ -493,7 +590,7 @@ void RollSystem::post_frame(MemoryBus& bus) noexcept {
             bus.write32(slot_base + kOffHurtBox01, 0u);
             bus.write32(slot_base + kOffHurtBox23, 0u);
         }
-        if (ps.frame >= 1u && ps.frame <= kCrossThroughEnd) {
+        if (ps.frame >= 1u && ps.frame <= cross_end) {
             bus.write16(slot_base + kOffPushBox, 0u);
             bus.write8(slot_base + kOffNoPushTimer, 2u);
         }
@@ -504,7 +601,8 @@ void RollSystem::post_frame(MemoryBus& bus) noexcept {
 
 bool RollSystem::needs_overlay() const noexcept {
     if (mode_ == RollMode::Off) return false;
-    return players_[0].vfx_timer > 0u || players_[1].vfx_timer > 0u;
+    return players_[0].vfx_timer > 0u || players_[1].vfx_timer > 0u ||
+           players_[0].tech_callout > 0u || players_[1].tech_callout > 0u;
 }
 
 void RollSystem::render_overlay_rgba(
@@ -538,41 +636,60 @@ void RollSystem::render_overlay_rgba(
 
     for (int p = 0; p < 2; ++p) {
         const auto& ps = players_[static_cast<std::size_t>(p)];
-        if (ps.vfx_timer == 0u) continue;
 
-        const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
-        const u32 cam_rec = ram::camera_base_for_layer(bus.read8(slot_base + ram::kOffCamLayer));
-        const i16 cam_x = static_cast<i16>(bus.read16(cam_rec + ram::kOffCamX));
-        const i16 cam_y = static_cast<i16>(bus.read16(cam_rec + ram::kOffCamY));
-        const i16 cur_x = (ps.active != 0u)
-            ? static_cast<i16>(bus.read16(slot_base + kOffPosX))
-            : static_cast<i16>(ps.vfx_x);
-        const i16 cur_y = (ps.active != 0u)
-            ? static_cast<i16>(bus.read16(slot_base + kOffPosY))
-            : static_cast<i16>(ps.vfx_y);
+        if (ps.vfx_timer > 0u) {
+            const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
+            const u32 cam_rec = ram::camera_base_for_layer(bus.read8(slot_base + ram::kOffCamLayer));
+            const i16 cam_x = static_cast<i16>(bus.read16(cam_rec + ram::kOffCamX));
+            const i16 cam_y = static_cast<i16>(bus.read16(cam_rec + ram::kOffCamY));
+            const i16 cur_x = (ps.active != 0u)
+                ? static_cast<i16>(bus.read16(slot_base + kOffPosX))
+                : static_cast<i16>(ps.vfx_x);
+            const i16 cur_y = (ps.active != 0u)
+                ? static_cast<i16>(bus.read16(slot_base + kOffPosY))
+                : static_cast<i16>(ps.vfx_y);
 
-        const int sx = (static_cast<int>(cur_x) - static_cast<int>(cam_x)) - obj_x_off;
-        const int sy = (224 - (static_cast<int>(cur_y) - static_cast<int>(cam_y))) - obj_y_off - 24;
+            const int sx = (static_cast<int>(cur_x) - static_cast<int>(cam_x)) - obj_x_off;
+            const int sy = (224 - (static_cast<int>(cur_y) - static_cast<int>(cam_y))) - obj_y_off - 24;
 
-        const int age = static_cast<int>(kVfxFrames - ps.vfx_timer);
-        const u8 alpha = static_cast<u8>(std::clamp(200 - age * 10, 28, 200));
+            const int age = static_cast<int>(kVfxFrames - ps.vfx_timer);
+            const u8 alpha = static_cast<u8>(std::clamp(200 - age * 10, 28, 200));
 
-        // KOF cyan for normal roll, bright gold-white for Guard Cancel Roll
-        const u8 cr = (ps.vfx_guard != 0u) ? 255u : 70u;
-        const u8 cg = (ps.vfx_guard != 0u) ? 220u : 225u;
-        const u8 cb = (ps.vfx_guard != 0u) ? 90u  : 255u;
+            // KOF cyan for normal/tech roll, bright gold-white for Guard Cancel Roll
+            const u8 cr = (ps.vfx_guard != 0u) ? 255u : 70u;
+            const u8 cg = (ps.vfx_guard != 0u) ? 220u : 225u;
+            const u8 cb = (ps.vfx_guard != 0u) ? 90u  : 255u;
 
-        // Draw 3 crisp horizontal speed-trail streaks behind the rolling fighter
-        const int dir = (ps.vfx_dir_x >= 0) ? 1 : -1;
-        for (int lane = -1; lane <= 1; ++lane) {
-            const int ly = sy + lane * 9;
-            const int len = 18 + (1 - std::abs(lane)) * 10;
-            for (int t = 4; t < len; ++t) {
-                const int px = sx - dir * t;
-                const u8 fade = static_cast<u8>((static_cast<int>(alpha) * (len - t)) / len);
-                plot(px, ly, cr, cg, cb, fade);
-                plot(px, ly + 1, 255u, 255u, 255u, static_cast<u8>(fade / 2u));
+            // Draw 3 crisp horizontal speed-trail streaks behind the rolling fighter
+            const int dir = (ps.vfx_dir_x >= 0) ? 1 : -1;
+            for (int lane = -1; lane <= 1; ++lane) {
+                const int ly = sy + lane * 9;
+                const int len = 18 + (1 - std::abs(lane)) * 10;
+                for (int t = 4; t < len; ++t) {
+                    const int px = sx - dir * t;
+                    const u8 fade = static_cast<u8>((static_cast<int>(alpha) * (len - t)) / len);
+                    plot(px, ly, cr, cg, cb, fade);
+                    plot(px, ly + 1, 255u, 255u, 255u, static_cast<u8>(fade / 2u));
+                }
             }
+        }
+
+        // Spec 022 stylized XMVSF Arcade callout for Ground Tech Roll ("TECH ROLL!")
+        if (ps.tech_callout > 0u) {
+            constexpr const char* kTechText = "TECH ROLL!";
+            const int age = static_cast<int>(kTechCalloutFrames - ps.tech_callout);
+            const u8 alpha = (ps.tech_callout < 8u)
+                ? static_cast<u8>((static_cast<u32>(ps.tech_callout) * 255u) / 8u)
+                : 255u;
+            const int scale = 2;
+            const int text_w = measure_xmvsf_arcade_text_w(kTechText, scale);
+            const int slide = (age < 4) ? ((4 - age) * 5) : 0;
+            const int tx = (p == 0) ? (12 - slide) : (canvas_w - text_w - 12 + slide);
+            const int ty = 66;
+            draw_xmvsf_speed_bars(out_rgba, canvas_w, canvas_h, tx - 4, ty + 14, text_w + 8, p == 0, alpha, false);
+            draw_xmvsf_arcade_text(
+                out_rgba, canvas_w, canvas_h, tx, ty, kTechText,
+                ArcadeTextPalette::ElectricCyan, scale, age, alpha);
         }
     }
 }
