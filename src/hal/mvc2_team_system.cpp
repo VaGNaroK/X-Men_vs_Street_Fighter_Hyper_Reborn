@@ -1643,12 +1643,12 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
         }
     }
 
-    // 0.75x MvC2 Team Hyper damage scaling (25% floor refund so 1..3 HP multi-hit ticks from
-    // Royal Flush / Optic Blast / Shinku Hadouken are NEVER rounded to 0 damage!) + hitstun decay.
+    // 0.60x MvC2 Team Hyper damage scaling (~4 of 9 gray HP ruler segments = ~64 HP on a full
+    // point-blank Triple; 40% floor refund so 1..2 HP multi-hit ticks NEVER round to 0 damage!).
     const u16 opp_hp_now = bus.read16(opp_base + kOffFighterHp);
     if (opp_hp_now < tm.team_hyper_prev_opp_hp) {
         const u16 delta  = static_cast<u16>(tm.team_hyper_prev_opp_hp - opp_hp_now);
-        const u16 refund = static_cast<u16>((static_cast<u32>(delta) * 25u) / 100u);
+        const u16 refund = static_cast<u16>((static_cast<u32>(delta) * 40u) / 100u);
         bus.write16(opp_base + kOffFighterHp, static_cast<u16>(opp_hp_now + refund));
         if (debug::trace_wants(debug::TraceKind::Damage)) {
             std::array<u64, 8> v{};

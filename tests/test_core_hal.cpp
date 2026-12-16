@@ -1544,16 +1544,16 @@ int test_mvc2_team_hyper_combo() {
     mvc.post_frame(bus);
     CHECK(mvc.team(0).team_hyper_p2_attack_frames == 2u);
 
-    // 3. 0.75x MvC2 Team Hyper damage scaling (25% floor refund — never zeroes 1..3 HP ticks!) + hitstun decay.
+    // 3. 0.60x MvC2 Team Hyper damage scaling (~4 gray ruler segments; 40% floor refund — never zeroes 1..2 HP ticks!).
     mvc.pre_frame(bus);
-    bus.write16(0xFF4610u, static_cast<u16>(0x0090u - 24u)); // raw 24 dmg -> 6 refunded -> 18 dealt
+    bus.write16(0xFF4610u, static_cast<u16>(0x0090u - 24u)); // raw 24 dmg -> 9 refunded -> 15 dealt
     mvc.post_frame(bus);
-    CHECK(bus.read16(0xFF4610u) == 0x007Eu); // 144 - 18 = 126
+    CHECK(bus.read16(0xFF4610u) == 0x0081u); // 144 - 15 = 129
     // Verify 1 HP multi-hit tick (e.g. Royal Flush / Optic Blast) is NOT rounded to 0 damage!
     mvc.pre_frame(bus);
-    bus.write16(0xFF4610u, 0x007Du); // raw 1 dmg
+    bus.write16(0xFF4610u, 0x0080u); // raw 1 dmg
     mvc.post_frame(bus);
-    CHECK(bus.read16(0xFF4610u) == 0x007Du); // 0 refunded -> full 1 HP dealt!
+    CHECK(bus.read16(0xFF4610u) == 0x0080u); // 0 refunded -> full 1 HP dealt!
     for (int i = 0; i < 10; ++i) {
         mvc.pre_frame(bus);
         const u16 hp = bus.read16(0xFF4610u);
