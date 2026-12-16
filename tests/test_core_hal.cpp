@@ -3504,6 +3504,36 @@ int test_kof_roll_dodge() {
     roll.pre_frame(bus);
     CHECK(roll.player(0).active == 0u);
 
+    // 4b. Native Capcom Tech Hit (Ukemi) shortcut on LP+MP:
+    //     When Capcom opens $134(A6)=0x78 during a knockdown fall, LP+MP arms $134=0xFF (013898: ST $134)
+    //     without hijacking RollSystem state (ps.active remains 0), and skips when $134==0, KO, or Grab.
+    roll.reset();
+    setup_fighters();
+    bus.write16(0x00FF4000u + 0x210u, 100u);  // Alive
+    bus.write16(0x00FF4000u + 0x06u, 0x0002u);// Knockdown hitstun
+    bus.write8(0x00FF4000u + 0xA4u, 4u);      // Falling in air
+    bus.write8(0x00FF4000u + 0x134u, 0x78u);  // Capcom native tech window open
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(bus.read8(0x00FF4000u + 0x134u) == 0xFFu); // Armed natively!
+    CHECK(roll.player(0).active == 0u);              // Zero conflict with RollSystem!
+    CHECK(!bus.input().p1.lp && !bus.input().p1.mp); // Swallowed cleanly
+
+    // Must NOT arm when $134==0, KO ($210==0), or active Grab ($06==0x0008)
+    for (int block_case = 0; block_case < 3; ++block_case) {
+        roll.reset();
+        setup_fighters();
+        bus.write16(0x00FF4000u + 0x210u, block_case == 1 ? 0u : 100u);
+        bus.write16(0x00FF4000u + 0x06u,  block_case == 2 ? 0x0008u : 0x0002u);
+        bus.write8(0x00FF4000u + 0xA4u, 4u);
+        bus.write8(0x00FF4000u + 0x134u, block_case == 0 ? 0x00u : 0x78u);
+        bus.input().p1.lp = true;
+        bus.input().p1.mp = true;
+        roll.pre_frame(bus);
+        CHECK(bus.read8(0x00FF4000u + 0x134u) != 0xFFu);
+    }
+
     // 5. GGPO Rollback snapshot + CRC-32 & RuntimeConfig INI round-trip
     roll.reset();
     setup_fighters();

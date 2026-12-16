@@ -68,6 +68,8 @@ constexpr u32 kOffHitstun                     = 0x00D5u; // byte
 constexpr u32 kOffInvulnFlag                  = 0x00F6u; // word (1 during tech roll in sub_012CAA)
 constexpr u32 kOffNoPushTimer                 = 0x0105u; // byte: >0 skips pushbox collision in sub_0104D0 (0xFF4105/0xFF4505)
 constexpr u32 kOffInvulnTimer                 = 0x0106u; // byte: Capcom native invulnerability timer (010792)
+constexpr u32 kOffTechWindow                  = 0x0134u; // byte: Capcom native Ground Tech Roll window (0x78=open, 0xFF=armed per 013898)
+constexpr u32 kOffHealth                      = 0x0210u; // word: current fighter HP (0 = KO)
 constexpr u32 kOffSuperLevel                  = 0x0214u; // byte (0..3 Super stocks)
 
 constexpr i32 kMaxPlayerSepX                  = 310;     // Keep within CPS-2 camera separation envelope
@@ -385,11 +387,29 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
 
         if (!pair_triggered) continue;
 
-        const u8 posture = bus.read8(slot_base + kOffPosture);
+        // Native Capcom Ground Tech Hit (Ukemi) shortcut on LP+MP:
+        // During recoverable knockdown falls, Capcom opens $134(A6)=0x78 and waits for QCB+P (013882)
+        // to run `013898: ST $134(A6)` (0xFF). Writing 0xFF here lets Capcom's own M68k engine execute
+        // 100% of the authentic Tech Roll (Action 0x22 / sub_012CAA) on floor impact with zero conflict.
+        const u8 posture     = bus.read8(slot_base + kOffPosture);
+        const u8 tech_win    = bus.read8(slot_base + kOffTechWindow);
+        const u16 ctrl       = bus.read16(slot_base + kOffControl);
+        const bool grab_lock = (ctrl == 0x0004u || ctrl == 0x0008u);
+        const bool falling_or_down = (ctrl != 0u) || (posture == 4u) || (posture == 6u);
+        if (falling_or_down && tech_win > 0u && tech_win < 0x80u &&
+            !grab_lock && bus.read16(slot_base + kOffHealth) > 0u) {
+            bus.write8(slot_base + kOffTechWindow, 0xFFu);
+            inp.lp = false;
+            inp.mp = false;
+            ps.swallow_lp_mp = 1u;
+            ps.lp_recent = 0u;
+            ps.mp_recent = 0u;
+            continue;
+        }
+
         if (!is_grounded_posture(posture)) continue;
 
         const u8 action  = bus.read8(slot_base + kOffActionState);
-        const u16 ctrl   = bus.read16(slot_base + kOffControl);
         const u8 hitstun = bus.read8(slot_base + kOffHitstun);
 
         const bool in_guard = is_guard_action(action);
