@@ -164,7 +164,7 @@ public:
     static constexpr u8  kTeamHyperExitTimeout   = 240u; ///< Safety timeout before hardware partner leaps off-screen
     static constexpr u8  kTeamHyperVirtualExitFrames = 136u; ///< Partner 1 & 2 on-screen lifetime (~2.28s @ 59.64Hz)
     static constexpr u8  kTeamHyperPartnerAttackFrames = 120u; ///< Max frames partners may hold $A0=0x2A (~2.01s)
-    static constexpr u8  kTeamHyperPointMaxFrames = 135u;   ///< Safety cap for Point $A0=0x2A (~2.26s, prevents infinite Hyper)
+    static constexpr u8  kTeamHyperPointMaxFrames = 210u;   ///< Safety cap for Point $A0=0x2A (~3.5s, lets Gambit Royal Flush finish natively!)
 
     [[nodiscard]] const TeamState& team(int t) const noexcept {
         return state_.teams[static_cast<std::size_t>(t & 1)];
