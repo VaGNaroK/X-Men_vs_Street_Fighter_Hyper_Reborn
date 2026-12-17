@@ -194,7 +194,7 @@ class TestLauncherRomAndReady(unittest.TestCase):
             )
             p.seeds_file.write_text("0x001000\n0x002000\n0x003000\n", encoding="utf-8")
 
-            # Small seed count: inlined directly, no attachment required
+            # Small seed count (offline / upload_paste=False): inlined directly, no attachment required
             b_small = launcher.prepare_github_report_bundle(
                 p,
                 report_kind="bug",
@@ -202,6 +202,7 @@ class TestLauncherRomAndReady(unittest.TestCase):
                 include_seeds=True,
                 last_exit_code=0,
                 save_to_disk=True,
+                upload_paste=False,
             )
             self.assertEqual(b_small.seeds_count, 3)
             self.assertFalse(b_small.needs_seed_attachment)
@@ -214,22 +215,53 @@ class TestLauncherRomAndReady(unittest.TestCase):
             self.assertTrue(b_small.saved_report_path.is_file())
             self.assertLessEqual(len(b_small.url_body), launcher.MAX_GITHUB_URL_BODY_CHARS + 50)
 
-            # Large seed count (> 120): triggers attachment guidance & stays within URL budget
+            # Large seed count + long log WITH paste service: compact GitHub Issue with paste links!
             many_seeds = "\n".join(f"0x{0x010000 + i * 2:06X}" for i in range(400))
             p.seeds_file.write_text(many_seeds + "\n", encoding="utf-8")
-            b_large = launcher.prepare_github_report_bundle(
+            p.last_log.write_text(
+                "\n".join(f"[Line {i}] ok" for i in range(80)) + "\n",
+                encoding="utf-8",
+            )
+            uploaded: list[tuple[str, str]] = []
+
+            def fake_uploader(content: str, title: str) -> str:
+                uploaded.append((title, content))
+                if "seeds" in title:
+                    return "https://dpaste.com/TESTSEEDS"
+                return "https://dpaste.com/TESTLOG99"
+
+            b_paste = launcher.prepare_github_report_bundle(
                 p,
-                report_kind="seeds",
+                report_kind="bug",
                 include_seeds=True,
                 save_to_disk=True,
+                upload_paste=True,
+                paste_uploader=fake_uploader,
             )
-            self.assertEqual(b_large.seeds_count, 400)
-            self.assertTrue(b_large.needs_seed_attachment)
-            self.assertEqual(b_large.labels, "seeds")
-            self.assertIn("[Seeds]", b_large.title)
-            self.assertIn("400 seeds", b_large.title)
-            self.assertLessEqual(len(b_large.url_body), launcher.MAX_GITHUB_URL_BODY_CHARS + 50)
-            self.assertIn("runtime_new_seeds.txt", b_large.url_body)
+            self.assertEqual(len(uploaded), 2)
+            self.assertEqual(b_paste.seeds_count, 400)
+            self.assertEqual(b_paste.seeds_paste_url, "https://dpaste.com/TESTSEEDS")
+            self.assertEqual(b_paste.log_paste_url, "https://dpaste.com/TESTLOG99")
+            self.assertFalse(b_paste.needs_seed_attachment)
+            self.assertIn("https://dpaste.com/TESTSEEDS", b_paste.url_body)
+            self.assertIn("https://dpaste.com/TESTSEEDS.txt", b_paste.url_body)
+            self.assertIn("https://dpaste.com/TESTLOG99", b_paste.url_body)
+            self.assertNotIn("0x010100", b_paste.url_body)  # Does NOT bloat GitHub Issue with raw hex dump
+            self.assertLessEqual(len(b_paste.url_body), launcher.MAX_GITHUB_URL_BODY_CHARS + 50)
+
+            # Large seed count when offline (paste uploader returns None): graceful attachment fallback
+            b_offline = launcher.prepare_github_report_bundle(
+                p,
+                report_kind="bug",
+                include_seeds=True,
+                save_to_disk=True,
+                upload_paste=True,
+                paste_uploader=lambda _c, _t: None,
+            )
+            self.assertTrue(b_offline.needs_seed_attachment)
+            self.assertIsNone(b_offline.seeds_paste_url)
+            self.assertLessEqual(len(b_offline.url_body), launcher.MAX_GITHUB_URL_BODY_CHARS + 50)
+            self.assertIn("runtime_new_seeds.txt", b_offline.url_body)
 
 
 if __name__ == "__main__":

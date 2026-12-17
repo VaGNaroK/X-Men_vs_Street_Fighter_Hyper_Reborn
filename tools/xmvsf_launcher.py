@@ -22,6 +22,7 @@ import sys
 import tempfile
 import threading
 import urllib.parse
+import urllib.request
 import webbrowser
 import zipfile
 from dataclasses import dataclass
@@ -251,8 +252,9 @@ def detect_git_commit(root_dir: Path) -> str:
 
 
 MAX_GITHUB_URL_BODY_CHARS = 4200
-MAX_INLINE_SEEDS_IN_URL = 120
+MAX_INLINE_SEEDS_IN_URL = 60
 MAX_INLINE_SEEDS_IN_FILE = 1500
+MAX_PASTE_UPLOAD_BYTES = 512 * 1024  # 512 KB cap for external paste services
 _SEED_HEX_RE = re.compile(r"\b0x([0-9A-Fa-f]{1,8})\b")
 _ERROR_LINE_RE = re.compile(
     r"(\bERROR\b|\bFATAL\b|\bWARN(?:ING)?\b|\bfailed\b|\bException\b|"
@@ -260,6 +262,86 @@ _ERROR_LINE_RE = re.compile(
     r"Segmentation fault|Abort|codigo [1-9]|exit code [1-9]|nao encontrado)",
     re.IGNORECASE,
 )
+
+
+def _raw_paste_url(url: str) -> Optional[str]:
+    """Return direct raw-text URL for known paste providers (for 1-command harvesting)."""
+    clean = url.strip().rstrip("/")
+    if clean.startswith("https://dpaste.com/"):
+        return f"{clean}.txt"
+    if clean.startswith("https://dpaste.org/"):
+        return f"{clean}/raw"
+    if clean.startswith("https://paste.c-net.org/"):
+        return clean
+    return None
+
+
+def upload_clean_text_paste(
+    content: str,
+    *,
+    title: str = "xmvsf-report",
+    timeout: float = 8.0,
+) -> Optional[str]:
+    """Upload sanitized Clean-Room text (seeds or runtime log) to a public paste service.
+
+    Uses a 3-provider HTTPS fallback cascade (dpaste.com -> dpaste.org -> paste.c-net.org)
+    with zero API keys and zero external dependencies. Returns the paste URL or None if offline.
+    """
+    clean_text = sanitize_text_paths(content).strip()
+    if not clean_text:
+        return None
+    raw_bytes = (clean_text + "\n").encode("utf-8", errors="replace")
+    if len(raw_bytes) > MAX_PASTE_UPLOAD_BYTES:
+        raw_bytes = raw_bytes[:MAX_PASTE_UPLOAD_BYTES]
+        clean_text = raw_bytes.decode("utf-8", errors="ignore")
+
+    providers: list[tuple[str, Callable[[], urllib.request.Request]]] = [
+        (
+            "dpaste.com",
+            lambda: urllib.request.Request(
+                "https://dpaste.com/api/v2/",
+                data=urllib.parse.urlencode({
+                    "content": clean_text,
+                    "syntax": "text",
+                    "title": title[:80],
+                    "expiry_days": "30",
+                }).encode("utf-8"),
+                headers={"User-Agent": "xmvsf-launcher/0.2"},
+            ),
+        ),
+        (
+            "dpaste.org",
+            lambda: urllib.request.Request(
+                "https://dpaste.org/api/",
+                data=urllib.parse.urlencode({
+                    "content": clean_text,
+                    "format": "url",
+                    "expires": "2592000",
+                }).encode("utf-8"),
+                headers={"User-Agent": "Mozilla/5.0"},
+            ),
+        ),
+        (
+            "paste.c-net.org",
+            lambda: urllib.request.Request(
+                "https://paste.c-net.org/",
+                data=raw_bytes,
+                headers={"User-Agent": "xmvsf-launcher/0.2", "Content-Type": "text/plain; charset=utf-8"},
+            ),
+        ),
+    ]
+
+    for _name, make_req in providers:
+        try:
+            req = make_req()
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                body = resp.read(512).decode("utf-8", errors="replace").strip()
+            first_line = body.splitlines()[0].strip() if body else ""
+            if first_line.startswith("https://") and " " not in first_line and "<" not in first_line:
+                return first_line
+        except Exception:
+            continue
+    return None
 
 
 def load_runtime_seeds(seeds_path: Path) -> list[str]:
@@ -336,6 +418,7 @@ def _format_seeds_section(
     *,
     max_inline_seeds: int,
     for_url: bool = False,
+    seeds_paste_url: Optional[str] = None,
 ) -> list[str]:
     lines: list[str] = ["### 6. Seeds de Cobertura (`runtime_new_seeds.txt`)"]
     count = len(seeds)
@@ -346,6 +429,15 @@ def _format_seeds_section(
 
     lines.append(f"- **Total de seeds unicos:** `{count}`")
     lines.append(f"- **Faixa de enderecos M68k:** `{seeds[0]}` .. `{seeds[-1]}`")
+    if seeds_paste_url:
+        raw_url = _raw_paste_url(seeds_paste_url)
+        if raw_url and raw_url != seeds_paste_url:
+            lines.append(f"- **Arquivo completo (`runtime_new_seeds.txt`):** {seeds_paste_url} ([raw]({raw_url}))")
+        else:
+            lines.append(f"- **Arquivo completo (`runtime_new_seeds.txt`):** {seeds_paste_url}")
+        lines.append("")
+        return lines
+
     if count <= max_inline_seeds:
         lines.append("")
         lines.append(f"<details><summary>Lista completa ({count} seeds)</summary>")
@@ -355,24 +447,23 @@ def _format_seeds_section(
         lines.append("```")
         lines.append("</details>")
     else:
-        preview_head = seeds[:20]
+        preview_head = seeds[:15]
         preview_tail = seeds[-5:]
         if for_url:
             lines.append(
-                f"- **Anexo necessario:** Lista com `{count}` seeds excede o limite de URL do GitHub. "
-                "Arraste e solte o arquivo `runtime_new_seeds.txt` (ou o relatorio `.md` salvo) diretamente neste campo do GitHub Issue!"
+                f"- **Upload externo indisponivel (offline):** Lista com `{count}` seeds excede o limite de URL do GitHub. "
+                "Arraste e solte o arquivo `runtime_new_seeds.txt` diretamente neste campo do GitHub Issue."
             )
         else:
             lines.append(
-                f"- **Anexo recomendado:** Lista com `{count}` seeds. "
-                "Arraste e solte o arquivo `runtime_new_seeds.txt` diretamente na Issue do GitHub para alimentacao completa da recompilacao."
+                f"- **Anexo local (`runtime_new_seeds.txt`):** `{count}` seeds salvos localmente."
             )
         lines.append("")
-        lines.append("<details><summary>Amostra dos seeds (primeiros 20 + ultimos 5)</summary>")
+        lines.append("<details><summary>Amostra dos seeds (primeiros 15 + ultimos 5)</summary>")
         lines.append("")
         lines.append("```text")
         lines.extend(preview_head)
-        lines.append(f"... (+{count - 25} seeds omitidos nesta previa — anexar runtime_new_seeds.txt) ...")
+        lines.append(f"... (+{count - 20} seeds omitidos nesta previa) ...")
         lines.extend(preview_tail)
         lines.append("```")
         lines.append("</details>")
@@ -389,6 +480,8 @@ def build_clean_bug_report(
     max_inline_seeds: int = MAX_INLINE_SEEDS_IN_URL,
     last_exit_code: Optional[int] = None,
     for_url: bool = False,
+    seeds_paste_url: Optional[str] = None,
+    log_paste_url: Optional[str] = None,
 ) -> str:
     """Build a 100% Clean-Room diagnostic bug & seeds report (ZERO ROMs, keys, or binary assets)."""
     app_version = detect_app_version(paths.root_dir)
@@ -483,23 +576,37 @@ def build_clean_bug_report(
         except OSError:
             pass
 
-    # Section 5: Runtime Log Tail
+    # Section 5: Runtime Log Tail + Full Paste Link
     tail = str(diag["tail"]).strip()
-    if tail:
+    if tail or log_paste_url:
         total_lines = int(diag["total_lines"])  # type: ignore[arg-type]
-        lines.append(f"### 5. Ultimas linhas do Runtime Log (`last_runtime.log` — {total_lines} linhas)")
-        lines.append("<details><summary>Ver trecho do log</summary>")
-        lines.append("")
-        lines.append("```text")
-        lines.append(tail)
-        lines.append("```")
-        lines.append("</details>")
+        lines.append(f"### 5. Runtime Log (`last_runtime.log` — {total_lines} linhas)")
+        if log_paste_url:
+            raw_log = _raw_paste_url(log_paste_url)
+            if raw_log and raw_log != log_paste_url:
+                lines.append(f"- **Log completo:** {log_paste_url} ([raw]({raw_log}))")
+            else:
+                lines.append(f"- **Log completo:** {log_paste_url}")
+        if tail:
+            lines.append("<details><summary>Ver ultimas linhas do log</summary>")
+            lines.append("")
+            lines.append("```text")
+            lines.append(tail)
+            lines.append("```")
+            lines.append("</details>")
         lines.append("")
 
     # Section 6: Runtime Seeds
     if include_seeds:
         seeds = load_runtime_seeds(paths.seeds_file)
-        lines.extend(_format_seeds_section(seeds, max_inline_seeds=max_inline_seeds, for_url=for_url))
+        lines.extend(
+            _format_seeds_section(
+                seeds,
+                max_inline_seeds=max_inline_seeds,
+                for_url=for_url,
+                seeds_paste_url=seeds_paste_url,
+            )
+        )
 
     return "\n".join(lines).strip() + "\n"
 
@@ -516,6 +623,8 @@ class BugReportBundle:
     seeds_count: int
     needs_seed_attachment: bool
     errors_detected: int
+    seeds_paste_url: Optional[str] = None
+    log_paste_url: Optional[str] = None
 
 
 def prepare_github_report_bundle(
@@ -526,12 +635,13 @@ def prepare_github_report_bundle(
     include_seeds: bool = True,
     last_exit_code: Optional[int] = None,
     save_to_disk: bool = True,
+    upload_paste: bool = True,
+    paste_uploader: Optional[Callable[[str, str], Optional[str]]] = None,
 ) -> BugReportBundle:
-    """Build full diagnostic report, save a local Clean-Room .md bundle, and build a safe GitHub Issues URL."""
+    """Build full diagnostic report, upload seeds/full log to paste service, save local .md, and build GitHub URL."""
     app_version = detect_app_version(paths.root_dir)
     seeds = load_runtime_seeds(paths.seeds_file) if include_seeds else []
     seeds_count = len(seeds)
-    needs_seed_attachment = include_seeds and (seeds_count > MAX_INLINE_SEEDS_IN_URL)
 
     log_text = ""
     if paths.last_log.is_file():
@@ -539,7 +649,29 @@ def prepare_github_report_bundle(
             log_text = paths.last_log.read_text(encoding="utf-8", errors="replace")
         except OSError:
             log_text = ""
-    errors_detected = len(analyze_runtime_log(log_text)["errors"]) if log_text else 0  # type: ignore[arg-type]
+    diag = analyze_runtime_log(log_text) if log_text else {"errors": [], "total_lines": 0}
+    errors_detected = len(diag["errors"])  # type: ignore[arg-type]
+    total_log_lines = int(diag["total_lines"])  # type: ignore[arg-type]
+
+    seeds_paste_url: Optional[str] = None
+    log_paste_url: Optional[str] = None
+    if upload_paste:
+        uploader = (
+            paste_uploader
+            if paste_uploader is not None
+            else (lambda txt, ttl: upload_clean_text_paste(txt, title=ttl))
+        )
+        if seeds_count > 0:
+            seeds_payload = (
+                f"# XMVSF runtime_new_seeds.txt — v{app_version} ({platform.system()}) — {seeds_count} unique seeds\n"
+                + "\n".join(seeds)
+                + "\n"
+            )
+            seeds_paste_url = uploader(seeds_payload, f"xmvsf-seeds-v{app_version}")
+        if total_log_lines > 45 and log_text.strip():
+            log_paste_url = uploader(log_text, f"xmvsf-log-v{app_version}")
+
+    needs_seed_attachment = include_seeds and (seeds_paste_url is None) and (seeds_count > MAX_INLINE_SEEDS_IN_URL)
 
     full_markdown = build_clean_bug_report(
         paths,
@@ -549,6 +681,8 @@ def prepare_github_report_bundle(
         max_inline_seeds=MAX_INLINE_SEEDS_IN_FILE,
         last_exit_code=last_exit_code,
         for_url=False,
+        seeds_paste_url=seeds_paste_url,
+        log_paste_url=log_paste_url,
     )
     url_markdown = build_clean_bug_report(
         paths,
@@ -558,13 +692,15 @@ def prepare_github_report_bundle(
         max_inline_seeds=MAX_INLINE_SEEDS_IN_URL,
         last_exit_code=last_exit_code,
         for_url=True,
+        seeds_paste_url=seeds_paste_url,
+        log_paste_url=log_paste_url,
     )
 
     if len(url_markdown) > MAX_GITHUB_URL_BODY_CHARS:
         trunc_notice = (
             "\n\n---\n"
             "> **[Aviso]** Relatorio completo copiado para a area de transferencia (Ctrl+V) "
-            "e salvo localmente em `extracted/reports/`. Cole aqui ou anexe o arquivo `runtime_new_seeds.txt`.\n"
+            "e salvo localmente em `extracted/reports/`.\n"
         )
         budget = max(500, MAX_GITHUB_URL_BODY_CHARS - len(trunc_notice))
         url_body = url_markdown[:budget].rstrip() + trunc_notice
@@ -607,7 +743,52 @@ def prepare_github_report_bundle(
         seeds_count=seeds_count,
         needs_seed_attachment=needs_seed_attachment,
         errors_detected=errors_detected,
+        seeds_paste_url=seeds_paste_url,
+        log_paste_url=log_paste_url,
     )
+
+
+def _finalize_bug_report_ui(
+    root: object,
+    bundle: BugReportBundle,
+    paths: LauncherPaths,
+    append_log: Callable[[str], None],
+    messagebox: object,
+) -> None:
+    """Copy Clean-Room report, log paste URLs, open GitHub Issue URL, and notify user."""
+    root.clipboard_clear()  # type: ignore[attr-defined]
+    root.clipboard_append(bundle.full_markdown)  # type: ignore[attr-defined]
+    root.update()  # type: ignore[attr-defined]
+
+    append_log("=== Relatorio Clean-Room (Logs + Seeds) copiado para a area de transferencia ===")
+    if bundle.seeds_paste_url:
+        append_log(f"[Seeds] Upload externo ({bundle.seeds_count} seeds): {bundle.seeds_paste_url}")
+    elif bundle.seeds_count > 0:
+        append_log(f"[Seeds] {bundle.seeds_count} seeds (modo offline / local)")
+    if bundle.log_paste_url:
+        append_log(f"[Log] Upload externo do log completo: {bundle.log_paste_url}")
+    if bundle.saved_report_path is not None:
+        append_log(f"[Report] Backup local salvo em: {sanitize_text_paths(str(bundle.saved_report_path))}")
+
+    webbrowser.open(bundle.github_url)
+
+    msg_parts = [
+        "Diagnostico Clean-Room (logs + seeds, sem ROMs ou chaves) pronto e copiado para a area de transferencia!",
+        "A pagina de Issues do GitHub foi aberta no navegador.",
+    ]
+    if bundle.seeds_paste_url:
+        msg_parts.append(f"\nSeeds ({bundle.seeds_count}) enviados via servico de paste:\n{bundle.seeds_paste_url}")
+    if bundle.log_paste_url:
+        msg_parts.append(f"\nLog completo enviado via servico de paste:\n{bundle.log_paste_url}")
+    if bundle.needs_seed_attachment and bundle.seeds_path is not None:
+        msg_parts.append(
+            f"\n[Offline] Nao foi possivel enviar os {bundle.seeds_count} seeds para o servico de paste.\n"
+            "Deseja abrir a pasta onde 'runtime_new_seeds.txt' esta salvo para anexar manualmente na Issue?"
+        )
+        if messagebox.askyesno("Reportar Bug (GitHub)", "\n".join(msg_parts)):  # type: ignore[attr-defined]
+            open_folder_in_file_manager(paths.assets_dir)
+    else:
+        messagebox.showinfo("Reportar Bug (GitHub)", "\n".join(msg_parts))  # type: ignore[attr-defined]
 
 
 def run_streaming_command(
@@ -948,13 +1129,13 @@ def launch_gui() -> int:
 
     bug_btn = ctk.CTkButton(
         btn_row,
-        text="Reportar Bug / Seeds (GitHub)",
+        text="Reportar Bug (GitHub)",
         font=ctk.CTkFont(size=12, weight="bold"),
         fg_color=CRIMSON,
         hover_color=CRIM_H,
         text_color=FG,
         height=42,
-        width=215,
+        width=185,
         corner_radius=10,
     )
     bug_btn.pack(side="right")
@@ -1110,211 +1291,24 @@ def launch_gui() -> int:
         threading.Thread(target=worker, daemon=True).start()
 
     def open_bug_report() -> None:
-        seeds = load_runtime_seeds(paths.seeds_file)
-        seeds_count = len(seeds)
-        log_txt = ""
-        if paths.last_log.is_file():
+        bug_btn.configure(state="disabled", text="Enviando logs/seeds...")
+        append_log("=== Preparando relatorio Clean-Room (logs + runtime_new_seeds.txt)... ===")
+
+        def worker() -> None:
             try:
-                log_txt = paths.last_log.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                log_txt = ""
-        diag = analyze_runtime_log(log_txt) if log_txt else {
-            "video_backend": "Sem last_runtime.log ainda",
-            "errors": [],
-        }
-        err_count = len(diag["errors"])  # type: ignore[arg-type]
-
-        dlg = ctk.CTkToplevel(root)
-        dlg.title("Reportar Bug / Enviar Seeds (GitHub)")
-        dlg.configure(fg_color=BG)
-        dlg.resizable(False, False)
-        dlg.transient(root)
-        _center_window(dlg, 620, 500)
-        dlg.grab_set()
-
-        ctk.CTkLabel(
-            dlg,
-            text="DIAGNOSTICO CLEAN-ROOM & ENVIO DE SEEDS (GITHUB)",
-            font=ctk.CTkFont(size=15, weight="bold"),
-            text_color=ACCENT,
-        ).pack(anchor="w", padx=18, pady=(16, 4))
-
-        ctk.CTkLabel(
-            dlg,
-            text="100% Clean-Room: nenhuma ROM, chave (.key) ou caminho pessoal e incluido.",
-            font=ctk.CTkFont(size=11),
-            text_color=MUTED,
-        ).pack(anchor="w", padx=18, pady=(0, 10))
-
-        # Diagnostic summary box
-        summary_card = ctk.CTkFrame(dlg, fg_color=CARD, corner_radius=10, border_width=1, border_color=BORDER)
-        summary_card.pack(fill="x", padx=18, pady=(0, 10))
-
-        backend_txt = str(diag["video_backend"])
-        if len(backend_txt) > 84:
-            backend_txt = backend_txt[:81] + "..."
-        ctk.CTkLabel(
-            summary_card,
-            text=f"Video: {backend_txt}",
-            font=ctk.CTkFont(size=11),
-            text_color=FG,
-        ).pack(anchor="w", padx=12, pady=(8, 2))
-        ctk.CTkLabel(
-            summary_card,
-            text=f"Erros/Avisos no log: {err_count}   |   Seeds coletados (runtime_new_seeds.txt): {seeds_count}",
-            font=ctk.CTkFont(size=11, weight="bold"),
-            text_color=(GREEN if seeds_count > 0 else GOLD),
-        ).pack(anchor="w", padx=12, pady=(0, 8))
-
-        # Report kind selector
-        kind_row = ctk.CTkFrame(dlg, fg_color="transparent")
-        kind_row.pack(fill="x", padx=18, pady=(0, 8))
-        ctk.CTkLabel(
-            kind_row,
-            text="Tipo de Envio:",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color=FG,
-        ).pack(side="left", padx=(0, 10))
-
-        kind_seg = ctk.CTkSegmentedButton(
-            kind_row,
-            values=["Bug / Erro", "Enviar Seeds (Cobertura)"],
-            fg_color=INPUT,
-            selected_color=BLUE,
-            selected_hover_color=BLUE_H,
-            unselected_color="#1B2847",
-            unselected_hover_color="#253761",
-            text_color=FG,
-            font=ctk.CTkFont(size=12, weight="bold"),
-            height=30,
-            corner_radius=8,
-        )
-        kind_seg.set("Bug / Erro")
-        kind_seg.pack(side="left")
-
-        # Include seeds checkbox
-        include_seeds_var = ctk.BooleanVar(value=(seeds_count > 0))
-        seeds_lbl = (
-            f"Incluir runtime_new_seeds.txt ({seeds_count} seeds unicos detectados)"
-            if seeds_count > 0
-            else "Incluir runtime_new_seeds.txt (nenhum seed coletado ainda)"
-        )
-        seeds_cb = ctk.CTkCheckBox(
-            dlg,
-            text=seeds_lbl,
-            variable=include_seeds_var,
-            fg_color=GREEN,
-            hover_color=GREEN_H,
-            border_color=BORDER,
-            text_color=FG,
-            font=ctk.CTkFont(size=12),
-        )
-        seeds_cb.pack(anchor="w", padx=18, pady=(0, 10))
-
-        ctk.CTkLabel(
-            dlg,
-            text="Descricao do bug ou notas da sessao de testes (opcional):",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color=MUTED,
-        ).pack(anchor="w", padx=18, pady=(0, 4))
-
-        notes_box = ctk.CTkTextbox(
-            dlg,
-            fg_color=INPUT,
-            text_color=FG,
-            border_color=BORDER,
-            border_width=1,
-            corner_radius=8,
-            height=130,
-            font=ctk.CTkFont(size=12),
-        )
-        notes_box.pack(fill="both", expand=True, padx=18, pady=(0, 12))
-
-        action_row = ctk.CTkFrame(dlg, fg_color="transparent")
-        action_row.pack(fill="x", padx=18, pady=(0, 16))
-
-        def do_send() -> None:
-            report_kind = "seeds" if kind_seg.get() == "Enviar Seeds (Cobertura)" else "bug"
-            inc_seeds = True if report_kind == "seeds" else bool(include_seeds_var.get())
-            notes = notes_box.get("1.0", "end").strip()
-
-            bundle = prepare_github_report_bundle(
-                paths,
-                report_kind=report_kind,
-                extra_notes=notes,
-                include_seeds=inc_seeds,
-                last_exit_code=last_runtime_rc,
-                save_to_disk=True,
-            )
-            root.clipboard_clear()
-            root.clipboard_append(bundle.full_markdown)
-            root.update()
-
-            append_log(f"=== Relatorio Clean-Room ({report_kind}) copiado para a area de transferencia ===")
-            if bundle.saved_report_path is not None:
-                append_log(f"[Report] Salvo em: {sanitize_text_paths(str(bundle.saved_report_path))}")
-            if bundle.seeds_path is not None:
-                append_log(f"[Seeds] {bundle.seeds_count} seeds prontos em: {sanitize_text_paths(str(bundle.seeds_path))}")
-
-            webbrowser.open(bundle.github_url)
-
-            msg_parts = [
-                "Diagnostico detalhado Clean-Room copiado para a area de transferencia (Ctrl+V)!",
-                "A pagina de Issues do GitHub foi aberta no navegador.",
-            ]
-            if bundle.saved_report_path is not None:
-                msg_parts.append(f"\nRelatorio completo salvo em:\n{bundle.saved_report_path.name}")
-            if bundle.needs_seed_attachment and bundle.seeds_path is not None:
-                msg_parts.append(
-                    f"\nIMPORTANTE ({bundle.seeds_count} seeds):\n"
-                    "Como a lista de seeds e grande para a URL do GitHub, arraste e solte o arquivo "
-                    "'runtime_new_seeds.txt' diretamente na caixa da Issue do GitHub.\n"
-                    "Deseja abrir a pasta onde o arquivo esta salvo agora?"
+                bundle = prepare_github_report_bundle(
+                    paths,
+                    report_kind="bug",
+                    include_seeds=True,
+                    last_exit_code=last_runtime_rc,
+                    save_to_disk=True,
+                    upload_paste=True,
                 )
-                if messagebox.askyesno("Reportar no GitHub (Anexar Seeds)", "\n".join(msg_parts), parent=dlg):
-                    open_folder_in_file_manager(paths.assets_dir)
-            else:
-                messagebox.showinfo("Reportar no GitHub (Clean-Room)", "\n".join(msg_parts), parent=dlg)
-            dlg.destroy()
+                emit("bug_report_ready", bundle)
+            except Exception as exc:
+                emit("bug_report_error", str(exc))
 
-        ctk.CTkButton(
-            action_row,
-            text="Abrir no GitHub + Copiar Relatorio",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            fg_color=GREEN,
-            hover_color=GREEN_H,
-            text_color="#07130C",
-            height=38,
-            width=245,
-            corner_radius=8,
-            command=do_send,
-        ).pack(side="left", padx=(0, 8))
-
-        ctk.CTkButton(
-            action_row,
-            text="Abrir Pasta dos Arquivos",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            fg_color=BLUE,
-            hover_color=BLUE_H,
-            text_color="#FFFFFF",
-            height=38,
-            width=185,
-            corner_radius=8,
-            command=lambda: open_folder_in_file_manager(paths.assets_dir),
-        ).pack(side="left", padx=(0, 8))
-
-        ctk.CTkButton(
-            action_row,
-            text="Fechar",
-            font=ctk.CTkFont(size=12),
-            fg_color="#2A3550",
-            hover_color="#38476B",
-            text_color=FG,
-            height=38,
-            width=90,
-            corner_radius=8,
-            command=dlg.destroy,
-        ).pack(side="right")
+        threading.Thread(target=worker, daemon=True).start()
 
     prepare_btn.configure(command=start_prepare_rom)
     play_btn.configure(command=start_game)
@@ -1338,6 +1332,14 @@ def launch_gui() -> int:
                     append_log(f"[ERRO] {payload}")
                     refresh_status()
                     messagebox.showerror("Erro", str(payload))
+                elif kind == "bug_report_ready":
+                    bug_btn.configure(state="normal", text="Reportar Bug (GitHub)")
+                    if isinstance(payload, BugReportBundle):
+                        _finalize_bug_report_ui(root, payload, paths, append_log, messagebox)
+                elif kind == "bug_report_error":
+                    bug_btn.configure(state="normal", text="Reportar Bug (GitHub)")
+                    append_log(f"[ERRO] Falha ao preparar relatorio: {payload}")
+                    messagebox.showerror("Erro ao Reportar", f"Falha ao preparar relatorio:\n{payload}")
         except queue.Empty:
             pass
         root.after(80, poll_queue)
@@ -1500,7 +1502,7 @@ def _launch_tk_fallback_gui() -> int:
 
     bug_btn = tk.Button(
         btn_row,
-        text="Reportar Bug / Seeds (GitHub)",
+        text="Reportar Bug (GitHub)",
         font=("TkDefaultFont", 9, "bold"),
         bg="#5E2938",
         fg=FG,
@@ -1642,189 +1644,24 @@ def _launch_tk_fallback_gui() -> int:
         threading.Thread(target=worker, daemon=True).start()
 
     def open_bug_report() -> None:
-        seeds = load_runtime_seeds(paths.seeds_file)
-        seeds_count = len(seeds)
-        log_txt = ""
-        if paths.last_log.is_file():
+        bug_btn.configure(state=tk.DISABLED, text="Enviando logs/seeds...")
+        append_log("=== Preparando relatorio Clean-Room (logs + runtime_new_seeds.txt)... ===")
+
+        def worker() -> None:
             try:
-                log_txt = paths.last_log.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                log_txt = ""
-        diag = analyze_runtime_log(log_txt) if log_txt else {
-            "video_backend": "Sem last_runtime.log ainda",
-            "errors": [],
-        }
-        err_count = len(diag["errors"])  # type: ignore[arg-type]
-
-        dlg = tk.Toplevel(root)
-        dlg.title("Reportar Bug / Enviar Seeds (GitHub)")
-        dlg.configure(bg=BG)
-        dlg.resizable(False, False)
-        dlg.transient(root)
-        _center_window(dlg, 600, 480)
-        dlg.grab_set()
-
-        tk.Label(
-            dlg,
-            text="DIAGNOSTICO CLEAN-ROOM & ENVIO DE SEEDS (GITHUB)",
-            font=("TkDefaultFont", 11, "bold"),
-            bg=BG,
-            fg=ACCENT,
-        ).pack(anchor=tk.W, padx=16, pady=(14, 2))
-
-        tk.Label(
-            dlg,
-            text="100% Clean-Room: nenhuma ROM, chave (.key) ou caminho pessoal e incluido.",
-            font=("TkDefaultFont", 9),
-            bg=BG,
-            fg=MUTED,
-        ).pack(anchor=tk.W, padx=16, pady=(0, 8))
-
-        summary = tk.Frame(dlg, bg=PANEL, padx=10, pady=8)
-        summary.pack(fill=tk.X, padx=16, pady=(0, 10))
-        backend_txt = str(diag["video_backend"])
-        if len(backend_txt) > 80:
-            backend_txt = backend_txt[:77] + "..."
-        tk.Label(summary, text=f"Video: {backend_txt}", bg=PANEL, fg=FG, font=("TkDefaultFont", 9)).pack(anchor=tk.W)
-        tk.Label(
-            summary,
-            text=f"Erros/Avisos no log: {err_count}  |  Seeds coletados: {seeds_count}",
-            bg=PANEL,
-            fg=(GREEN if seeds_count > 0 else GOLD),
-            font=("TkDefaultFont", 9, "bold"),
-        ).pack(anchor=tk.W, pady=(2, 0))
-
-        kind_var = tk.StringVar(value="bug")
-        kind_row = tk.Frame(dlg, bg=BG)
-        kind_row.pack(fill=tk.X, padx=16, pady=(0, 6))
-        tk.Label(kind_row, text="Tipo de Envio:", bg=BG, fg=FG, font=("TkDefaultFont", 9, "bold")).pack(side=tk.LEFT, padx=(0, 8))
-        tk.Radiobutton(
-            kind_row, text="Bug / Erro", variable=kind_var, value="bug",
-            bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG, activeforeground=FG,
-        ).pack(side=tk.LEFT, padx=(0, 10))
-        tk.Radiobutton(
-            kind_row, text="Enviar Seeds (Cobertura)", variable=kind_var, value="seeds",
-            bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG, activeforeground=FG,
-        ).pack(side=tk.LEFT)
-
-        include_seeds_var = tk.BooleanVar(value=(seeds_count > 0))
-        seeds_lbl = (
-            f"Incluir runtime_new_seeds.txt ({seeds_count} seeds unicos detectados)"
-            if seeds_count > 0
-            else "Incluir runtime_new_seeds.txt (nenhum seed coletado ainda)"
-        )
-        tk.Checkbutton(
-            dlg,
-            text=seeds_lbl,
-            variable=include_seeds_var,
-            bg=BG,
-            fg=FG,
-            selectcolor=PANEL,
-            activebackground=BG,
-            activeforeground=FG,
-        ).pack(anchor=tk.W, padx=16, pady=(0, 8))
-
-        tk.Label(
-            dlg,
-            text="Descricao do bug ou notas da sessao de testes (opcional):",
-            bg=BG,
-            fg=MUTED,
-            font=("TkDefaultFont", 9, "bold"),
-        ).pack(anchor=tk.W, padx=16, pady=(0, 4))
-
-        notes_box = scrolledtext.ScrolledText(
-            dlg,
-            bg="#0D1326",
-            fg=FG,
-            insertbackground=FG,
-            relief=tk.FLAT,
-            height=8,
-            font=("TkDefaultFont", 9),
-        )
-        notes_box.pack(fill=tk.BOTH, expand=True, padx=16, pady=(0, 10))
-
-        action_row = tk.Frame(dlg, bg=BG)
-        action_row.pack(fill=tk.X, padx=16, pady=(0, 14))
-
-        def do_send() -> None:
-            report_kind = kind_var.get()
-            inc_seeds = True if report_kind == "seeds" else bool(include_seeds_var.get())
-            notes = notes_box.get("1.0", tk.END).strip()
-
-            bundle = prepare_github_report_bundle(
-                paths,
-                report_kind=report_kind,
-                extra_notes=notes,
-                include_seeds=inc_seeds,
-                last_exit_code=last_runtime_rc,
-                save_to_disk=True,
-            )
-            root.clipboard_clear()
-            root.clipboard_append(bundle.full_markdown)
-            root.update()
-
-            append_log(f"=== Relatorio Clean-Room ({report_kind}) copiado para a area de transferencia ===")
-            if bundle.saved_report_path is not None:
-                append_log(f"[Report] Salvo em: {sanitize_text_paths(str(bundle.saved_report_path))}")
-            if bundle.seeds_path is not None:
-                append_log(f"[Seeds] {bundle.seeds_count} seeds prontos em: {sanitize_text_paths(str(bundle.seeds_path))}")
-
-            webbrowser.open(bundle.github_url)
-
-            msg_parts = [
-                "Diagnostico detalhado Clean-Room copiado para a area de transferencia (Ctrl+V)!",
-                "A pagina de Issues do GitHub foi aberta no navegador.",
-            ]
-            if bundle.saved_report_path is not None:
-                msg_parts.append(f"\nRelatorio completo salvo em:\n{bundle.saved_report_path.name}")
-            if bundle.needs_seed_attachment and bundle.seeds_path is not None:
-                msg_parts.append(
-                    f"\nIMPORTANTE ({bundle.seeds_count} seeds):\n"
-                    "Como a lista de seeds e grande para a URL do GitHub, arraste e solte o arquivo "
-                    "'runtime_new_seeds.txt' diretamente na caixa da Issue do GitHub.\n"
-                    "Deseja abrir a pasta onde o arquivo esta salvo agora?"
+                bundle = prepare_github_report_bundle(
+                    paths,
+                    report_kind="bug",
+                    include_seeds=True,
+                    last_exit_code=last_runtime_rc,
+                    save_to_disk=True,
+                    upload_paste=True,
                 )
-                if messagebox.askyesno("Reportar no GitHub (Anexar Seeds)", "\n".join(msg_parts), parent=dlg):
-                    open_folder_in_file_manager(paths.assets_dir)
-            else:
-                messagebox.showinfo("Reportar no GitHub (Clean-Room)", "\n".join(msg_parts), parent=dlg)
-            dlg.destroy()
+                emit("bug_report_ready", bundle)
+            except Exception as exc:
+                emit("bug_report_error", str(exc))
 
-        tk.Button(
-            action_row,
-            text="Abrir no GitHub + Copiar Relatorio",
-            font=("TkDefaultFont", 9, "bold"),
-            bg="#1F9D55",
-            fg="#FFFFFF",
-            relief=tk.FLAT,
-            padx=12,
-            pady=7,
-            command=do_send,
-        ).pack(side=tk.LEFT, padx=(0, 8))
-
-        tk.Button(
-            action_row,
-            text="Abrir Pasta dos Arquivos",
-            font=("TkDefaultFont", 9, "bold"),
-            bg="#2654A8",
-            fg=FG,
-            relief=tk.FLAT,
-            padx=12,
-            pady=7,
-            command=lambda: open_folder_in_file_manager(paths.assets_dir),
-        ).pack(side=tk.LEFT, padx=(0, 8))
-
-        tk.Button(
-            action_row,
-            text="Fechar",
-            font=("TkDefaultFont", 9),
-            bg="#2A3550",
-            fg=FG,
-            relief=tk.FLAT,
-            padx=12,
-            pady=7,
-            command=dlg.destroy,
-        ).pack(side=tk.RIGHT)
+        threading.Thread(target=worker, daemon=True).start()
 
     prepare_btn.configure(command=start_prepare_rom)
     play_btn.configure(command=start_game)
@@ -1848,6 +1685,14 @@ def _launch_tk_fallback_gui() -> int:
                     append_log(f"[ERRO] {payload}")
                     refresh_status()
                     messagebox.showerror("Erro", str(payload))
+                elif kind == "bug_report_ready":
+                    bug_btn.configure(state=tk.NORMAL, text="Reportar Bug (GitHub)")
+                    if isinstance(payload, BugReportBundle):
+                        _finalize_bug_report_ui(root, payload, paths, append_log, messagebox)
+                elif kind == "bug_report_error":
+                    bug_btn.configure(state=tk.NORMAL, text="Reportar Bug (GitHub)")
+                    append_log(f"[ERRO] Falha ao preparar relatorio: {payload}")
+                    messagebox.showerror("Erro ao Reportar", f"Falha ao preparar relatorio:\n{payload}")
         except queue.Empty:
             pass
         root.after(80, poll_queue)
