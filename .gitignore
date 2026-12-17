@@ -39,5 +39,7 @@ AppDir/
 *~
 .DS_Store
 
-# Local planning notes (kept outside Git)
+# Local planning & analysis notes (kept outside Git)
+ANALISE_BUGS_E_MELHORIAS.md
+PLANO_020_ESQUIVA_ROLL_KOF.md
 PLANO_PERSONAGENS_SECRETOS.md
