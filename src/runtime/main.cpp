@@ -510,7 +510,7 @@ int main(int argc, char** argv) {
             bus.input().p1.coin  = (coin_frame >= 0 && f >= coin_frame && f < coin_frame + 6);
             bus.input().p1.start = (start_frame >= 0 && f >= start_frame && f < start_frame + 6);
             if (rt_cfg.free_play) bus.write8(0xFF5460u, 1u); // board Free Play (verified 961004)
-            if (bus.read8(0xFFFCFCu) == 3u) bus.write8(0xFFFCFCu, 2u); // Default TURBO 2 (skips NORMAL/TURBO popup)
+            if (bus.read8(0xFFFCFCu) >= 3u) bus.write8(0xFFFCFCu, 2u); // Default TURBO 2 (Euro 961004 factory EEPROM is 0x04 = Free Select!)
             if (bus.read8(0xFFFCFFu) != 0u) bus.write8(0xFFFCFFu, 0u); // Default MANUAL (skips NORMAL/AUTO Free Select popup on fresh EEPROM)
             step_one_cps2_frame(bus, interp);
             if (audio_active) {
@@ -1042,7 +1042,7 @@ int main(int argc, char** argv) {
                             runner.interpreter().set_write_watch(nullptr, nullptr);
                         }
                         if (rt_cfg.free_play) bus.write8(0xFF5460u, 1u); // board Free Play (verified 961004)
-                        if (bus.read8(0xFFFCFCu) == 3u) bus.write8(0xFFFCFCu, 2u); // Default TURBO 2 (skips NORMAL/TURBO popup)
+                        if (bus.read8(0xFFFCFCu) >= 3u) bus.write8(0xFFFCFCu, 2u); // Default TURBO 2 (Euro 961004 factory EEPROM is 0x04 = Free Select!)
                         if (bus.read8(0xFFFCFFu) != 0u) bus.write8(0xFFFCFFu, 0u); // Default MANUAL (skips NORMAL/AUTO Free Select popup on fresh EEPROM)
                         runner.step_frame();
                         // Virtual Partner 2 is outside Capcom's 4 hardware fighter slots, so the
