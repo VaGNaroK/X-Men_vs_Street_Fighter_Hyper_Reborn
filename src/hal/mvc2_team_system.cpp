@@ -1737,8 +1737,10 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
     if (!partner_on_screen) {
         despawn_vfx_owned_by(bus, partner_base);
         despawn_vfx_owned_by(bus, ext_base);
-        tm.team_hyper_active   = 0u;
-        tm.team_hyper_p2_active = 0u;
+        tm.team_hyper_active       = 0u;
+        tm.team_hyper_flash_timer  = 0u;
+        tm.team_hyper_participants = 0u;
+        tm.team_hyper_p2_active    = 0u;
         // Restore full CRAM brightness (0xF000 across all 4 palette pages, matching sub_009B10)
         // in case a partner's Super Flash (sub_009C70) left the stage background dimmed.
         if (bus.read8(kAddrPointBase[0] + 0x0257u) == 0u &&
@@ -2710,15 +2712,39 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     // with ZERO CPS-2 CRAM collision.
     // ------------------------------------------------------------------------
     const bool super_freeze_live = (bus.read8(0x00FF500Au) != 0u);
-    const int flash_team = (state_.teams[0].team_hyper_flash_timer > 0u) ? 0
-                         : ((state_.teams[1].team_hyper_flash_timer > 0u) ? 1 : -1);
-    if (flash_team >= 0 && super_freeze_live) {
+    auto team_can_show_cutin = [&](int t) noexcept -> bool {
+        const auto& tm = state_.teams[static_cast<std::size_t>(t)];
+        if (tm.team_hyper_active == 0u || tm.team_hyper_flash_timer == 0u || tm.team_hyper_participants < 2u) {
+            return false;
+        }
+        // Never override the opponent's solo Super portrait if the opponent owns the Super Freeze!
+        const bool opp_flash = (bus.read8(kAddrPointBase[static_cast<std::size_t>(1 - t)] + 0x0257u) != 0u);
+        const bool own_flash = (bus.read8(kAddrPointBase[static_cast<std::size_t>(t)] + 0x0257u) != 0u);
+        return own_flash || !opp_flash;
+    };
+    const int flash_team = (super_freeze_live && team_can_show_cutin(0)) ? 0
+                         : ((super_freeze_live && team_can_show_cutin(1)) ? 1 : -1);
+    if (flash_team >= 0) {
         const auto& tm = state_.teams[static_cast<std::size_t>(flash_team)];
         const int timer   = static_cast<int>(tm.team_hyper_flash_timer);
         const int elapsed = std::max(0, static_cast<int>(kTeamHyperFlashFrames) - timer);
         const int max_chars = (tm.team_hyper_participants >= 3u) ? 3 : 2;
         const bool facing_right = (bus.read8(kAddrPointBase[static_cast<std::size_t>(flash_team)] + kOffFacing) != 0u);
 
+        // Gather participating fighters FIRST; if fewer than 2 are alive, leave Capcom's native
+        // single-character Super Portrait 100% untouched!
+        std::array<u8, 3> order = {0xFFu, 0xFFu, 0xFFu};
+        int count = 0;
+        if (tm.point_index < 3u) {
+            order[static_cast<std::size_t>(count++)] = tm.point_index;
+        }
+        for (u8 k = 1u; k <= 2u && count < max_chars; ++k) {
+            const u8 idx = static_cast<u8>((tm.point_index + k) % 3u);
+            if (tm.members[idx].role != static_cast<u8>(FighterRoleState::Ko) && tm.members[idx].green_hp > 0u) {
+                order[static_cast<std::size_t>(count++)] = idx;
+            }
+        }
+        if (count >= 2) {
         constexpr int kBarY = 32;
         constexpr int kBarH = 64;
         constexpr u8  kPalBarOrange = 249u;
@@ -2738,7 +2764,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         live_pal[static_cast<std::size_t>(kPalBarOrange) * 16u + 7u] = Rgba8{0, 0, 0, 255};
         live_pal[static_cast<std::size_t>(kPalBarOrange) * 16u + 8u] = Rgba8{255, 248, 168, 255};
 
-        // Cleanly repaint Capcom's single y=32..95 orange bar so all 3 Giant Portraits compose cleanly
+        // Cleanly repaint Capcom's single y=32..95 orange bar so all 2/3 Giant Portraits compose cleanly
         for (int ry = 0; ry < kBarH; ++ry) {
             const int y = kBarY + ry;
             // Smooth top-to-bottom fiery orange -> bright yellow-gold horizontal bands (matching charbar.png)
@@ -2747,19 +2773,6 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             const u8 bg_c = static_cast<u8>(std::clamp(stripe, 0, 6));
             for (int x = 0; x < width; ++x) {
                 put_fb_raw(x, y, kPalBarOrange, bg_c);
-            }
-        }
-
-        // Gather participating fighters in order: [0] = Point (Front), [1] = A1 (Mid), [2] = A2 (Back)
-        std::array<u8, 3> order = {0xFFu, 0xFFu, 0xFFu};
-        int count = 0;
-        if (tm.point_index < 3u) {
-            order[static_cast<std::size_t>(count++)] = tm.point_index;
-        }
-        for (u8 k = 1u; k <= 2u && count < max_chars; ++k) {
-            const u8 idx = static_cast<u8>((tm.point_index + k) % 3u);
-            if (tm.members[idx].role != static_cast<u8>(FighterRoleState::Ko) && tm.members[idx].green_hp > 0u) {
-                order[static_cast<std::size_t>(count++)] = idx;
             }
         }
 
@@ -2983,6 +2996,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             }
         }
         return;
+        }
     }
 
     // Auto-hide normal Battle HUD whenever Capcom hides it (Super Flash, KO banner, Intro, Victory)

@@ -1763,6 +1763,24 @@ int test_mvc2_team_hyper_combo() {
     CHECK(banner_pixel);
     bus.write8(0xFF500Au, 0u);
 
+    // Regression: a SOLO Hyper Combo (team_hyper_active == 0, OR opponent solo Super $257!=0)
+    // must NEVER draw the 2/3-panel Team Hyper banner (leaves Capcom's native single portrait untouched!)
+    {
+        auto snap = mvc.capture();
+        snap.teams[0].team_hyper_active = 0u;
+        snap.teams[0].team_hyper_flash_timer = 20u; // Even if stale timer existed, active==0 blocks it!
+        mvc.restore(snap);
+        bus.write8(0xFF500Au, 1u);
+        std::vector<u16> fb_solo(384u * 224u, 0x000Fu);
+        mvc.render_native_3v3_hud(bus, dummy_gfx, 384, 224, fb_solo, flash_pal);
+        bool solo_overwritten = false;
+        for (u16 px : fb_solo) {
+            if (px != 0x000Fu) { solo_overwritten = true; break; }
+        }
+        CHECK(!solo_overwritten);
+        bus.write8(0xFF500Au, 0u);
+    }
+
     // 7. Wolverine 2-bar regression: $D6=08 Berserker Barrage used to re-fire its hitbox forever
     //    and freeze the window. The partner now runs the hyper, but the re-fire guard must cap
     //    the action state and strip $D6/$259 so it can never loop.
