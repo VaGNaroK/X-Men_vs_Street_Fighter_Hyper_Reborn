@@ -51,8 +51,8 @@ void print_usage(const char* argv0) {
         << "Options:\n"
         << "  --assets <dir>                    Directory produced by xmvsf_extract\n"
         << "  --free-play                       Enable the CPS-2 board Free Play flag (0xFF5460)\n"
-        << "  --widescreen                      Expand logical viewport from 384x224 to 480x224\n"
-        << "  --ws-width <480|512>              Widescreen logical width (implies --widescreen)\n"
+        << "  --widescreen                      Expand logical viewport from 384x224 to 416x224 (16:9)\n"
+        << "  --ws-width <416|480|512>          Widescreen logical width (implies --widescreen)\n"
         << "  --fullscreen                      Start in borderless desktop fullscreen (toggle: F11 / Alt+Enter)\n"
         << "  --crt [scanlines|cabinet|off]     Select CRT/Scanlines shader mode (toggle: F3)\n"
         << "  --filter <nearest|bilinear|sharp> Select pixel smoothing filter (toggle: F8)\n"
@@ -195,7 +195,7 @@ int main(int argc, char** argv) {
     hal::RuntimeConfig rt_cfg{};
     bool cli_widescreen = false, cli_fullscreen = false, cli_crt = false, cli_filter = false, cli_aspect = false, cli_swap = false, cli_training = false, cli_3v3 = false, cli_air_dash = false, cli_roll = false, cli_combo_breaker = false, cli_free_play = false;
     bool widescreen = false;
-    int ws_width = 480; // widescreen logical width: 480 (default) or 512 (full raster)
+    int ws_width = 416; // widescreen logical width: 416 (CPS2Turbo 16:9 default), 480, or 512 (full raster)
     bool free_play = false;
     bool fullscreen = false;
     hal::AirDashMode air_dash_mode = hal::AirDashMode::Off;
@@ -247,8 +247,8 @@ int main(int argc, char** argv) {
             cli_widescreen = true;
         } else if (arg == "--ws-width" && i + 1 < argc) {
             const int v = std::stoi(argv[++i]);
-            if (v != 480 && v != 512) {
-                std::cerr << "--ws-width must be 480 or 512\n";
+            if (v != 416 && v != 480 && v != 512) {
+                std::cerr << "--ws-width must be 416, 480, or 512\n";
                 return 1;
             }
             ws_width = v;

@@ -794,7 +794,7 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             cfg.fullscreen = !cfg.fullscreen;
             return MenuAction::SettingsChanged;
 
-        case 6: // Logical Resolution (384x224 vs 480x224 Widescreen)
+        case 6: // Logical Resolution (384x224 vs 416x224 Widescreen)
             cfg.widescreen = !cfg.widescreen;
             return MenuAction::SettingsChanged;
 
@@ -1374,7 +1374,7 @@ void OverlayMenu::render_rgba(
                            : (cfg.aspect_mode == AspectMode::Stretch) ? "< STRETCH >"
                            : "< NATIVE >";
     const char* fs_str = cfg.fullscreen ? ls.v_fullscreen : ls.v_windowed;
-    const char* res_str = cfg.widescreen ? "< 480X224 WIDE >" : "< 384X224 ORIG >";
+    const char* res_str = cfg.widescreen ? "< 416X224 WIDE >" : "< 384X224 ORIG >";
     const char* aud_str = !status.audio_available ? "N/A"
                         : (cfg.audio_muted ? ls.v_muted : ls.v_audio_on);
     const char* pad_str = cfg.swap_pads ? ls.v_pad_swap : ls.v_pad_norm;
