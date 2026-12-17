@@ -5,6 +5,31 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.5] — 2026-12-17
+
+### Adicionado
+- **Mapeamento interativo de Teclado (P1 e P2) no Menu de Pausa (`input_manager.hpp/.cpp`, `overlay_menu.hpp/.cpp`, `main.cpp`):**
+  - Remapeamento completo de todas as 14 ações por jogador (**Cima, Baixo, Esq, Dir, LP, MP, HP, LK, MK, HK, 3P/A1, 3K/A2, Start, Coin**) direto no menu **Controles**, com captura de qualquer tecla e salvamento automático em `extracted/xmvsf_config.ini` (`p1_key_*` / `p2_key_*`).
+  - Seletor separado em 2 linhas (**`JOGADOR: < PLAYER 1 / 2 >`** e **`DISPOSITIVO: < GAMEPAD / TECLADO >`**) com detecção automática por jogador (ex.: P1 no controle arcade + P2 sem controle USB já abre P2 direto em `< TECLADO >`).
+  - Proteção anti-colisão entre P1 e P2: vincular uma tecla desvincula automaticamente do outro jogador, e o P1 tem prioridade no `poll()` caso um `.ini` antigo tenha teclas repetidas.
+
+### Melhorado
+- **Modo Widescreen `416×224` (estilo CPS2Turbo) sem bordas nem barras pretas (`ppu_renderer.cpp`, `mvc2_team_system.cpp`, `main.cpp`, `overlay_menu.cpp`):**
+  - Resolução padrão do modo **Widescreen** ajustada para **`416×224`** (`< 416X224 WIDE >`, com `--ws-width <416|480|512>` disponível via CLI).
+  - **Scroll 1 (`8×8`)** recortado para a janela central de `384 px` em Widescreen, eliminando as sobras laterais de `"X-MEN VS STREET FIGHTER"`.
+  - Extensão limpa da borda de cenário (`Scroll 2/3`) nos cantos extremos das fases, removendo a faixa preta lateral de `16 px`.
+  - Retratos dos assistentes 3v3 (caixas 2 e 3) e a **3ª barra de life** agora ficam rente às bordas externas seguindo a mesma diagonal da 1ª foto em `416×224` e `384×224`.
+- **Calibração da troca manual em `LB` / `LT` (`mvc2_team_system.hpp/.cpp`):**
+  - Tempo de segurar `LB` ou `LT` para troca direta recalibrado de `12` frames (`0.20s`) para **`36` frames (`~0.60s`)**, evitando trocas acidentais ao dar Dash (`LB`) ou Super Pulo (`LT`) sem deixar a troca intencional lenta.
+
+### Corrigido
+- **Popup "Free Select" eliminado em PCs novos (`main.cpp`):**
+  - Além de `0xFFFCFC = 2` (Turbo 2), o runtime agora também garante **`0xFFFCFF = 0` (Control Manual)** em EEPROMs zeradas, evitando que a tela de seleção de modo/velocidade apareça na primeira execução em um PC novo.
+- **Retrato nativo nos Especiais Solo (`mvc2_team_system.cpp`):**
+  - Limpeza garantida de `team_hyper_flash_timer` e `team_hyper_participants` ao encerrar o Especial Triplo, garantindo que especiais individuais (como o do Zangief e demais personagens) nunca exibam o banner dividido de 3 painéis e mostrem 100% o retrato nativo da Capcom.
+
+---
+
 ## [v0.2.0-alpha.4] — 2026-12-16
 
 ### Adicionado
