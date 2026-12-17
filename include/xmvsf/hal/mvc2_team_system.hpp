@@ -150,7 +150,7 @@ public:
     /// Helper: returns short uppercase arcade name for any XMVSF doubled character ID (`$52`).
     [[nodiscard]] static const char* char_short_name(u16 char_id2, bool is_shadow = false) noexcept;
 
-    static constexpr u8  kHoldTagFrames       = 12u;  ///< Hold LB/LT >= 12f (~200ms) -> Direct Manual Tag-In
+    static constexpr u8  kHoldTagFrames       = 60u;  ///< Hold LB/LT >= 60f (~1.00s) -> Direct Manual Tag-In
     static constexpr u8  kAssistEnterFrames   = 6u;   ///< Drop-in entrance frames before firing signature special
     static constexpr u8  kAssistMaxAttackFrms = 72u;  ///< Safety timeout before leaping out
     static constexpr u8  kAssistExitFrames    = 14u;  ///< Leap-out exit arc frames

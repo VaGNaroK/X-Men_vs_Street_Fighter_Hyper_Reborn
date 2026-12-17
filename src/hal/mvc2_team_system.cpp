@@ -1258,8 +1258,8 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         // 3. Classify Controls in 3v3 Mode:
         //    - LK + MK (rising edge, !HK)  -> MvC2 Assist 1 (A1) Call
         //    - MK + HK (rising edge, !LK)  -> MvC2 Assist 2 (A2) Call
-        //    - Hold LB (>= 12f, ~200ms)    -> Direct Manual Tag-In to A1
-        //    - Hold LT (>= 12f, ~200ms)    -> Direct Manual Tag-In to A2
+        //    - Hold LB (>= 60f, ~1.00s)    -> Direct Manual Tag-In to A1
+        //    - Hold LT (>= 60f, ~1.00s)    -> Direct Manual Tag-In to A2
         //    - Quick Tap LB (< 12f release)-> 3P Macro (LP+MP+HP: Forward Dash / Advancing Guard)
         //    - Quick Tap LT (< 12f release)-> 3K Macro (LK+MK+HK: Super Jump)
         const std::array<bool, 2> btn_held = {pinp.assist1, pinp.assist2};
@@ -1317,7 +1317,7 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
             }
         }
 
-        // 3b. LB & LT Hold (>= 12f -> Direct Tag-In A1/A2) vs Quick Tap (< 12f -> 3P Dash / 3K Super Jump)
+        // 3b. LB & LT Hold (>= 60f -> Direct Tag-In A1/A2) vs Quick Tap (< 60f -> 3P Dash / 3K Super Jump)
         for (int b = 0; b < 2; ++b) {
             const std::size_t bi = static_cast<std::size_t>(b);
             const u8 target_m = static_cast<u8>((tm.point_index + 1u + static_cast<u8>(b)) % 3u);
@@ -1343,7 +1343,7 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                     tm.macro_3p_frames = 1u;
                     tm.assist_consumed[0] = 1u;
                 }
-                // Held >= kHoldTagFrames (~200ms) -> Direct Manual Tag-In to target_m!
+                // Held >= kHoldTagFrames (~1.00s) -> Direct Manual Tag-In to target_m!
                 if (tm.assist_hold_frames[bi] >= kHoldTagFrames &&
                     tm.assist_consumed[bi] == 0u &&
                     tm.active_assist_index == 0xFFu &&
