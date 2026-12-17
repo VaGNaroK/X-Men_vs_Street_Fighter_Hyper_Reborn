@@ -150,6 +150,87 @@ class TestLauncherRomAndReady(unittest.TestCase):
             self.assertNotIn(str(Path.home()), report)
             self.assertIn("~/secret", report)
 
+    def test_runtime_seeds_loader_dedupes_sorts_and_normalizes(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            seeds_path = Path(td) / "runtime_new_seeds.txt"
+            seeds_path.write_text(
+                "# comment\n0x0012ab\n0x000040\n0x0012AB\ninvalid\n0x000000\n0x1FFFFFF\n0x0ABCDE\n",
+                encoding="utf-8",
+            )
+            seeds = launcher.load_runtime_seeds(seeds_path)
+            self.assertEqual(seeds, ["0x000040", "0x0012AB", "0x0ABCDE"])
+
+    def test_analyze_runtime_log_extracts_video_stats_and_errors(self) -> None:
+        log_text = "\n".join([
+            f"[Config] Loaded from {Path.home()}/xmvsf/xmvsf_config.ini",
+            "[Video] Skipping OpenGL 3.3 Core: driver returned 1.1.0 (GDI Generic)",
+            "[Video] OpenGL 3.0+ unavailable (GDI Generic) — falling back to SDL_Renderer (Direct3D/Software)",
+            "[Video] SDL_Renderer fallback initialized (direct3d | accelerated)",
+            "Error: audio device busy",
+            "[NativeStats] frames=1200  native_calls=9500 (92.50%)  fallbacks=770 (3200 insns)  new_seeds=42",
+        ])
+        diag = launcher.analyze_runtime_log(log_text)
+        self.assertIn("SDL_Renderer fallback initialized", str(diag["video_backend"]))
+        self.assertEqual(len(diag["video_fallbacks"]), 2)
+        self.assertIn("frames=1200", str(diag["native_stats"]))
+        self.assertTrue(any("Error: audio device busy" in e for e in diag["errors"]))
+        self.assertNotIn(str(Path.home()), str(diag["tail"]))
+
+    def test_prepare_github_report_bundle_inline_and_large_seeds(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            p = launcher.LauncherPaths(
+                mode="source",
+                root_dir=root,
+                bin_dir=root / "build",
+                assets_dir=root / "user_data" / "extracted",
+                exe_suffix="",
+            )
+            p.assets_dir.mkdir(parents=True)
+            p.last_log.write_text(
+                "[Video] OpenGL 3.3 Core initialized (3.3.0 | TestGPU)\n"
+                "[NativeStats] frames=500  native_calls=4000 (99.10%)  fallbacks=36 (120 insns)  new_seeds=3\n",
+                encoding="utf-8",
+            )
+            p.seeds_file.write_text("0x001000\n0x002000\n0x003000\n", encoding="utf-8")
+
+            # Small seed count: inlined directly, no attachment required
+            b_small = launcher.prepare_github_report_bundle(
+                p,
+                report_kind="bug",
+                extra_notes="Teste com Wolverine 3v3",
+                include_seeds=True,
+                last_exit_code=0,
+                save_to_disk=True,
+            )
+            self.assertEqual(b_small.seeds_count, 3)
+            self.assertFalse(b_small.needs_seed_attachment)
+            self.assertEqual(b_small.labels, "bug,seeds")
+            self.assertIn("0x002000", b_small.full_markdown)
+            self.assertIn("OpenGL 3.3 Core initialized", b_small.full_markdown)
+            self.assertIn("Ultimo Exit Code do Runtime:** `0`", b_small.full_markdown)
+            self.assertIsNotNone(b_small.saved_report_path)
+            assert b_small.saved_report_path is not None
+            self.assertTrue(b_small.saved_report_path.is_file())
+            self.assertLessEqual(len(b_small.url_body), launcher.MAX_GITHUB_URL_BODY_CHARS + 50)
+
+            # Large seed count (> 120): triggers attachment guidance & stays within URL budget
+            many_seeds = "\n".join(f"0x{0x010000 + i * 2:06X}" for i in range(400))
+            p.seeds_file.write_text(many_seeds + "\n", encoding="utf-8")
+            b_large = launcher.prepare_github_report_bundle(
+                p,
+                report_kind="seeds",
+                include_seeds=True,
+                save_to_disk=True,
+            )
+            self.assertEqual(b_large.seeds_count, 400)
+            self.assertTrue(b_large.needs_seed_attachment)
+            self.assertEqual(b_large.labels, "seeds")
+            self.assertIn("[Seeds]", b_large.title)
+            self.assertIn("400 seeds", b_large.title)
+            self.assertLessEqual(len(b_large.url_body), launcher.MAX_GITHUB_URL_BODY_CHARS + 50)
+            self.assertIn("runtime_new_seeds.txt", b_large.url_body)
+
 
 if __name__ == "__main__":
     unittest.main()
