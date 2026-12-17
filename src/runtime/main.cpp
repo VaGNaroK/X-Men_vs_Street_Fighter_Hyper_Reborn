@@ -759,7 +759,9 @@ int main(int argc, char** argv) {
                                 }
                             }
                         } else if (sym == SDLK_TAB) {
-                            menu.set_default_controls_keyboard(!input_mgr.has_any_gamepad());
+                            menu.set_player_gamepads_connected(
+                                input_mgr.has_gamepad_for_player(0),
+                                input_mgr.has_gamepad_for_player(1));
                             menu.toggle();
                             if (audio_active) audio_sys.set_sdl_paused(menu.is_open());
                         } else if (sym == SDLK_F11 ||
@@ -893,7 +895,9 @@ int main(int argc, char** argv) {
                 input_mgr.poll(bus.input());
 
                 if (menu.is_open()) {
-                    menu.set_default_controls_keyboard(!input_mgr.has_any_gamepad());
+                    menu.set_player_gamepads_connected(
+                        input_mgr.has_gamepad_for_player(0),
+                        input_mgr.has_gamepad_for_player(1));
                     const bool was_capturing = menu.is_capturing_button();
                     const hal::PadControl captured = was_capturing
                         ? input_mgr.poll_pressed_control(menu.button_config_player())

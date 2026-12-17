@@ -144,7 +144,14 @@ public:
     [[nodiscard]] bool is_capturing_any() const noexcept { return open_ && in_btn_config_ && capturing_; }
     [[nodiscard]] int button_config_player() const noexcept { return btn_player_; }
     [[nodiscard]] bool is_in_patch_menu() const noexcept { return open_ && in_patch_menu_; }
-    void set_default_controls_keyboard(bool use_keyboard) noexcept { default_btn_keyboard_ = use_keyboard; }
+    void set_default_controls_keyboard(bool use_keyboard) noexcept {
+        player_has_gamepad_[0] = !use_keyboard;
+        player_has_gamepad_[1] = !use_keyboard;
+    }
+    void set_player_gamepads_connected(bool p1_has_pad, bool p2_has_pad) noexcept {
+        player_has_gamepad_[0] = p1_has_pad;
+        player_has_gamepad_[1] = p2_has_pad;
+    }
 
     /// Registers the available `[section]` names parsed from `extracted/xmvsf_patches.ini` (RF-03).
     void set_patch_sections(std::vector<std::string> names) {
@@ -168,8 +175,8 @@ public:
 private:
     static constexpr int kItemCount = 27;
     static constexpr int kVisibleRows = 17;
-    static constexpr int kBtnConfigPadItems = 13; // Target + 10 pad actions + Reset + Back
-    static constexpr int kBtnConfigKeyItems = 17; // Target + 14 key actions + Reset + Back
+    static constexpr int kBtnConfigPadItems = 14; // Player + Device + 10 pad actions + Reset + Back
+    static constexpr int kBtnConfigKeyItems = 18; // Player + Device + 14 key actions + Reset + Back
     static constexpr int kBtnVisibleRows = 13;
     static constexpr int kCaptureTimeoutFrames = 300; // 5.0 seconds @ ~60 Hz
 
@@ -186,7 +193,7 @@ private:
     bool in_patch_menu_ = false;
     bool capturing_ = false;
     bool btn_is_keyboard_ = false;
-    bool default_btn_keyboard_ = false;
+    std::array<bool, 2> player_has_gamepad_{true, true};
     int btn_player_ = 0; // 0 = P1, 1 = P2
     int btn_selected_ = 0;
     mutable int btn_scroll_ = 0;

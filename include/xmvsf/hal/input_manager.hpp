@@ -301,6 +301,11 @@ public:
     [[nodiscard]] bool has_any_gamepad() const noexcept {
         return connected_count() > 0u;
     }
+    [[nodiscard]] bool has_gamepad_for_player(int player_idx) const noexcept {
+        const std::size_t p = static_cast<std::size_t>(player_idx & 1);
+        const std::size_t slot = swap_pads_ ? (1u - p) : p;
+        return slots_[slot].controller != nullptr || slots_[slot].joystick != nullptr;
+    }
 
     /// Resets edge-detection baseline before entering interactive button capture mode.
     void begin_button_capture(int player_idx) noexcept;

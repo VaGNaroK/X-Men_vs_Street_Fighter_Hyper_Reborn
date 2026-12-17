@@ -694,11 +694,13 @@ int test_gamepad_and_2p_input() {
         (void)kmenu.update_menu_input(neutral, true, false, cfg);
         (void)kmenu.update_menu_input(neutral, false, false, cfg);
         CHECK(kmenu.is_in_button_config());
-        // Move down 1 row (to KeyAction::Up) and press confirm to start key capture
+        // Move down 2 rows (past Row 0=Player and Row 1=Device to Row 2=KeyAction::Up) and press confirm
         hal::InputState dn{};
         dn.p1.down = true;
-        (void)kmenu.update_menu_input(dn, false, false, cfg);
-        (void)kmenu.update_menu_input(neutral, false, false, cfg);
+        for (int s = 0; s < 2; ++s) {
+            (void)kmenu.update_menu_input(dn, false, false, cfg);
+            (void)kmenu.update_menu_input(neutral, false, false, cfg);
+        }
         (void)kmenu.update_menu_input(neutral, true, false, cfg);
         CHECK(kmenu.is_capturing_key());
         // Press scancode 82 (UP arrow, previously P2's Up) -> binds P1 Up=82 and unbinds P2 Up (zero P1/P2 collision!)
@@ -708,6 +710,35 @@ int test_gamepad_and_2p_input() {
         CHECK(!kmenu.is_capturing_key());
         CHECK(cfg.key_maps[0].get(hal::KeyAction::Up) == 82);
         CHECK(cfg.key_maps[1].get(hal::KeyAction::Up) == 0);
+    }
+
+    // Per-player auto-switch: P1 has USB Gamepad, P2 has NO USB Gamepad -> switching to P2 auto-selects Keyboard!
+    {
+        hal::OverlayMenu p2menu;
+        p2menu.set_player_gamepads_connected(true, false);
+        p2menu.open();
+        hal::InputState neutral{};
+        (void)p2menu.update_menu_input(neutral, false, false, cfg);
+        hal::InputState dn{};
+        dn.p1.down = true;
+        for (int i = 0; i < 9; ++i) {
+            (void)p2menu.update_menu_input(dn, false, false, cfg);
+            (void)p2menu.update_menu_input(neutral, false, false, cfg);
+        }
+        // Enter Controls -> P1 has gamepad, so P1 starts on GAMEPAD
+        (void)p2menu.update_menu_input(neutral, true, false, cfg);
+        (void)p2menu.update_menu_input(neutral, false, false, cfg);
+        CHECK(p2menu.is_in_button_config());
+        // Toggle Row 0 (Player) to P2 -> P2 has no gamepad, so it auto-switches to KEYBOARD!
+        (void)p2menu.update_menu_input(neutral, true, false, cfg);
+        (void)p2menu.update_menu_input(neutral, false, false, cfg);
+        CHECK(p2menu.button_config_player() == 1);
+        for (int s = 0; s < 2; ++s) {
+            (void)p2menu.update_menu_input(dn, false, false, cfg);
+            (void)p2menu.update_menu_input(neutral, false, false, cfg);
+        }
+        (void)p2menu.update_menu_input(neutral, true, false, cfg);
+        CHECK(p2menu.is_capturing_key()); // Immediately capturing P2 Keyboard!
     }
     return 0;
 }
@@ -2184,12 +2215,14 @@ int test_button_config_menu() {
     CHECK(menu.is_in_button_config());
     CHECK(!menu.is_capturing_button());
 
-    // Move down 1 (to LIGHT PUNCH) and press Confirm -> enters live capture mode
+    // Move down 2 (past Player & Device to LIGHT PUNCH) and press Confirm -> enters live capture mode
     {
         hal::InputState dn{};
         dn.p1.down = true;
-        (void)menu.update_menu_input(dn, false, false, cfg_load);
-        (void)menu.update_menu_input(idle, false, false, cfg_load);
+        for (int s = 0; s < 2; ++s) {
+            (void)menu.update_menu_input(dn, false, false, cfg_load);
+            (void)menu.update_menu_input(idle, false, false, cfg_load);
+        }
     }
     (void)menu.update_menu_input(idle, true, false, cfg_load);
     CHECK(menu.is_capturing_button());
