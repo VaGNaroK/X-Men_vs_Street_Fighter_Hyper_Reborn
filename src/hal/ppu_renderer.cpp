@@ -178,11 +178,6 @@ PpuRenderStats PpuRenderer::render_frame(
             const u32 base = vram_base_from(sl.cps_a[0x02 / 2]);
             const int sx_reg = static_cast<int>(sl.cps_a[0x0C / 2]);
             const int sy_reg = static_cast<int>(sl.cps_a[0x0E / 2]);
-            // In Widescreen (> 384px), clip Scroll 1 (8x8 HUD/text layer) to the native 384px center window
-            // so Capcom's offscreen 128px VRAM strip (leftover "X-MEN VS SF" border tiles) never leaks onto
-            // the left/right widescreen edges while Scroll 2 & Scroll 3 render the full extended stage!
-            const int sc1_x0 = (width > kCps2NativeWidth) ? ((width - kCps2NativeWidth) / 2) : 0;
-            const int sc1_x1 = std::min(width, sc1_x0 + kCps2NativeWidth);
 
             for (int y = band_y0; y < band_y1; ++y) {
                 const int wy = (y + origin_y + sy_reg) & 0x1FF;
@@ -190,7 +185,7 @@ PpuRenderStats PpuRenderer::render_frame(
                 const int in_y = wy & 7;
                 const std::size_t row_dst = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
 
-                for (int x = sc1_x0; x < sc1_x1; ++x) {
+                for (int x = 0; x < width; ++x) {
                     const int wx = (x + origin_x + sx_reg) & 0x1FF;
                     const int tile_col = wx >> 3;
                     const int in_x = wx & 7;
@@ -334,6 +329,55 @@ PpuRenderStats PpuRenderer::render_frame(
                 if (lid == 1) render_scroll1(sc_prio[1]);
                 else if (lid == 2) render_scroll2(sc_prio[2]);
                 else if (lid == 3) render_scroll3(sc_prio[3]);
+            }
+        }
+    }
+
+    // In Widescreen (> 384px), when the camera reaches the far left/right corner of a stage,
+    // Capcom's Scroll 2/3 tilemaps can stop 16px short of the extended edge, leaving an empty
+    // backdrop strip (0x000F). Seamlessly extend the nearest valid stage-edge pixel across any
+    // empty outer margin strip (before OBJ sprites draw on top!).
+    if (width > kCps2NativeWidth) {
+        const int margin = (width - kCps2NativeWidth) / 2;
+        for (int y = 0; y < height; ++y) {
+            const std::size_t row = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
+            // Left outer margin: find first valid non-backdrop pixel up to margin + 16
+            if (out_indexed_fb[row] == 0x000Fu) {
+                int first_valid = -1;
+                const int scan_l = std::min(width, margin + 16);
+                for (int x = 1; x < scan_l; ++x) {
+                    if (out_indexed_fb[row + static_cast<std::size_t>(x)] != 0x000Fu) {
+                        first_valid = x;
+                        break;
+                    }
+                }
+                if (first_valid > 0) {
+                    const u16 edge_px = out_indexed_fb[row + static_cast<std::size_t>(first_valid)];
+                    const u8  edge_pr = prio_buf_[row + static_cast<std::size_t>(first_valid)];
+                    for (int x = 0; x < first_valid; ++x) {
+                        out_indexed_fb[row + static_cast<std::size_t>(x)] = edge_px;
+                        prio_buf_[row + static_cast<std::size_t>(x)] = edge_pr;
+                    }
+                }
+            }
+            // Right outer margin: find last valid non-backdrop pixel down to width - margin - 16
+            if (out_indexed_fb[row + static_cast<std::size_t>(width - 1)] == 0x000Fu) {
+                int last_valid = -1;
+                const int scan_r = std::max(0, width - margin - 16);
+                for (int x = width - 2; x >= scan_r; --x) {
+                    if (out_indexed_fb[row + static_cast<std::size_t>(x)] != 0x000Fu) {
+                        last_valid = x;
+                        break;
+                    }
+                }
+                if (last_valid >= 0 && last_valid < width - 1) {
+                    const u16 edge_px = out_indexed_fb[row + static_cast<std::size_t>(last_valid)];
+                    const u8  edge_pr = prio_buf_[row + static_cast<std::size_t>(last_valid)];
+                    for (int x = last_valid + 1; x < width; ++x) {
+                        out_indexed_fb[row + static_cast<std::size_t>(x)] = edge_px;
+                        prio_buf_[row + static_cast<std::size_t>(x)] = edge_pr;
+                    }
+                }
             }
         }
     }
