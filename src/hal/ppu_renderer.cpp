@@ -178,6 +178,11 @@ PpuRenderStats PpuRenderer::render_frame(
             const u32 base = vram_base_from(sl.cps_a[0x02 / 2]);
             const int sx_reg = static_cast<int>(sl.cps_a[0x0C / 2]);
             const int sy_reg = static_cast<int>(sl.cps_a[0x0E / 2]);
+            // In Widescreen (> 384px), clip Scroll 1 (8x8 HUD/text layer) to the native 384px center window
+            // so Capcom's offscreen 128px VRAM strip (leftover "X-MEN VS SF" border tiles) never leaks onto
+            // the left/right widescreen edges while Scroll 2 & Scroll 3 render the full extended stage!
+            const int sc1_x0 = (width > kCps2NativeWidth) ? ((width - kCps2NativeWidth) / 2) : 0;
+            const int sc1_x1 = std::min(width, sc1_x0 + kCps2NativeWidth);
 
             for (int y = band_y0; y < band_y1; ++y) {
                 const int wy = (y + origin_y + sy_reg) & 0x1FF;
@@ -185,7 +190,7 @@ PpuRenderStats PpuRenderer::render_frame(
                 const int in_y = wy & 7;
                 const std::size_t row_dst = static_cast<std::size_t>(y) * static_cast<std::size_t>(width);
 
-                for (int x = 0; x < width; ++x) {
+                for (int x = sc1_x0; x < sc1_x1; ++x) {
                     const int wx = (x + origin_x + sx_reg) & 0x1FF;
                     const int tile_col = wx >> 3;
                     const int in_x = wx & 7;
