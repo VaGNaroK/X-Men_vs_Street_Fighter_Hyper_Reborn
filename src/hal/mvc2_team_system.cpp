@@ -3075,29 +3075,30 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 return sample_tile_px(base + row * 0x10u, sx & 15, sy & 15);
             };
 
-            // Fill lightning-slash polygon with Capcom royal-blue backdrop + crisp black diagonal drop shadow
+            // Fill lightning-slash polygon flush with outer screen edge (x=0 for P1, x=width-1 for P2)
+            // so Boxes 1, 2, and 3 stack cleanly along the same diagonal with zero gap behind in Widescreen!
             for (int iy = 0; iy < kPortH; ++iy) {
                 const int w_row = slash_width_for_row(iy);
                 const int y = py + iy;
                 if (t == 0) {
                     for (int x = 0; x < w_row; ++x) {
-                        put_fb(ox + x, y, kPalHudBg, is_ko ? 1u : 0u);
+                        put_fb(x, y, kPalHudBg, is_ko ? 1u : 0u);
                     }
                     if (has_status_edge) {
-                        put_fb(ox + w_row - 1, y, kPalHudBar, status_edge_col);
+                        put_fb(w_row - 1, y, kPalHudBar, status_edge_col);
                     }
                     // 2px crisp black drop-shadow along the 45-degree lightning edge (matches Point portrait!)
-                    put_fb(ox + w_row,     y, kPalHudBar, 0u);
-                    put_fb(ox + w_row + 1, y, kPalHudBar, 0u);
+                    put_fb(w_row,     y, kPalHudBar, 0u);
+                    put_fb(w_row + 1, y, kPalHudBar, 0u);
                 } else {
                     for (int x = 0; x < w_row; ++x) {
-                        put_fb(ox + kCps2NativeWidth - 1 - x, y, kPalHudBg, is_ko ? 1u : 0u);
+                        put_fb(width - 1 - x, y, kPalHudBg, is_ko ? 1u : 0u);
                     }
                     if (has_status_edge) {
-                        put_fb(ox + kCps2NativeWidth - w_row, y, kPalHudBar, status_edge_col);
+                        put_fb(width - w_row, y, kPalHudBar, status_edge_col);
                     }
-                    put_fb(ox + kCps2NativeWidth - 1 - w_row, y, kPalHudBar, 0u);
-                    put_fb(ox + kCps2NativeWidth - 2 - w_row, y, kPalHudBar, 0u);
+                    put_fb(width - 1 - w_row, y, kPalHudBar, 0u);
+                    put_fb(width - 2 - w_row, y, kPalHudBar, 0u);
                 }
             }
             // Crisp 1px black bottom shadow under the lightning polygon
@@ -3105,7 +3106,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 const int w_bot = slash_width_for_row(kPortH - 1);
                 const int yb = py + kPortH;
                 for (int x = 0; x <= w_bot; ++x) {
-                    const int dx = (t == 0) ? (ox + x) : (ox + kCps2NativeWidth - 1 - x);
+                    const int dx = (t == 0) ? x : (width - 1 - x);
                     put_fb(dx, yb, kPalHudBar, 0u);
                 }
             }
@@ -3124,40 +3125,40 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                         cidx = sample_portrait_px(sx + 1, sy);
                     }
                     if (cidx != 15u) {
-                        const int dx = (t == 0) ? (ox + local_x) : (ox + kCps2NativeWidth - 1 - local_x);
+                        const int dx = (t == 0) ? local_x : (width - 1 - local_x);
                         put_fb(dx, py + iy, port_pal, cidx);
                     }
                 }
             }
 
             // 3. Render Capcom-styled 3rd Parallelogram Life Bar (6px) + Gray Ruler (2px) + Overlapping Name (A2)
-            //    Shifted 8px closer to the center timer (P1: x=38..174, P2: x=209..345) so the larger 28x18
-            //    reserve portraits sit cleanly on the outer edges with zero overlap!
+            //    Spans cleanly from right next to Box #2's diagonal (x=34 / width-35) to the center timer (ox+174 / ox+209)
+            //    in both 384x224 Native and 416x224 Widescreen!
             if (r == 1) {
                 const int by = 48;
                 constexpr int kBarH = 6;
-                constexpr int kBarSpan = 137;
-                const int x_base = (t == 0) ? (ox + 38) : (ox + 209);
+                const int bar_span = (ox + 174) - 34 + 1; // 141px in 384x224, 157px in 416x224
+                const int x_base = (t == 0) ? 34 : (ox + 209);
 
                 const u16 clamped_green = std::min<u16>(mem.green_hp, kMaxHp);
                 const u16 clamped_red   = std::min<u16>(std::max<u16>(mem.red_hp, clamped_green), kMaxHp);
-                const int green_w = is_ko ? 0 : static_cast<int>((static_cast<u32>(clamped_green) * static_cast<u32>(kBarSpan)) / kMaxHp);
-                const int red_w   = is_ko ? 0 : static_cast<int>((static_cast<u32>(clamped_red)   * static_cast<u32>(kBarSpan)) / kMaxHp);
+                const int green_w = is_ko ? 0 : static_cast<int>((static_cast<u32>(clamped_green) * static_cast<u32>(bar_span)) / kMaxHp);
+                const int red_w   = is_ko ? 0 : static_cast<int>((static_cast<u32>(clamped_red)   * static_cast<u32>(bar_span)) / kMaxHp);
 
                 // 6px vibrant green/red parallelogram matching Capcom's native Bar #2 slant.
                 // Empty/KO portion uses Capcom's segmented gray (#889088 + diagonal ticks) just like Bar #2!
                 for (int dy = 0; dy < kBarH; ++dy) {
                     const int xl = (t == 0) ? (x_base - dy) : (x_base + dy);
-                    const int xr = xl + kBarSpan - 1;
+                    const int xr = xl + bar_span - 1;
                     const u8 g_col = (dy == 0) ? 5u : ((dy == kBarH - 1) ? 7u : 6u);
                     const u8 r_col = (dy == 0) ? 8u : 9u;
 
                     put_fb(xl - 1, by + dy, kPalHudBar, 0u);
                     put_fb(xr + 1, by + dy, kPalHudBar, 0u);
 
-                    for (int ix = 0; ix < kBarSpan; ++ix) {
+                    for (int ix = 0; ix < bar_span; ++ix) {
                         // P1 fills right-to-left toward center timer; P2 fills left-to-right from center timer
-                        const int dist = (t == 0) ? (kBarSpan - 1 - ix) : ix;
+                        const int dist = (t == 0) ? (bar_span - 1 - ix) : ix;
                         u8 cidx = ((ix % 16) == 0 && ix > 0) ? 2u : 10u; // Capcom segmented gray empty/KO track
                         if (dist < green_w) {
                             cidx = g_col;
@@ -3172,10 +3173,10 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 for (int ry = 0; ry < 2; ++ry) {
                     const int dy = kBarH + ry;
                     const int xl = (t == 0) ? (x_base - dy) : (x_base + dy);
-                    const int xr = xl + kBarSpan - 1;
+                    const int xr = xl + bar_span - 1;
                     put_fb(xl - 1, by + dy, kPalHudBar, 0u);
                     put_fb(xr + 1, by + dy, kPalHudBar, 0u);
-                    for (int ix = 0; ix < kBarSpan; ++ix) {
+                    for (int ix = 0; ix < bar_span; ++ix) {
                         const bool tick = (((ix + ry) % 16) == 0);
                         u8 cidx = tick ? 2u : 10u;
                         if (ry == 1 && is_active_assist) {
@@ -3189,10 +3190,10 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 if (!is_ko && !is_active_assist) {
                     const int dy = kBarH + 1;
                     const int xl = (t == 0) ? (x_base - dy) : (x_base + dy);
-                    const int xr = xl + kBarSpan - 1;
+                    const int xr = xl + bar_span - 1;
                     if (is_hold_tag) {
                         const int tag_w = static_cast<int>(
-                            (static_cast<u32>(std::min<u8>(tm.assist_hold_frames[1], kHoldTagFrames)) * static_cast<u32>(kBarSpan)) /
+                            (static_cast<u32>(std::min<u8>(tm.assist_hold_frames[1], kHoldTagFrames)) * static_cast<u32>(bar_span)) /
                             kHoldTagFrames);
                         for (int ix = 0; ix < tag_w; ++ix) {
                             const int dx = (t == 0) ? (xr - ix) : (xl + ix);
@@ -3200,7 +3201,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                         }
                     } else if (mem.assist_cooldown > 0u) {
                         const int cd_w = static_cast<int>(
-                            (static_cast<u32>(std::min<u16>(mem.assist_cooldown, kAssistCooldownHit)) * static_cast<u32>(kBarSpan)) /
+                            (static_cast<u32>(std::min<u16>(mem.assist_cooldown, kAssistCooldownHit)) * static_cast<u32>(bar_span)) /
                             kAssistCooldownHit);
                         for (int ix = 0; ix < cd_w; ++ix) {
                             const int dx = (t == 0) ? (xr - ix) : (xl + ix);
@@ -3213,7 +3214,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 // matching Capcom's native Point & Partner name placement without touching Bar #2's ruler!
                 const char* name = char_hud_name(mem.char_id, mem.is_shadow != 0u);
                 const int name_w = static_cast<int>(std::strlen(name)) * 6;
-                const int nx = (t == 0) ? (ox + 39) : (ox + 344 - name_w);
+                const int nx = (t == 0) ? (x_base + 5) : (x_base + bar_span - 5 - name_w);
                 draw_hud_name(nx, 44, name, is_ko);
             }
         }
