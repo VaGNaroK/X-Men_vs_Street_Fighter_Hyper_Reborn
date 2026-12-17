@@ -520,24 +520,29 @@ void InputManager::poll(InputState& out_input) noexcept {
         auto key_down = [&](int sc) noexcept -> bool {
             return sc > 0 && sc < num_keys && ks[sc] != 0;
         };
-        auto poll_kb = [&](const KeyboardButtonMap& km, PlayerInput& dst) noexcept {
-            dst.up      = key_down(km.get(KeyAction::Up));
-            dst.down    = key_down(km.get(KeyAction::Down));
-            dst.left    = key_down(km.get(KeyAction::Left));
-            dst.right   = key_down(km.get(KeyAction::Right));
-            dst.lp      = key_down(km.get(KeyAction::Lp));
-            dst.mp      = key_down(km.get(KeyAction::Mp));
-            dst.hp      = key_down(km.get(KeyAction::Hp));
-            dst.lk      = key_down(km.get(KeyAction::Lk));
-            dst.mk      = key_down(km.get(KeyAction::Mk));
-            dst.hk      = key_down(km.get(KeyAction::Hk));
-            dst.assist1 = key_down(km.get(KeyAction::Assist1));
-            dst.assist2 = key_down(km.get(KeyAction::Assist2));
-            dst.start   = key_down(km.get(KeyAction::Start));
-            dst.coin    = key_down(km.get(KeyAction::Coin));
+        auto poll_kb = [&](const KeyboardButtonMap& km, const KeyboardButtonMap* exclude, PlayerInput& dst) noexcept {
+            auto kdown = [&](KeyAction act) noexcept -> bool {
+                const int sc = km.get(act);
+                if (exclude && exclude->uses_scancode(sc)) return false;
+                return key_down(sc);
+            };
+            dst.up      = kdown(KeyAction::Up);
+            dst.down    = kdown(KeyAction::Down);
+            dst.left    = kdown(KeyAction::Left);
+            dst.right   = kdown(KeyAction::Right);
+            dst.lp      = kdown(KeyAction::Lp);
+            dst.mp      = kdown(KeyAction::Mp);
+            dst.hp      = kdown(KeyAction::Hp);
+            dst.lk      = kdown(KeyAction::Lk);
+            dst.mk      = kdown(KeyAction::Mk);
+            dst.hk      = kdown(KeyAction::Hk);
+            dst.assist1 = kdown(KeyAction::Assist1);
+            dst.assist2 = kdown(KeyAction::Assist2);
+            dst.start   = kdown(KeyAction::Start);
+            dst.coin    = kdown(KeyAction::Coin);
         };
-        poll_kb(key_maps_[0], p1);
-        poll_kb(key_maps_[1], p2);
+        poll_kb(key_maps_[0], nullptr, p1);
+        poll_kb(key_maps_[1], &key_maps_[0], p2);
 
         out_input.test    = key_down(SDL_SCANCODE_F2);
         out_input.service = key_down(SDL_SCANCODE_9);

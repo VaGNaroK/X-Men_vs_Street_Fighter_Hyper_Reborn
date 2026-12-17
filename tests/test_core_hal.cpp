@@ -701,11 +701,13 @@ int test_gamepad_and_2p_input() {
         (void)kmenu.update_menu_input(neutral, false, false, cfg);
         (void)kmenu.update_menu_input(neutral, true, false, cfg);
         CHECK(kmenu.is_capturing_key());
-        // Press scancode 82 (UP arrow) -> binds KeyAction::Up = 82 and emits SettingsChanged
+        // Press scancode 82 (UP arrow, previously P2's Up) -> binds P1 Up=82 and unbinds P2 Up (zero P1/P2 collision!)
+        cfg.key_maps[1].set(hal::KeyAction::Up, 82);
         const auto act = kmenu.update_menu_input(neutral, false, false, cfg, hal::PadControl::None, 82);
         CHECK(act == hal::MenuAction::SettingsChanged);
         CHECK(!kmenu.is_capturing_key());
         CHECK(cfg.key_maps[0].get(hal::KeyAction::Up) == 82);
+        CHECK(cfg.key_maps[1].get(hal::KeyAction::Up) == 0);
     }
     return 0;
 }

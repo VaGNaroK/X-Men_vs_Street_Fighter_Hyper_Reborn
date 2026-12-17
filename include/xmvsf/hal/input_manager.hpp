@@ -204,6 +204,25 @@ struct KeyboardButtonMap {
         scancodes[dst] = scancode;
     }
 
+    /// Removes `scancode` from any action in this map (sets to 0 / NONE) to prevent P1/P2 key collisions.
+    constexpr void unbind_scancode(int scancode) noexcept {
+        if (scancode <= 0) return;
+        for (int& sc : scancodes) {
+            if (sc == scancode) {
+                sc = 0;
+            }
+        }
+    }
+
+    /// Returns true if any action in this map uses `scancode`.
+    [[nodiscard]] constexpr bool uses_scancode(int scancode) const noexcept {
+        if (scancode <= 0) return false;
+        for (int sc : scancodes) {
+            if (sc == scancode) return true;
+        }
+        return false;
+    }
+
     [[nodiscard]] bool operator==(const KeyboardButtonMap&) const noexcept = default;
 };
 

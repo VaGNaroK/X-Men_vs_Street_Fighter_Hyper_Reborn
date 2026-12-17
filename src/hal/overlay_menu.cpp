@@ -1037,7 +1037,11 @@ MenuAction OverlayMenu::update_menu_input(
         } else if (btn_is_keyboard_ && captured_scancode > 0) {
             const auto act = static_cast<KeyAction>(
                 std::clamp(btn_selected_ - 1, 0, static_cast<int>(KeyboardButtonMap::kActionCount) - 1));
-            cfg.key_maps[static_cast<std::size_t>(btn_player_)].bind_with_swap(act, captured_scancode);
+            const std::size_t pidx = static_cast<std::size_t>(btn_player_ & 1);
+            const std::size_t oidx = 1u - pidx;
+            cfg.key_maps[pidx].bind_with_swap(act, captured_scancode);
+            // Prevent one physical key from controlling both P1 and P2 simultaneously
+            cfg.key_maps[oidx].unbind_scancode(captured_scancode);
             capturing_ = false;
             capture_timeout_ = 0;
             set_toast(std::string(ls.toast_bound_prefix) + key_scancode_name(captured_scancode));
