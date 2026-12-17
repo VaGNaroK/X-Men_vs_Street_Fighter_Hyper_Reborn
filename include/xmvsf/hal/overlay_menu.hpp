@@ -65,6 +65,10 @@ struct RuntimeConfig {
         GamepadButtonMap::default_capcom(),
         GamepadButtonMap::default_capcom()
     };
+    std::array<KeyboardButtonMap, 2> key_maps{
+        KeyboardButtonMap::default_p1(),
+        KeyboardButtonMap::default_p2()
+    };
     /// Enabled `[section]` names from `extracted/xmvsf_patches.ini` (off by default, RF-03).
     std::vector<std::string> enabled_patch_sections;
 };
@@ -124,18 +128,23 @@ public:
     }
 
     /// Processes gamepad + keyboard navigation while the menu is open (edge-triggered with repeat).
-    /// Pass `captured_ctrl` from `InputManager::poll_pressed_control()` when `is_capturing_button()` is true.
+    /// Pass `captured_ctrl` when `is_capturing_button()` is true (Gamepad mode),
+    /// or `captured_scancode` when `is_capturing_key()` is true (Keyboard mode).
     [[nodiscard]] MenuAction update_menu_input(
         const InputState& inp,
         bool key_confirm,
         bool key_cancel,
         RuntimeConfig& cfg,
-        PadControl captured_ctrl = PadControl::None) noexcept;
+        PadControl captured_ctrl = PadControl::None,
+        int captured_scancode = 0) noexcept;
 
     [[nodiscard]] bool is_in_button_config() const noexcept { return open_ && in_btn_config_; }
-    [[nodiscard]] bool is_capturing_button() const noexcept { return open_ && in_btn_config_ && capturing_; }
+    [[nodiscard]] bool is_capturing_button() const noexcept { return open_ && in_btn_config_ && capturing_ && !btn_is_keyboard_; }
+    [[nodiscard]] bool is_capturing_key() const noexcept { return open_ && in_btn_config_ && capturing_ && btn_is_keyboard_; }
+    [[nodiscard]] bool is_capturing_any() const noexcept { return open_ && in_btn_config_ && capturing_; }
     [[nodiscard]] int button_config_player() const noexcept { return btn_player_; }
     [[nodiscard]] bool is_in_patch_menu() const noexcept { return open_ && in_patch_menu_; }
+    void set_default_controls_keyboard(bool use_keyboard) noexcept { default_btn_keyboard_ = use_keyboard; }
 
     /// Registers the available `[section]` names parsed from `extracted/xmvsf_patches.ini` (RF-03).
     void set_patch_sections(std::vector<std::string> names) {
@@ -159,8 +168,14 @@ public:
 private:
     static constexpr int kItemCount = 27;
     static constexpr int kVisibleRows = 17;
-    static constexpr int kBtnConfigItemCount = 13; // Player + 10 actions + Reset + Back
+    static constexpr int kBtnConfigPadItems = 13; // Target + 10 pad actions + Reset + Back
+    static constexpr int kBtnConfigKeyItems = 17; // Target + 14 key actions + Reset + Back
+    static constexpr int kBtnVisibleRows = 13;
     static constexpr int kCaptureTimeoutFrames = 300; // 5.0 seconds @ ~60 Hz
+
+    [[nodiscard]] int btn_config_item_count() const noexcept {
+        return btn_is_keyboard_ ? kBtnConfigKeyItems : kBtnConfigPadItems;
+    }
 
     [[nodiscard]] MenuAction activate_or_adjust(int item, int dir, RuntimeConfig& cfg) noexcept;
     [[nodiscard]] MenuAction activate_or_adjust_btn_config(int item, int dir, RuntimeConfig& cfg) noexcept;
@@ -170,8 +185,11 @@ private:
     bool in_btn_config_ = false;
     bool in_patch_menu_ = false;
     bool capturing_ = false;
+    bool btn_is_keyboard_ = false;
+    bool default_btn_keyboard_ = false;
     int btn_player_ = 0; // 0 = P1, 1 = P2
     int btn_selected_ = 0;
+    mutable int btn_scroll_ = 0;
     int patch_selected_ = 0;
     mutable int patch_scroll_ = 0;
     std::vector<std::string> patch_sections_;

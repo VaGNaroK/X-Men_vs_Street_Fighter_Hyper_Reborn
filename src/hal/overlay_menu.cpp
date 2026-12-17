@@ -546,6 +546,32 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
                     if (comma == std::string::npos) break;
                     start = comma + 1u;
                 }
+            } else if (k.size() >= 8 && (k.rfind("p1_key_", 0) == 0 || k.rfind("p2_key_", 0) == 0)) {
+                const std::size_t pidx = (k[1] == '1') ? 0u : 1u;
+                const std::string_view suffix = std::string_view(k).substr(7);
+                static constexpr std::array<std::pair<std::string_view, KeyAction>, KeyboardButtonMap::kActionCount> kKeyActionNames = {{
+                    {"up",    KeyAction::Up},
+                    {"down",  KeyAction::Down},
+                    {"left",  KeyAction::Left},
+                    {"right", KeyAction::Right},
+                    {"lp",    KeyAction::Lp},
+                    {"mp",    KeyAction::Mp},
+                    {"hp",    KeyAction::Hp},
+                    {"lk",    KeyAction::Lk},
+                    {"mk",    KeyAction::Mk},
+                    {"hk",    KeyAction::Hk},
+                    {"a1",    KeyAction::Assist1},
+                    {"a2",    KeyAction::Assist2},
+                    {"start", KeyAction::Start},
+                    {"coin",  KeyAction::Coin},
+                }};
+                for (const auto& [ak, act] : kKeyActionNames) {
+                    if (suffix == ak) {
+                        const int def = out.key_maps[pidx].get(act);
+                        out.key_maps[pidx].set(act, parse_key_scancode(v, def));
+                        break;
+                    }
+                }
             } else if (k.size() >= 4 && (k.rfind("p1_", 0) == 0 || k.rfind("p2_", 0) == 0)) {
                 const std::size_t pidx = (k[1] == '1') ? 0u : 1u;
                 const std::string_view suffix = std::string_view(k).substr(3);
@@ -650,6 +676,28 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 for (const auto& [ak, act] : kActionKeys) {
                     ofs << "p" << (p + 1u) << "_" << ak << "="
                         << pad_control_name(cfg.pad_maps[p].get(act)) << "\n";
+                }
+            }
+            static constexpr std::array<std::pair<const char*, KeyAction>, KeyboardButtonMap::kActionCount> kKeyActionNames = {{
+                {"up",    KeyAction::Up},
+                {"down",  KeyAction::Down},
+                {"left",  KeyAction::Left},
+                {"right", KeyAction::Right},
+                {"lp",    KeyAction::Lp},
+                {"mp",    KeyAction::Mp},
+                {"hp",    KeyAction::Hp},
+                {"lk",    KeyAction::Lk},
+                {"mk",    KeyAction::Mk},
+                {"hk",    KeyAction::Hk},
+                {"a1",    KeyAction::Assist1},
+                {"a2",    KeyAction::Assist2},
+                {"start", KeyAction::Start},
+                {"coin",  KeyAction::Coin},
+            }};
+            for (std::size_t p = 0; p < 2u; ++p) {
+                for (const auto& [ak, act] : kKeyActionNames) {
+                    ofs << "p" << (p + 1u) << "_key_" << ak << "="
+                        << key_scancode_name(cfg.key_maps[p].get(act)) << "\n";
                 }
             }
             if (!ofs) return false;
@@ -758,11 +806,13 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             cfg.swap_pads = !cfg.swap_pads;
             return MenuAction::SettingsChanged;
 
-        case 9: // Button Config Sub-Menu (P1 / P2)
+        case 9: // Button Config Sub-Menu (P1 / P2 Gamepad & Keyboard)
             if (dir == 0) {
                 in_btn_config_ = true;
                 capturing_ = false;
+                btn_is_keyboard_ = default_btn_keyboard_;
                 btn_selected_ = 0;
+                btn_scroll_ = 0;
             }
             return MenuAction::None;
 
@@ -871,35 +921,55 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
 }
 
 MenuAction OverlayMenu::activate_or_adjust_btn_config(int item, int dir, RuntimeConfig& cfg) noexcept {
-    if (item == 0) { // Player selector (P1 / P2)
-        btn_player_ = 1 - (btn_player_ & 1);
+    if (item == 0) { // Target selector: P1 PAD -> P2 PAD -> P1 KEY -> P2 KEY
+        const int cur_target = (btn_is_keyboard_ ? 2 : 0) + (btn_player_ & 1);
+        const int step = (dir < 0) ? -1 : 1;
+        const int next_target = (cur_target + step + 4) % 4;
+        btn_is_keyboard_ = (next_target >= 2);
+        btn_player_ = next_target & 1;
+        btn_scroll_ = 0;
         return MenuAction::None;
     }
-    if (item >= 1 && item <= 10) {
-        const auto act = static_cast<GameButtonAction>(item - 1);
+
+    const int action_count = btn_is_keyboard_
+        ? static_cast<int>(KeyboardButtonMap::kActionCount)
+        : static_cast<int>(GamepadButtonMap::kActionCount);
+    const int reset_row = 1 + action_count;
+    const int back_row  = 2 + action_count;
+
+    if (item >= 1 && item <= action_count) {
         if (dir == 0) {
             capturing_ = true;
             capture_timeout_ = kCaptureTimeoutFrames;
             return MenuAction::None;
         }
-        // Left/Right cycles physical PadControl manually (works even without controller plugged in)
-        constexpr int kCtrlCount = static_cast<int>(PadControl::R3) + 1;
-        const int cur = static_cast<int>(cfg.pad_maps[static_cast<std::size_t>(btn_player_)].get(act));
-        int next = (cur + dir) % kCtrlCount;
-        if (next < 0) next += kCtrlCount;
-        cfg.pad_maps[static_cast<std::size_t>(btn_player_)].bind_with_swap(act, static_cast<PadControl>(next));
-        return MenuAction::SettingsChanged;
+        if (!btn_is_keyboard_) {
+            // Left/Right cycles physical PadControl manually (works even without controller plugged in)
+            const auto act = static_cast<GameButtonAction>(item - 1);
+            constexpr int kCtrlCount = static_cast<int>(PadControl::R3) + 1;
+            const int cur = static_cast<int>(cfg.pad_maps[static_cast<std::size_t>(btn_player_)].get(act));
+            int next = (cur + dir) % kCtrlCount;
+            if (next < 0) next += kCtrlCount;
+            cfg.pad_maps[static_cast<std::size_t>(btn_player_)].bind_with_swap(act, static_cast<PadControl>(next));
+            return MenuAction::SettingsChanged;
+        }
+        return MenuAction::None;
     }
-    if (item == 11) { // Reset Defaults
+    if (item == reset_row) { // Reset Defaults
         if (dir == 0) {
             const auto& ls = ui_str(cfg.language);
-            cfg.pad_maps[static_cast<std::size_t>(btn_player_)] = GamepadButtonMap::default_capcom();
+            if (btn_is_keyboard_) {
+                cfg.key_maps[static_cast<std::size_t>(btn_player_)] =
+                    (btn_player_ == 0) ? KeyboardButtonMap::default_p1() : KeyboardButtonMap::default_p2();
+            } else {
+                cfg.pad_maps[static_cast<std::size_t>(btn_player_)] = GamepadButtonMap::default_capcom();
+            }
             set_toast(btn_player_ == 0 ? ls.toast_p1_reset : ls.toast_p2_reset);
             return MenuAction::SettingsChanged;
         }
         return MenuAction::None;
     }
-    if (item == 12) { // Back to Main Menu
+    if (item == back_row) { // Back to Main Menu
         if (dir == 0) {
             in_btn_config_ = false;
             capturing_ = false;
@@ -935,7 +1005,8 @@ MenuAction OverlayMenu::update_menu_input(
     bool key_confirm,
     bool key_cancel,
     RuntimeConfig& cfg,
-    PadControl captured_ctrl) noexcept {
+    PadControl captured_ctrl,
+    int captured_scancode) noexcept {
     if (!open_) return MenuAction::None;
 
     const bool start_now = inp.p1.start || inp.p2.start;
@@ -955,7 +1026,7 @@ MenuAction OverlayMenu::update_menu_input(
     // Gamepad B(MK) / Back(Coin) OR Keyboard ESC = Cancel/Resume
     const bool cancel  = key_cancel || inp.p1.mk || inp.p2.mk;
 
-    // Interactive Button Capture mode ("PRESS BUTTON...")
+    // Interactive Button / Key Capture mode ("PRESS BUTTON..." / "PRESS KEY...")
     if (in_btn_config_ && capturing_) {
         const auto& ls = ui_str(cfg.language);
         MenuAction action = MenuAction::None;
@@ -963,7 +1034,15 @@ MenuAction OverlayMenu::update_menu_input(
             capturing_ = false;
             capture_timeout_ = 0;
             set_toast(ls.toast_cap_cancel);
-        } else if (captured_ctrl != PadControl::None) {
+        } else if (btn_is_keyboard_ && captured_scancode > 0) {
+            const auto act = static_cast<KeyAction>(
+                std::clamp(btn_selected_ - 1, 0, static_cast<int>(KeyboardButtonMap::kActionCount) - 1));
+            cfg.key_maps[static_cast<std::size_t>(btn_player_)].bind_with_swap(act, captured_scancode);
+            capturing_ = false;
+            capture_timeout_ = 0;
+            set_toast(std::string(ls.toast_bound_prefix) + key_scancode_name(captured_scancode));
+            action = MenuAction::SettingsChanged;
+        } else if (!btn_is_keyboard_ && captured_ctrl != PadControl::None) {
             const auto act = static_cast<GameButtonAction>(std::clamp(btn_selected_ - 1, 0, 9));
             cfg.pad_maps[static_cast<std::size_t>(btn_player_)].bind_with_swap(act, captured_ctrl);
             capturing_ = false;
@@ -1013,13 +1092,14 @@ MenuAction OverlayMenu::update_menu_input(
             action = activate_or_adjust_patch_menu(patch_selected_, 0, cfg);
         }
     } else if (in_btn_config_) {
+        const int btn_total = btn_config_item_count();
         if (edge(cancel, prev_cancel_)) {
             in_btn_config_ = false;
             capturing_ = false;
         } else if (move_up) {
-            btn_selected_ = (btn_selected_ + kBtnConfigItemCount - 1) % kBtnConfigItemCount;
+            btn_selected_ = (btn_selected_ + btn_total - 1) % btn_total;
         } else if (move_down) {
-            btn_selected_ = (btn_selected_ + 1) % kBtnConfigItemCount;
+            btn_selected_ = (btn_selected_ + 1) % btn_total;
         } else if (edge(left, prev_left_)) {
             action = activate_or_adjust_btn_config(btn_selected_, -1, cfg);
         } else if (edge(right, prev_right_)) {
@@ -1133,48 +1213,107 @@ void OverlayMenu::render_rgba(
         return;
     }
     if (in_btn_config_) {
-        draw_text(out_rgba, W, H, px + 14, py + 5,
-                  btn_player_ == 0 ? ls.header_btn_p1 : ls.header_btn_p2,
-                  Color{255, 224, 72, 255});
+        const bool is_pt = (cfg.language == UiLanguage::Portuguese);
+        const bool is_es = (cfg.language == UiLanguage::Spanish);
+        const char* hdr = nullptr;
+        if (btn_is_keyboard_) {
+            if (is_pt)      hdr = (btn_player_ == 0) ? "CONTROLES TECLADO - P1" : "CONTROLES TECLADO - P2";
+            else if (is_es) hdr = (btn_player_ == 0) ? "CONTROLES TECLADO - P1" : "CONTROLES TECLADO - P2";
+            else            hdr = (btn_player_ == 0) ? "KEYBOARD CONTROLS - P1" : "KEYBOARD CONTROLS - P2";
+        } else {
+            hdr = (btn_player_ == 0) ? ls.header_btn_p1 : ls.header_btn_p2;
+        }
+        draw_text(out_rgba, W, H, px + 14, py + 5, hdr, Color{255, 224, 72, 255});
 
-        const auto& bmap = cfg.pad_maps[static_cast<std::size_t>(btn_player_)];
         struct BtnRow {
             const char* label;
             std::string value;
         };
-        auto fmt_bind = [&](int row_idx, GameButtonAction act) -> std::string {
-            if (capturing_ && btn_selected_ == row_idx) {
-                return ls.press_btn_prompt;
-            }
-            return std::string("< ") + pad_control_name(bmap.get(act)) + " >";
-        };
-        const std::array<BtnRow, kBtnConfigItemCount> brows = {{
-            {ls.b_edit_player, btn_player_ == 0 ? ls.b_player1 : ls.b_player2},
-            {ls.b_lp,          fmt_bind(1,  GameButtonAction::Lp)},
-            {ls.b_mp,          fmt_bind(2,  GameButtonAction::Mp)},
-            {ls.b_hp,          fmt_bind(3,  GameButtonAction::Hp)},
-            {ls.b_lk,          fmt_bind(4,  GameButtonAction::Lk)},
-            {ls.b_mk,          fmt_bind(5,  GameButtonAction::Mk)},
-            {ls.b_hk,          fmt_bind(6,  GameButtonAction::Hk)},
-            {ls.b_a1,          fmt_bind(7,  GameButtonAction::Assist1)},
-            {ls.b_a2,          fmt_bind(8,  GameButtonAction::Assist2)},
-            {ls.b_start,       fmt_bind(9,  GameButtonAction::Start)},
-            {ls.b_coin,        fmt_bind(10, GameButtonAction::Coin)},
-            {ls.b_reset,       "CAPCOM 6-BTN"},
-            {ls.b_back,        ""},
-        }};
+        std::vector<BtnRow> brows;
+        brows.reserve(static_cast<std::size_t>(btn_config_item_count()));
+
+        const char* target_val = nullptr;
+        if (btn_is_keyboard_) {
+            if (is_pt || is_es) target_val = (btn_player_ == 0) ? "< P1 TECLADO >" : "< P2 TECLADO >";
+            else                target_val = (btn_player_ == 0) ? "< P1 KEYBOARD >" : "< P2 KEYBOARD >";
+        } else {
+            target_val = (btn_player_ == 0) ? "< P1 GAMEPAD >" : "< P2 GAMEPAD >";
+        }
+        brows.push_back({ls.b_edit_player, target_val});
+
+        if (btn_is_keyboard_) {
+            const auto& kmap = cfg.key_maps[static_cast<std::size_t>(btn_player_)];
+            const char* key_prompt = is_pt ? "[ APERTE TECLA... ]"
+                                   : is_es ? "[ PULSA TECLA... ]"
+                                           : "[ PRESS KEY... ]";
+            auto fmt_key = [&](int row_idx, KeyAction act) -> std::string {
+                if (capturing_ && btn_selected_ == row_idx) {
+                    return key_prompt;
+                }
+                return std::string("< ") + key_scancode_name(kmap.get(act)) + " >";
+            };
+            const char* lbl_up    = is_pt ? "CIMA (UP)"    : is_es ? "ARRIBA (UP)"   : "UP";
+            const char* lbl_down  = is_pt ? "BAIXO (DOWN)" : is_es ? "ABAJO (DOWN)"  : "DOWN";
+            const char* lbl_left  = is_pt ? "ESQ (LEFT)"   : is_es ? "IZQ (LEFT)"    : "LEFT";
+            const char* lbl_right = is_pt ? "DIR (RIGHT)"  : is_es ? "DER (RIGHT)"   : "RIGHT";
+            brows.push_back({lbl_up,    fmt_key(1,  KeyAction::Up)});
+            brows.push_back({lbl_down,  fmt_key(2,  KeyAction::Down)});
+            brows.push_back({lbl_left,  fmt_key(3,  KeyAction::Left)});
+            brows.push_back({lbl_right, fmt_key(4,  KeyAction::Right)});
+            brows.push_back({ls.b_lp,   fmt_key(5,  KeyAction::Lp)});
+            brows.push_back({ls.b_mp,   fmt_key(6,  KeyAction::Mp)});
+            brows.push_back({ls.b_hp,   fmt_key(7,  KeyAction::Hp)});
+            brows.push_back({ls.b_lk,   fmt_key(8,  KeyAction::Lk)});
+            brows.push_back({ls.b_mk,   fmt_key(9,  KeyAction::Mk)});
+            brows.push_back({ls.b_hk,   fmt_key(10, KeyAction::Hk)});
+            brows.push_back({ls.b_a1,   fmt_key(11, KeyAction::Assist1)});
+            brows.push_back({ls.b_a2,   fmt_key(12, KeyAction::Assist2)});
+            brows.push_back({ls.b_start,fmt_key(13, KeyAction::Start)});
+            brows.push_back({ls.b_coin, fmt_key(14, KeyAction::Coin)});
+            brows.push_back({ls.b_reset, (btn_player_ == 0) ? "WASD+JKL" : "ARROWS+KP"});
+            brows.push_back({ls.b_back, ""});
+        } else {
+            const auto& bmap = cfg.pad_maps[static_cast<std::size_t>(btn_player_)];
+            auto fmt_bind = [&](int row_idx, GameButtonAction act) -> std::string {
+                if (capturing_ && btn_selected_ == row_idx) {
+                    return ls.press_btn_prompt;
+                }
+                return std::string("< ") + pad_control_name(bmap.get(act)) + " >";
+            };
+            brows.push_back({ls.b_lp,    fmt_bind(1,  GameButtonAction::Lp)});
+            brows.push_back({ls.b_mp,    fmt_bind(2,  GameButtonAction::Mp)});
+            brows.push_back({ls.b_hp,    fmt_bind(3,  GameButtonAction::Hp)});
+            brows.push_back({ls.b_lk,    fmt_bind(4,  GameButtonAction::Lk)});
+            brows.push_back({ls.b_mk,    fmt_bind(5,  GameButtonAction::Mk)});
+            brows.push_back({ls.b_hk,    fmt_bind(6,  GameButtonAction::Hk)});
+            brows.push_back({ls.b_a1,    fmt_bind(7,  GameButtonAction::Assist1)});
+            brows.push_back({ls.b_a2,    fmt_bind(8,  GameButtonAction::Assist2)});
+            brows.push_back({ls.b_start, fmt_bind(9,  GameButtonAction::Start)});
+            brows.push_back({ls.b_coin,  fmt_bind(10, GameButtonAction::Coin)});
+            brows.push_back({ls.b_reset, "CAPCOM 6-BTN"});
+            brows.push_back({ls.b_back,  ""});
+        }
+
+        const int total_rows = static_cast<int>(brows.size());
+        const int vis_rows = std::min(total_rows, kBtnVisibleRows);
+        const int max_scroll = std::max(0, total_rows - vis_rows);
+        if (btn_selected_ < btn_scroll_) btn_scroll_ = btn_selected_;
+        if (btn_selected_ >= btn_scroll_ + vis_rows) btn_scroll_ = btn_selected_ - vis_rows + 1;
+        btn_scroll_ = std::clamp(btn_scroll_, 0, max_scroll);
 
         const int list_y = py + 20;
         const int row_h = 13;
-        for (int i = 0; i < kBtnConfigItemCount; ++i) {
-            const int ry = list_y + i * row_h;
+        const int list_w = (max_scroll > 0) ? (pw - 18) : (pw - 12);
+        for (int vis = 0; vis < vis_rows; ++vis) {
+            const int i = btn_scroll_ + vis;
+            const int ry = list_y + vis * row_h;
             const bool sel = (i == btn_selected_);
             const bool is_cap = (sel && capturing_);
             if (sel) {
                 const Color bg = is_cap ? Color{148, 86, 18, 235} : Color{38, 92, 168, 225};
                 const Color br = is_cap ? Color{255, 110, 64, 255} : Color{255, 224, 72, 230};
-                fill_rect(out_rgba, W, H, px + 6, ry - 1, pw - 12, row_h - 1, bg);
-                stroke_rect(out_rgba, W, H, px + 6, ry - 1, pw - 12, row_h - 1, br);
+                fill_rect(out_rgba, W, H, px + 6, ry - 1, list_w, row_h - 1, bg);
+                stroke_rect(out_rgba, W, H, px + 6, ry - 1, list_w, row_h - 1, br);
             }
             const Color lbl_col = sel ? Color{255, 240, 110, 255} : Color{216, 228, 248, 255};
             const Color val_col = is_cap ? Color{255, 255, 120, 255}
@@ -1185,15 +1324,29 @@ void OverlayMenu::render_rgba(
             draw_text(out_rgba, W, H, px + 20, ry + 2, brows[static_cast<std::size_t>(i)].label, lbl_col);
             if (!brows[static_cast<std::size_t>(i)].value.empty()) {
                 const auto& val = brows[static_cast<std::size_t>(i)].value;
-                const int vx = px + pw - 14 - static_cast<int>(val.size()) * 8;
+                const int vx = px + 6 + list_w - 8 - static_cast<int>(val.size()) * 8;
                 draw_text(out_rgba, W, H, vx, ry + 2, val, val_col);
             }
+        }
+        if (max_scroll > 0) {
+            const int sb_x = px + pw - 9;
+            const int sb_y = list_y;
+            const int sb_h = vis_rows * row_h - 2;
+            fill_rect(out_rgba, W, H, sb_x, sb_y, 3, sb_h, Color{24, 36, 62, 220});
+            const int thumb_h = std::max(14, (sb_h * vis_rows) / total_rows);
+            const int thumb_y = sb_y + ((sb_h - thumb_h) * btn_scroll_) / max_scroll;
+            fill_rect(out_rgba, W, H, sb_x, thumb_y, 3, thumb_h, Color{255, 224, 72, 235});
         }
 
         fill_rect(out_rgba, W, H, px + 3, py + ph - 17, pw - 6, 14, Color{10, 16, 32, 235});
         if (capturing_) {
+            const char* cap_footer = btn_is_keyboard_
+                ? (is_pt ? "APERTE QUALQUER TECLA  (ESC=CANCELAR)"
+                 : is_es ? "PULSA CUALQUIER TECLA  (ESC=CANCELAR)"
+                         : "PRESS ANY KEY TO BIND  (ESC=CANCEL)")
+                : ls.footer_capture;
             draw_text(out_rgba, W, H, px + 10, py + ph - 14,
-                      ls.footer_capture, Color{255, 224, 96, 255});
+                      cap_footer, Color{255, 224, 96, 255});
         } else if (toast_timer_ > 0 && !toast_msg_.empty()) {
             --toast_timer_;
             draw_text(out_rgba, W, H, px + 10, py + ph - 14, toast_msg_, Color{110, 255, 148, 255});

@@ -644,7 +644,7 @@ int test_gamepad_and_2p_input() {
         CHECK(rgba[3] > 0u); // Non-transparent backdrop
     }
 
-    // Config INI save -> load roundtrip (including language=pt)
+    // Config INI save -> load roundtrip (including language=pt and custom keyboard bindings)
     cfg.crt_mode = hal::CrtMode::CrtCabinet;
     cfg.aspect_mode = hal::AspectMode::Arcade4x3;
     cfg.widescreen = true;
@@ -653,6 +653,13 @@ int test_gamepad_and_2p_input() {
     cfg.secret_roster = false;
     cfg.secret_boost = false;
     cfg.parry_mode = hal::ParryMode::Easy;
+    cfg.key_maps[0].bind_with_swap(hal::KeyAction::Lp, 29); // Z (scancode 29)
+    cfg.key_maps[0].bind_with_swap(hal::KeyAction::Mp, 27); // X (scancode 27)
+    cfg.key_maps[1].bind_with_swap(hal::KeyAction::Up, 12); // I (scancode 12)
+    CHECK(hal::key_scancode_name(29) == "Z");
+    CHECK(hal::parse_key_scancode("Z", 0) == 29);
+    CHECK(hal::parse_key_scancode("KP4", 0) == 92);
+    CHECK(hal::parse_key_scancode("LSHIFT", 0) == 225);
     const std::filesystem::path tmp_ini = "/tmp/xmvsf_test_cfg.ini";
     CHECK(hal::save_runtime_config(tmp_ini, cfg));
     hal::RuntimeConfig loaded{};
@@ -663,8 +670,43 @@ int test_gamepad_and_2p_input() {
     CHECK(loaded.aspect_mode == hal::AspectMode::Arcade4x3);
     CHECK(loaded.widescreen && loaded.free_play && loaded.audio_muted && !loaded.fullscreen);
     CHECK(!loaded.secret_roster && !loaded.secret_boost && loaded.parry_mode == hal::ParryMode::Easy);
+    CHECK(loaded.key_maps[0].get(hal::KeyAction::Lp) == 29);
+    CHECK(loaded.key_maps[0].get(hal::KeyAction::Mp) == 27);
+    CHECK(loaded.key_maps[1].get(hal::KeyAction::Up) == 12);
     std::error_code ec;
     std::filesystem::remove(tmp_ini, ec);
+
+    // Interactive Keyboard Remapping via OverlayMenu (defaulting to Keyboard when no gamepad is present)
+    {
+        hal::OverlayMenu kmenu;
+        kmenu.set_default_controls_keyboard(true);
+        kmenu.open();
+        hal::InputState neutral{};
+        (void)kmenu.update_menu_input(neutral, false, false, cfg); // Release initial open() latch
+        // Navigate down 9 times to item 9 (Button Config)
+        for (int i = 0; i < 9; ++i) {
+            hal::InputState dn{};
+            dn.p1.down = true;
+            (void)kmenu.update_menu_input(dn, false, false, cfg);
+            (void)kmenu.update_menu_input(neutral, false, false, cfg);
+        }
+        // Enter Controls submenu (opens directly on P1 KEYBOARD)
+        (void)kmenu.update_menu_input(neutral, true, false, cfg);
+        (void)kmenu.update_menu_input(neutral, false, false, cfg);
+        CHECK(kmenu.is_in_button_config());
+        // Move down 1 row (to KeyAction::Up) and press confirm to start key capture
+        hal::InputState dn{};
+        dn.p1.down = true;
+        (void)kmenu.update_menu_input(dn, false, false, cfg);
+        (void)kmenu.update_menu_input(neutral, false, false, cfg);
+        (void)kmenu.update_menu_input(neutral, true, false, cfg);
+        CHECK(kmenu.is_capturing_key());
+        // Press scancode 82 (UP arrow) -> binds KeyAction::Up = 82 and emits SettingsChanged
+        const auto act = kmenu.update_menu_input(neutral, false, false, cfg, hal::PadControl::None, 82);
+        CHECK(act == hal::MenuAction::SettingsChanged);
+        CHECK(!kmenu.is_capturing_key());
+        CHECK(cfg.key_maps[0].get(hal::KeyAction::Up) == 82);
+    }
     return 0;
 }
 

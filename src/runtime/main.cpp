@@ -607,6 +607,8 @@ int main(int argc, char** argv) {
         input_mgr.set_assist_buttons_enabled(rt_cfg.team_mode == hal::TeamMode::Mvc2_3v3);
         input_mgr.set_button_map(0, rt_cfg.pad_maps[0]);
         input_mgr.set_button_map(1, rt_cfg.pad_maps[1]);
+        input_mgr.set_keyboard_map(0, rt_cfg.key_maps[0]);
+        input_mgr.set_keyboard_map(1, rt_cfg.key_maps[1]);
         {
             std::string input_err;
             if (!input_mgr.init(input_err)) {
@@ -696,6 +698,8 @@ int main(int argc, char** argv) {
             input_mgr.set_assist_buttons_enabled(rt_cfg.team_mode == hal::TeamMode::Mvc2_3v3);
             input_mgr.set_button_map(0, rt_cfg.pad_maps[0]);
             input_mgr.set_button_map(1, rt_cfg.pad_maps[1]);
+            input_mgr.set_keyboard_map(0, rt_cfg.key_maps[0]);
+            input_mgr.set_keyboard_map(1, rt_cfg.key_maps[1]);
             secret_roster.set_enabled(rt_cfg.secret_roster);
             secret_roster.set_boost_enabled(rt_cfg.secret_boost);
             parry_sys.set_mode(rt_cfg.parry_mode);
@@ -736,6 +740,7 @@ int main(int argc, char** argv) {
                 next_frame += frame_duration;
                 bool key_confirm = false;
                 bool key_cancel = false;
+                int captured_scancode = 0;
 
                 SDL_Event ev{};
                 while (SDL_PollEvent(&ev)) {
@@ -744,7 +749,16 @@ int main(int argc, char** argv) {
                     else if (ev.type == SDL_KEYDOWN) {
                         const bool alt_held = (ev.key.keysym.mod & KMOD_ALT) != 0;
                         const SDL_Keycode sym = ev.key.keysym.sym;
-                        if (sym == SDLK_TAB) {
+                        if (menu.is_capturing_key()) {
+                            if (ev.key.repeat == 0) {
+                                if (sym == SDLK_ESCAPE) {
+                                    key_cancel = true;
+                                } else if (sym != SDLK_TAB) {
+                                    captured_scancode = static_cast<int>(ev.key.keysym.scancode);
+                                }
+                            }
+                        } else if (sym == SDLK_TAB) {
+                            menu.set_default_controls_keyboard(!input_mgr.has_any_gamepad());
                             menu.toggle();
                             if (audio_active) audio_sys.set_sdl_paused(menu.is_open());
                         } else if (sym == SDLK_F11 ||
@@ -878,11 +892,13 @@ int main(int argc, char** argv) {
                 input_mgr.poll(bus.input());
 
                 if (menu.is_open()) {
+                    menu.set_default_controls_keyboard(!input_mgr.has_any_gamepad());
                     const bool was_capturing = menu.is_capturing_button();
                     const hal::PadControl captured = was_capturing
                         ? input_mgr.poll_pressed_control(menu.button_config_player())
                         : hal::PadControl::None;
-                    const hal::MenuAction act = menu.update_menu_input(bus.input(), key_confirm, key_cancel, rt_cfg, captured);
+                    const hal::MenuAction act = menu.update_menu_input(
+                        bus.input(), key_confirm, key_cancel, rt_cfg, captured, captured_scancode);
                     if (!was_capturing && menu.is_capturing_button()) {
                         input_mgr.begin_button_capture(menu.button_config_player());
                     }

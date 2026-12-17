@@ -53,6 +53,123 @@ PadControl parse_pad_control(std::string_view name, PadControl fallback) noexcep
     return fallback;
 }
 
+std::string key_scancode_name(int scancode) {
+    if (scancode <= 0 || scancode >= static_cast<int>(SDL_NUM_SCANCODES)) {
+        return "NONE";
+    }
+    switch (static_cast<SDL_Scancode>(scancode)) {
+        case SDL_SCANCODE_UP:        return "UP";
+        case SDL_SCANCODE_DOWN:      return "DOWN";
+        case SDL_SCANCODE_LEFT:      return "LEFT";
+        case SDL_SCANCODE_RIGHT:     return "RIGHT";
+        case SDL_SCANCODE_SPACE:     return "SPACE";
+        case SDL_SCANCODE_RETURN:    return "ENTER";
+        case SDL_SCANCODE_KP_ENTER:  return "KPENTER";
+        case SDL_SCANCODE_BACKSPACE: return "BKSP";
+        case SDL_SCANCODE_LSHIFT:    return "LSHIFT";
+        case SDL_SCANCODE_RSHIFT:    return "RSHIFT";
+        case SDL_SCANCODE_LCTRL:     return "LCTRL";
+        case SDL_SCANCODE_RCTRL:     return "RCTRL";
+        case SDL_SCANCODE_LALT:      return "LALT";
+        case SDL_SCANCODE_RALT:      return "RALT";
+        case SDL_SCANCODE_KP_0:      return "KP0";
+        case SDL_SCANCODE_KP_1:      return "KP1";
+        case SDL_SCANCODE_KP_2:      return "KP2";
+        case SDL_SCANCODE_KP_3:      return "KP3";
+        case SDL_SCANCODE_KP_4:      return "KP4";
+        case SDL_SCANCODE_KP_5:      return "KP5";
+        case SDL_SCANCODE_KP_6:      return "KP6";
+        case SDL_SCANCODE_KP_7:      return "KP7";
+        case SDL_SCANCODE_KP_8:      return "KP8";
+        case SDL_SCANCODE_KP_9:      return "KP9";
+        case SDL_SCANCODE_KP_PERIOD: return "KP.";
+        case SDL_SCANCODE_KP_PLUS:   return "KP+";
+        case SDL_SCANCODE_KP_MINUS:  return "KP-";
+        case SDL_SCANCODE_COMMA:     return ",";
+        case SDL_SCANCODE_PERIOD:    return ".";
+        case SDL_SCANCODE_SLASH:     return "/";
+        case SDL_SCANCODE_SEMICOLON: return ";";
+        case SDL_SCANCODE_APOSTROPHE:return "'";
+        case SDL_SCANCODE_LEFTBRACKET:  return "[";
+        case SDL_SCANCODE_RIGHTBRACKET: return "]";
+        case SDL_SCANCODE_MINUS:     return "-";
+        case SDL_SCANCODE_EQUALS:    return "=";
+        default: break;
+    }
+    const char* raw = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode));
+    if (!raw || raw[0] == '\0') {
+        char buf[16]{};
+        std::snprintf(buf, sizeof(buf), "SC%d", scancode);
+        return buf;
+    }
+    std::string s(raw);
+    for (char& ch : s) {
+        ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    }
+    if (s.size() > 8u) {
+        s.resize(8u);
+    }
+    return s;
+}
+
+int parse_key_scancode(std::string_view name, int fallback) noexcept {
+    if (name.empty()) return fallback;
+    std::string u;
+    u.reserve(name.size());
+    for (char ch : name) {
+        u.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+    }
+    if (u == "NONE" || u == "0") return 0;
+    if (u == "UP")      return SDL_SCANCODE_UP;
+    if (u == "DOWN")    return SDL_SCANCODE_DOWN;
+    if (u == "LEFT")    return SDL_SCANCODE_LEFT;
+    if (u == "RIGHT")   return SDL_SCANCODE_RIGHT;
+    if (u == "SPACE")   return SDL_SCANCODE_SPACE;
+    if (u == "ENTER" || u == "RETURN") return SDL_SCANCODE_RETURN;
+    if (u == "KPENTER") return SDL_SCANCODE_KP_ENTER;
+    if (u == "BKSP" || u == "BACKSPACE") return SDL_SCANCODE_BACKSPACE;
+    if (u == "LSHIFT")  return SDL_SCANCODE_LSHIFT;
+    if (u == "RSHIFT")  return SDL_SCANCODE_RSHIFT;
+    if (u == "LCTRL")   return SDL_SCANCODE_LCTRL;
+    if (u == "RCTRL")   return SDL_SCANCODE_RCTRL;
+    if (u == "LALT")    return SDL_SCANCODE_LALT;
+    if (u == "RALT")    return SDL_SCANCODE_RALT;
+    if (u == "KP0")     return SDL_SCANCODE_KP_0;
+    if (u == "KP1")     return SDL_SCANCODE_KP_1;
+    if (u == "KP2")     return SDL_SCANCODE_KP_2;
+    if (u == "KP3")     return SDL_SCANCODE_KP_3;
+    if (u == "KP4")     return SDL_SCANCODE_KP_4;
+    if (u == "KP5")     return SDL_SCANCODE_KP_5;
+    if (u == "KP6")     return SDL_SCANCODE_KP_6;
+    if (u == "KP7")     return SDL_SCANCODE_KP_7;
+    if (u == "KP8")     return SDL_SCANCODE_KP_8;
+    if (u == "KP9")     return SDL_SCANCODE_KP_9;
+    if (u == "KP.")     return SDL_SCANCODE_KP_PERIOD;
+    if (u == "KP+")     return SDL_SCANCODE_KP_PLUS;
+    if (u == "KP-")     return SDL_SCANCODE_KP_MINUS;
+    if (u == ",")       return SDL_SCANCODE_COMMA;
+    if (u == ".")       return SDL_SCANCODE_PERIOD;
+    if (u == "/")       return SDL_SCANCODE_SLASH;
+    if (u == ";")       return SDL_SCANCODE_SEMICOLON;
+    if (u == "'")       return SDL_SCANCODE_APOSTROPHE;
+    if (u == "[")       return SDL_SCANCODE_LEFTBRACKET;
+    if (u == "]")       return SDL_SCANCODE_RIGHTBRACKET;
+    if (u == "-")       return SDL_SCANCODE_MINUS;
+    if (u == "=")       return SDL_SCANCODE_EQUALS;
+    if (u.size() > 2u && u[0] == 'S' && u[1] == 'C') {
+        int val = 0;
+        if (std::sscanf(u.c_str() + 2, "%d", &val) == 1 &&
+            val > 0 && val < static_cast<int>(SDL_NUM_SCANCODES)) {
+            return val;
+        }
+    }
+    const SDL_Scancode sc = SDL_GetScancodeFromName(u.c_str());
+    if (sc != SDL_SCANCODE_UNKNOWN) {
+        return static_cast<int>(sc);
+    }
+    return fallback;
+}
+
 bool is_pad_control_pressed(
     const GamepadSnapshot& pad,
     PadControl ctrl,
@@ -396,44 +513,34 @@ void InputManager::poll(InputState& out_input) noexcept {
     PlayerInput p1{};
     PlayerInput p2{};
 
-    // 1. 2-Player Keyboard Controls (active whenever SDL video/keyboard is active)
-    const Uint8* ks = SDL_GetKeyboardState(nullptr);
-    if (ks) {
-        // Player 1 Keyboard: WASD + J/K/L (Punches) + U/I/O (Kicks) + 5 (Coin) + 1 (Start)
-        p1.up    = ks[SDL_SCANCODE_W] != 0;
-        p1.down  = ks[SDL_SCANCODE_S] != 0;
-        p1.left  = ks[SDL_SCANCODE_A] != 0;
-        p1.right = ks[SDL_SCANCODE_D] != 0;
-        p1.lp    = ks[SDL_SCANCODE_J] != 0;
-        p1.mp    = ks[SDL_SCANCODE_K] != 0;
-        p1.hp    = ks[SDL_SCANCODE_L] != 0;
-        p1.lk    = ks[SDL_SCANCODE_U] != 0;
-        p1.mk    = ks[SDL_SCANCODE_I] != 0;
-        p1.hk    = ks[SDL_SCANCODE_O] != 0;
-        p1.coin    = ks[SDL_SCANCODE_5] != 0;
-        p1.start   = ks[SDL_SCANCODE_1] != 0;
-        p1.assist1 = ks[SDL_SCANCODE_Q] != 0;
-        p1.assist2 = ks[SDL_SCANCODE_E] != 0;
+    // 1. 2-Player Keyboard Controls (remappable per player via Pause Menu -> Controls)
+    int num_keys = 0;
+    const Uint8* ks = SDL_GetKeyboardState(&num_keys);
+    if (ks && num_keys > 0) {
+        auto key_down = [&](int sc) noexcept -> bool {
+            return sc > 0 && sc < num_keys && ks[sc] != 0;
+        };
+        auto poll_kb = [&](const KeyboardButtonMap& km, PlayerInput& dst) noexcept {
+            dst.up      = key_down(km.get(KeyAction::Up));
+            dst.down    = key_down(km.get(KeyAction::Down));
+            dst.left    = key_down(km.get(KeyAction::Left));
+            dst.right   = key_down(km.get(KeyAction::Right));
+            dst.lp      = key_down(km.get(KeyAction::Lp));
+            dst.mp      = key_down(km.get(KeyAction::Mp));
+            dst.hp      = key_down(km.get(KeyAction::Hp));
+            dst.lk      = key_down(km.get(KeyAction::Lk));
+            dst.mk      = key_down(km.get(KeyAction::Mk));
+            dst.hk      = key_down(km.get(KeyAction::Hk));
+            dst.assist1 = key_down(km.get(KeyAction::Assist1));
+            dst.assist2 = key_down(km.get(KeyAction::Assist2));
+            dst.start   = key_down(km.get(KeyAction::Start));
+            dst.coin    = key_down(km.get(KeyAction::Coin));
+        };
+        poll_kb(key_maps_[0], p1);
+        poll_kb(key_maps_[1], p2);
 
-        // Player 2 Keyboard: Arrows + Numpad 4/5/6 (Punches) + Numpad 1/2/3 (Kicks) + 6 (Coin) + 2 (Start)
-        // Also supports Numpad 7/8/9 as alternative Punches and Numpad 0 / Period for Assist 1 / Assist 2
-        p2.up      = ks[SDL_SCANCODE_UP] != 0;
-        p2.down    = ks[SDL_SCANCODE_DOWN] != 0;
-        p2.left    = ks[SDL_SCANCODE_LEFT] != 0;
-        p2.right   = ks[SDL_SCANCODE_RIGHT] != 0;
-        p2.lp      = (ks[SDL_SCANCODE_KP_4] != 0) || (ks[SDL_SCANCODE_KP_7] != 0);
-        p2.mp      = (ks[SDL_SCANCODE_KP_5] != 0) || (ks[SDL_SCANCODE_KP_8] != 0);
-        p2.hp      = (ks[SDL_SCANCODE_KP_6] != 0) || (ks[SDL_SCANCODE_KP_9] != 0);
-        p2.lk      = ks[SDL_SCANCODE_KP_1] != 0;
-        p2.mk      = ks[SDL_SCANCODE_KP_2] != 0;
-        p2.hk      = ks[SDL_SCANCODE_KP_3] != 0;
-        p2.coin    = ks[SDL_SCANCODE_6] != 0;
-        p2.start   = ks[SDL_SCANCODE_2] != 0;
-        p2.assist1 = ks[SDL_SCANCODE_KP_0] != 0;
-        p2.assist2 = ks[SDL_SCANCODE_KP_PERIOD] != 0;
-
-        out_input.test    = ks[SDL_SCANCODE_F2] != 0;
-        out_input.service = ks[SDL_SCANCODE_9] != 0;
+        out_input.test    = key_down(SDL_SCANCODE_F2);
+        out_input.service = key_down(SDL_SCANCODE_9);
     }
 
     // 2. USB Gamepads / Arcade Fightsticks (OR-merged into P1 & P2)

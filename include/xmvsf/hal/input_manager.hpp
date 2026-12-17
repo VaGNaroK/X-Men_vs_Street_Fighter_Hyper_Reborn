@@ -118,6 +118,97 @@ struct GamepadButtonMap {
 
 [[nodiscard]] const char* pad_control_name(PadControl ctrl) noexcept;
 [[nodiscard]] PadControl parse_pad_control(std::string_view name, PadControl fallback = PadControl::None) noexcept;
+
+/// Remappable CPS-2 / MvC2 keyboard actions per player (directions + 6 buttons + macros + Start/Coin).
+enum class KeyAction : u8 {
+    Up = 0,
+    Down = 1,
+    Left = 2,
+    Right = 3,
+    Lp = 4,
+    Mp = 5,
+    Hp = 6,
+    Lk = 7,
+    Mk = 8,
+    Hk = 9,
+    Assist1 = 10,
+    Assist2 = 11,
+    Start = 12,
+    Coin = 13,
+    Count = 14,
+};
+
+/// Per-player Keyboard scancode mapping (SDL_Scancode values; host-only, zero rollback state impact).
+struct KeyboardButtonMap {
+    static constexpr std::size_t kActionCount = static_cast<std::size_t>(KeyAction::Count);
+    std::array<int, kActionCount> scancodes{};
+
+    // Standard SDL_Scancode integer values (layout-independent across OSes)
+    [[nodiscard]] static constexpr KeyboardButtonMap default_p1() noexcept {
+        return KeyboardButtonMap{{
+            26, // SDL_SCANCODE_W (Up)
+            22, // SDL_SCANCODE_S (Down)
+            4,  // SDL_SCANCODE_A (Left)
+            7,  // SDL_SCANCODE_D (Right)
+            13, // SDL_SCANCODE_J (LP)
+            14, // SDL_SCANCODE_K (MP)
+            15, // SDL_SCANCODE_L (HP)
+            24, // SDL_SCANCODE_U (LK)
+            12, // SDL_SCANCODE_I (MK)
+            18, // SDL_SCANCODE_O (HK)
+            20, // SDL_SCANCODE_Q (Assist1 / 3P)
+            8,  // SDL_SCANCODE_E (Assist2 / 3K)
+            30, // SDL_SCANCODE_1 (Start)
+            34, // SDL_SCANCODE_5 (Coin)
+        }};
+    }
+
+    [[nodiscard]] static constexpr KeyboardButtonMap default_p2() noexcept {
+        return KeyboardButtonMap{{
+            82, // SDL_SCANCODE_UP
+            81, // SDL_SCANCODE_DOWN
+            80, // SDL_SCANCODE_LEFT
+            79, // SDL_SCANCODE_RIGHT
+            92, // SDL_SCANCODE_KP_4 (LP)
+            93, // SDL_SCANCODE_KP_5 (MP)
+            94, // SDL_SCANCODE_KP_6 (HP)
+            89, // SDL_SCANCODE_KP_1 (LK)
+            90, // SDL_SCANCODE_KP_2 (MK)
+            91, // SDL_SCANCODE_KP_3 (HK)
+            98, // SDL_SCANCODE_KP_0 (Assist1 / 3P)
+            99, // SDL_SCANCODE_KP_PERIOD (Assist2 / 3K)
+            31, // SDL_SCANCODE_2 (Start)
+            35, // SDL_SCANCODE_6 (Coin)
+        }};
+    }
+
+    [[nodiscard]] constexpr int get(KeyAction act) const noexcept {
+        return scancodes[static_cast<std::size_t>(act)];
+    }
+
+    constexpr void set(KeyAction act, int scancode) noexcept {
+        scancodes[static_cast<std::size_t>(act)] = scancode;
+    }
+
+    /// Assigns `scancode` to `act`; if another action for the same player used it, swaps cleanly.
+    constexpr void bind_with_swap(KeyAction act, int scancode) noexcept {
+        const std::size_t dst = static_cast<std::size_t>(act);
+        if (scancode > 0) {
+            for (std::size_t i = 0; i < kActionCount; ++i) {
+                if (i != dst && scancodes[i] == scancode) {
+                    scancodes[i] = scancodes[dst];
+                    break;
+                }
+            }
+        }
+        scancodes[dst] = scancode;
+    }
+
+    [[nodiscard]] bool operator==(const KeyboardButtonMap&) const noexcept = default;
+};
+
+[[nodiscard]] std::string key_scancode_name(int scancode);
+[[nodiscard]] int parse_key_scancode(std::string_view name, int fallback = 0) noexcept;
 [[nodiscard]] bool is_pad_control_pressed(
     const GamepadSnapshot& pad,
     PadControl ctrl,
@@ -181,6 +272,17 @@ public:
         return button_maps_[static_cast<std::size_t>(player_idx & 1)];
     }
 
+    void set_keyboard_map(int player_idx, const KeyboardButtonMap& map) noexcept {
+        key_maps_[static_cast<std::size_t>(player_idx & 1)] = map;
+    }
+    [[nodiscard]] const KeyboardButtonMap& keyboard_map(int player_idx) const noexcept {
+        return key_maps_[static_cast<std::size_t>(player_idx & 1)];
+    }
+
+    [[nodiscard]] bool has_any_gamepad() const noexcept {
+        return connected_count() > 0u;
+    }
+
     /// Resets edge-detection baseline before entering interactive button capture mode.
     void begin_button_capture(int player_idx) noexcept;
 
@@ -212,6 +314,10 @@ private:
     std::array<GamepadButtonMap, kMaxSlots> button_maps_{
         GamepadButtonMap::default_capcom(),
         GamepadButtonMap::default_capcom()
+    };
+    std::array<KeyboardButtonMap, kMaxSlots> key_maps_{
+        KeyboardButtonMap::default_p1(),
+        KeyboardButtonMap::default_p2()
     };
     std::array<u16, kMaxSlots> capture_prev_mask_{0u, 0u};
     bool initialized_ = false;
