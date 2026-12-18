@@ -5,6 +5,33 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.6] — 2026-12-17
+
+### Adicionado
+- **Relatório de Bug & Envio Automático de `runtime_new_seeds.txt` em 1 clique no Launcher (`tools/xmvsf_launcher.py`):**
+  - Clicar em **Reportar Bug (GitHub)** agora coleta automaticamente o diagnóstico técnico Clean-Room (ambiente, backend de vídeo detectado `OpenGL 3.3/3.1/3.0/SDL_Renderer`, cascata de fallback, telemetria `[NativeStats]`, erros/avisos extraídos do `last_runtime.log`, `xmvsf_config.ini` sanitizado e seeds únicos de `runtime_new_seeds.txt`).
+  - Upload automático em segundo plano via cascata HTTPS sem chave de API (**`dpaste.com`** → **`dpaste.org`** → **`paste.c-net.org`**) para o `runtime_new_seeds.txt` completo e logs longos (incluindo link `raw`), mantendo a Issue do GitHub limpa e dentro do limite de URL — com fallback automático para backup local (`extracted/reports/`) + área de transferência caso o usuário esteja offline.
+  - Parser de seeds compatível tanto com o formato nativo do runtime (`0000E2`, 6 dígitos hex sem prefixo `0x`) quanto `0x0000E2`.
+- **Flag CLI `--2v2` no Runtime (`src/runtime/main.cpp`, `tools/xmvsf_launcher.py`):**
+  - O launcher agora envia explicitamente `--3v3` ou `--2v2` conforme o modo escolhido, garantindo que selecionar **2v2 Arcade** no launcher sobrescreva corretamente um `team_mode=3v3` salvo anteriormente em `xmvsf_config.ini`.
+
+### Melhorado
+- **UX do botão `Preparar ROM` no Launcher (`tools/xmvsf_launcher.py`):**
+  - Assim que os assets (`rom_data.bin` e `gfx_4bpp.bin`) já estão extraídos em `extracted/`, o botão **Preparar ROM** fica automaticamente desativado e oculto, deixando o botão **▶ JOGAR (PLAY)** pronto para clique direto nas próximas sessões (reaparecendo automaticamente se os arquivos não existirem em `extracted/`).
+- **Confiabilidade do Hold-LB / Hold-LT Tag-In em 3v3 (`src/hal/mvc2_team_system.cpp`):**
+  - Se o assistente pedido ao segurar `LB`/`LT` já estiver KO, o sistema faz fallback automático para o outro reserva vivo.
+  - Pulso sintético de `HP+HK` ampliado para até 4 frames (`tag_pulse_frames = 5u`) com encerramento imediato assim que a troca nativa (`sub_010250`) é confirmada.
+
+### Corrigido
+- **Travamento intermitente do Air Dash Universal, Hold-LB/LT Tag-In, Team Hyper e Roll (`src/hal/air_dash.cpp`, `src/hal/mvc2_team_system.cpp`, `src/hal/roll_system.cpp`):**
+  - Corrigida a checagem indevida do byte `$D5(A6)` fora do estado de dano (`$06(A6) == 0`): no hardware CPS-2 original da Capcom (`00D764`), `$D5(A6)` guarda o subtipo de reação (`0x02`/`0x04`) e pode permanecer diferente de zero após golpes especiais até a próxima troca com `HP+HK`. Agora todos os sistemas confiam na palavra autoritativa de controle `$06(A6)`, eliminando a perda do Air Dash universal e o bloqueio do Hold-LB durante a luta.
+- **Popup "GAME SPEED: NORMAL / TURBO" definitivamente eliminado em PCs novos (`src/runtime/main.cpp`):**
+  - A EEPROM de fábrica da ROM Euro `961004` inicializa `0xFFFCFC` com `0x04` (Free Select) em vez de `0x03`; a verificação foi corrigida para `>= 3u` (forçando Turbo 2 = `0x02` em qualquer EEPROM recém-criada).
+- **Higiene do repositório (`.gitignore`):**
+  - Removidos documentos de análise/plano locais do rastreamento no GitHub e protegidos no `.gitignore`.
+
+---
+
 ## [v0.2.0-alpha.5] — 2026-12-17
 
 ### Adicionado
