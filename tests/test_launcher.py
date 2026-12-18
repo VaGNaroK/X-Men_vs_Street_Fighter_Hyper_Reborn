@@ -229,12 +229,20 @@ class TestLauncherRomAndReady(unittest.TestCase):
                 "\n".join(f"[Line {i}] ok" for i in range(80)) + "\n",
                 encoding="utf-8",
             )
+            p.flight_log.write_text(
+                "=== XMVSF Gameplay Flight Recorder ===\n"
+                "[F000100] [INPUT] P1: R+LB\n"
+                "[F000200] [FREEZE] SUPER_FREEZE_STUCK (180 frames)\n",
+                encoding="utf-8",
+            )
             uploaded: list[tuple[str, str]] = []
 
             def fake_uploader(content: str, title: str) -> str:
                 uploaded.append((title, content))
                 if "seeds" in title:
                     return "https://dpaste.com/TESTSEEDS"
+                if "flight" in title:
+                    return "https://dpaste.com/TESTFLIGHT"
                 return "https://dpaste.com/TESTLOG99"
 
             b_paste = launcher.prepare_github_report_bundle(
@@ -245,14 +253,17 @@ class TestLauncherRomAndReady(unittest.TestCase):
                 upload_paste=True,
                 paste_uploader=fake_uploader,
             )
-            self.assertEqual(len(uploaded), 2)
+            self.assertEqual(len(uploaded), 3)
             self.assertEqual(b_paste.seeds_count, 400)
             self.assertEqual(b_paste.seeds_paste_url, "https://dpaste.com/TESTSEEDS")
             self.assertEqual(b_paste.log_paste_url, "https://dpaste.com/TESTLOG99")
+            self.assertEqual(b_paste.flight_paste_url, "https://dpaste.com/TESTFLIGHT")
             self.assertFalse(b_paste.needs_seed_attachment)
             self.assertIn("https://dpaste.com/TESTSEEDS", b_paste.url_body)
             self.assertIn("https://dpaste.com/TESTSEEDS.txt", b_paste.url_body)
             self.assertIn("https://dpaste.com/TESTLOG99", b_paste.url_body)
+            self.assertIn("https://dpaste.com/TESTFLIGHT", b_paste.url_body)
+            self.assertIn("SUPER_FREEZE_STUCK", b_paste.url_body)
             self.assertNotIn("0x010100", b_paste.url_body)  # Does NOT bloat GitHub Issue with raw hex dump
             self.assertLessEqual(len(b_paste.url_body), launcher.MAX_GITHUB_URL_BODY_CHARS + 50)
 

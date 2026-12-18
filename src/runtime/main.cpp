@@ -3,6 +3,7 @@
 #include "xmvsf/core/rom_manifest.hpp"
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
+#include "xmvsf/debug/flight_recorder.hpp"
 #include "xmvsf/debug/machine_trace.hpp"
 #include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/hal/overlay_menu.hpp"
@@ -654,6 +655,17 @@ int main(int argc, char** argv) {
         // 3v3 synergy: Training Mode must protect all 3 team members and report Assist damage.
         training_sys.bind_team_system(&mvc2_team);
 
+        // Always-on, read-only Gameplay Flight Recorder (logs inputs, specials, throws, stalls & freezes
+        // to extracted/debug_flight_recorder.log with periodic + urgent flush so force-close preserves data).
+        debug::GameplayFlightRecorder flight_rec;
+        {
+            std::string hdr = std::string("Version=v") + XMVSF_VERSION_STRING +
+                " TeamMode=" + (rt_cfg.team_mode == hal::TeamMode::Mvc2_3v3 ? "3v3" : "2v2") +
+                " AirDash=" + std::to_string(static_cast<int>(rt_cfg.air_dash_mode)) +
+                " Roll=" + std::to_string(static_cast<int>(rt_cfg.roll_mode));
+            flight_rec.configure(assets_dir / "debug_flight_recorder.log", std::move(hdr));
+        }
+
         // Spec 013: Declarative RAM Patch & Watch System (off by default; loaded from extracted/xmvsf_patches.ini)
         hal::PatchSystem patch_sys;
         {
@@ -1006,6 +1018,7 @@ int main(int argc, char** argv) {
                     if (menu.update_gameplay_hold(any_start)) {
                         if (audio_active) audio_sys.set_sdl_paused(true);
                     } else {
+                        const auto t_step0 = std::chrono::steady_clock::now();
                         const u16 raw_p1 = net::pack_player_input(bus.input().p1);
                         const u16 raw_p2 = net::pack_player_input(bus.input().p2);
                         secret_roster.pre_frame(bus);
@@ -1085,6 +1098,28 @@ int main(int argc, char** argv) {
                         }
                         if (audio_active) audio_sys.step_frame();
                         ++frame;
+
+                        {
+                            const double frame_ms = std::chrono::duration<double, std::milli>(
+                                std::chrono::steady_clock::now() - t_step0).count();
+                            debug::HalFrameEvents hev{};
+                            hev.parry_mask         = (parry_chain > 0u) ? parry_sys.last_triggered_mask() : 0u;
+                            hev.combo_breaker_mask = cb_mask;
+                            hev.air_dash_mask      = static_cast<u8>(
+                                (air_dash_sys.player(0).active_frames > 0u ? 1u : 0u) |
+                                (air_dash_sys.player(1).active_frames > 0u ? 2u : 0u));
+                            hev.roll_mask          = static_cast<u8>(
+                                (roll_sys.player(0).active != 0u ? 1u : 0u) |
+                                (roll_sys.player(1).active != 0u ? 2u : 0u));
+                            hev.team_hyper_mask    = static_cast<u8>(
+                                (mvc2_team.team(0).team_hyper_active != 0u ? 1u : 0u) |
+                                (mvc2_team.team(1).team_hyper_active != 0u ? 2u : 0u));
+                            hev.assist_mask        = static_cast<u8>(
+                                (mvc2_team.team(0).active_assist_index < 3u ? 1u : 0u) |
+                                (mvc2_team.team(1).active_assist_index < 3u ? 2u : 0u));
+                            hev.team_mode_3v3      = (rt_cfg.team_mode == hal::TeamMode::Mvc2_3v3) ? 1u : 0u;
+                            flight_rec.record_frame(frame, bus, runner.ctx().pc, frame_ms, hev);
+                        }
 
                         if (debug::machine_trace().enabled()) {
                             auto& tr = debug::machine_trace();
@@ -1243,6 +1278,12 @@ int main(int argc, char** argv) {
                     }
                 }
             }
+            flight_rec.record_note(
+                frame, "EXIT",
+                "Clean shutdown (frames=" + std::to_string(frame) +
+                " stalls=" + std::to_string(flight_rec.stall_count()) +
+                " freezes=" + std::to_string(flight_rec.freeze_count()) + ")");
+            flight_rec.flush();
             flush_eeprom_if_dirty(true);
             input_mgr.shutdown();
             audio_sys.shutdown_sdl_audio();

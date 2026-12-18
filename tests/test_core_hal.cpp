@@ -4,6 +4,7 @@
 #include "xmvsf/core/cps2_crypt.hpp"
 #include "xmvsf/core/cps2_gfx.hpp"
 #include "xmvsf/core/rom_manifest.hpp"
+#include "xmvsf/debug/flight_recorder.hpp"
 #include "xmvsf/hal/air_dash.hpp"
 #include "xmvsf/hal/combo_breaker.hpp"
 #include "xmvsf/hal/input_manager.hpp"
@@ -3873,6 +3874,65 @@ int test_combo_breaker() {
     return 0;
 }
 
+int test_gameplay_flight_recorder() {
+    hal::MemoryBus bus;
+    const auto tmp_log = std::filesystem::temp_directory_path() / "xmvsf_test_flight_recorder.log";
+    std::filesystem::remove(tmp_log);
+
+    debug::GameplayFlightRecorder rec;
+    rec.configure(tmp_log, "Version=v0.2.0-test TeamMode=2v2");
+    CHECK(rec.enabled());
+
+    // Enter live battle: P1 = Wolverine (0x00), P2 = Zangief (0x1A)
+    bus.write8(0x00FF5100u, 1u);       // InGame = 1
+    bus.write16(0x00FF0080u, 0x0008u); // Battle
+    bus.write8(0x00FF5000u, 0x08u);    // Live fight
+    bus.write16(0x00FF5108u, 99u);     // Timer = 99
+    bus.write8(0x00FF4000u, 1u);       // P1 active
+    bus.write16(0x00FF4052u, 0x0000u); // Wolverine
+    bus.write16(0x00FF4210u, 144u);
+    bus.write8(0x00FF4400u, 1u);       // P2 active
+    bus.write16(0x00FF4452u, 0x001Au); // Zangief
+    bus.write16(0x00FF4610u, 144u);
+
+    rec.record_frame(1u, bus, 0x00013Cu, 16.0);
+
+    // 1. User input + Special + Throw/Grab + HAL Air Dash
+    bus.input().p1.right = true;
+    bus.input().p1.assist1 = true;
+    bus.write8(0x00FF40A0u, 0x2Au); // Special move
+    bus.write8(0x00FF40A6u, 0x04u);
+    bus.write16(0x00FF4406u, 0x0008u); // P2 Thrown/Grabbed!
+    debug::HalFrameEvents hev{};
+    hev.air_dash_mask = 1u;
+    rec.record_frame(2u, bus, 0x001234u, 16.0, hev);
+
+    // 2. Frame-time stall (> 50ms) triggers immediate stall log + flush
+    rec.record_frame(3u, bus, 0x005678u, 85.5);
+    CHECK(rec.stall_count() == 1u);
+
+    // 3. Super Freeze stuck (> 180 frames) triggers [FREEZE] SUPER_FREEZE_STUCK
+    bus.write8(0x00FF500Au, 1u);
+    for (u64 f = 4u; f <= 4u + debug::GameplayFlightRecorder::kSuperFreezeStuckLim + 2u; ++f) {
+        rec.record_frame(f, bus, 0x00999Au, 16.0);
+    }
+    CHECK(rec.freeze_count() == 1u);
+
+    rec.flush();
+    CHECK(std::filesystem::exists(tmp_log));
+    std::ifstream ifs(tmp_log);
+    const std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    CHECK(content.find("[INPUT] P1: R+LB") != std::string::npos);
+    CHECK(content.find("[SPECIAL] P1(Wolverine)") != std::string::npos);
+    CHECK(content.find("Thrown/Grab(0x0008)") != std::string::npos);
+    CHECK(content.find("[HAL] P1(Wolverine) AIR_DASH") != std::string::npos);
+    CHECK(content.find("[STALL] frame_ms=85.5") != std::string::npos);
+    CHECK(content.find("[FREEZE] SUPER_FREEZE_STUCK") != std::string::npos);
+
+    std::filesystem::remove(tmp_log);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -3905,6 +3965,7 @@ int main() {
     if (test_air_dash_phase2() != 0) return 1;
     if (test_kof_roll_dodge() != 0) return 1;
     if (test_combo_breaker() != 0) return 1;
+    if (test_gameplay_flight_recorder() != 0) return 1;
     std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, AirDash, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }

@@ -69,6 +69,7 @@ add_library(cps2_hal STATIC
     src/hal/secret_roster.cpp
     src/hal/training_mode.cpp
     src/hal/video_gl.cpp
+    src/debug/flight_recorder.cpp
 )
 target_include_directories(cps2_hal PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include

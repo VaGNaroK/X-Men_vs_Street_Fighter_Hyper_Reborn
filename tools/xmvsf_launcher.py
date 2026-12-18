@@ -77,6 +77,10 @@ class LauncherPaths:
         return self.assets_dir / "last_runtime.log"
 
     @property
+    def flight_log(self) -> Path:
+        return self.assets_dir / "debug_flight_recorder.log"
+
+    @property
     def seeds_file(self) -> Path:
         return self.assets_dir / "runtime_new_seeds.txt"
 
@@ -495,6 +499,7 @@ def build_clean_bug_report(
     for_url: bool = False,
     seeds_paste_url: Optional[str] = None,
     log_paste_url: Optional[str] = None,
+    flight_paste_url: Optional[str] = None,
 ) -> str:
     """Build a 100% Clean-Room diagnostic bug & seeds report (ZERO ROMs, keys, or binary assets)."""
     app_version = detect_app_version(paths.root_dir)
@@ -609,6 +614,38 @@ def build_clean_bug_report(
             lines.append("</details>")
         lines.append("")
 
+    # Section 5b: Gameplay Flight Recorder (Inputs, Specials, Throws, Stalls & Freezes)
+    if paths.flight_log.is_file() or flight_paste_url:
+        fl_text = ""
+        if paths.flight_log.is_file():
+            try:
+                fl_text = paths.flight_log.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                fl_text = ""
+        fl_lines = fl_text.splitlines()
+        freeze_lines = [sanitize_text_paths(ln) for ln in fl_lines if "[FREEZE]" in ln or "[STALL]" in ln]
+        snap_lines = [sanitize_text_paths(ln) for ln in fl_lines[-12:] if ln.strip()]
+        lines.append(f"### 5b. Depuracao de Gameplay (`debug_flight_recorder.log` — {len(fl_lines)} linhas)")
+        if flight_paste_url:
+            raw_fl = _raw_paste_url(flight_paste_url)
+            if raw_fl and raw_fl != flight_paste_url:
+                lines.append(f"- **Flight Recorder completo (inputs, especiais, agarrões, travadas):** {flight_paste_url} ([raw]({raw_fl}))")
+            else:
+                lines.append(f"- **Flight Recorder completo (inputs, especiais, agarrões, travadas):** {flight_paste_url}")
+        if freeze_lines:
+            lines.append(f"- **Travadas / Stalls detectados ({len(freeze_lines)}):**")
+            lines.append("```text")
+            lines.extend(freeze_lines[-10:])
+            lines.append("```")
+        elif snap_lines and not flight_paste_url:
+            lines.append("<details><summary>Ultimos eventos do Flight Recorder</summary>")
+            lines.append("")
+            lines.append("```text")
+            lines.extend(snap_lines)
+            lines.append("```")
+            lines.append("</details>")
+        lines.append("")
+
     # Section 6: Runtime Seeds
     if include_seeds:
         seeds = load_runtime_seeds(paths.seeds_file)
@@ -638,6 +675,7 @@ class BugReportBundle:
     errors_detected: int
     seeds_paste_url: Optional[str] = None
     log_paste_url: Optional[str] = None
+    flight_paste_url: Optional[str] = None
 
 
 def prepare_github_report_bundle(
@@ -668,6 +706,7 @@ def prepare_github_report_bundle(
 
     seeds_paste_url: Optional[str] = None
     log_paste_url: Optional[str] = None
+    flight_paste_url: Optional[str] = None
     if upload_paste:
         uploader = (
             paste_uploader
@@ -683,6 +722,13 @@ def prepare_github_report_bundle(
             seeds_paste_url = uploader(seeds_payload, f"xmvsf-seeds-v{app_version}")
         if total_log_lines > 45 and log_text.strip():
             log_paste_url = uploader(log_text, f"xmvsf-log-v{app_version}")
+        if paths.flight_log.is_file():
+            try:
+                fl_txt = paths.flight_log.read_text(encoding="utf-8", errors="replace").strip()
+                if fl_txt:
+                    flight_paste_url = uploader(fl_txt, f"xmvsf-flight-v{app_version}")
+            except OSError:
+                pass
 
     needs_seed_attachment = include_seeds and (seeds_paste_url is None) and (seeds_count > MAX_INLINE_SEEDS_IN_URL)
 
@@ -696,6 +742,7 @@ def prepare_github_report_bundle(
         for_url=False,
         seeds_paste_url=seeds_paste_url,
         log_paste_url=log_paste_url,
+        flight_paste_url=flight_paste_url,
     )
     url_markdown = build_clean_bug_report(
         paths,
@@ -707,6 +754,7 @@ def prepare_github_report_bundle(
         for_url=True,
         seeds_paste_url=seeds_paste_url,
         log_paste_url=log_paste_url,
+        flight_paste_url=flight_paste_url,
     )
 
     if len(url_markdown) > MAX_GITHUB_URL_BODY_CHARS:
@@ -758,6 +806,7 @@ def prepare_github_report_bundle(
         errors_detected=errors_detected,
         seeds_paste_url=seeds_paste_url,
         log_paste_url=log_paste_url,
+        flight_paste_url=flight_paste_url,
     )
 
 
@@ -780,6 +829,8 @@ def _finalize_bug_report_ui(
         append_log(f"[Seeds] {bundle.seeds_count} seeds (modo offline / local)")
     if bundle.log_paste_url:
         append_log(f"[Log] Upload externo do log completo: {bundle.log_paste_url}")
+    if bundle.flight_paste_url:
+        append_log(f"[Flight] Upload externo do log de depuracao: {bundle.flight_paste_url}")
     if bundle.saved_report_path is not None:
         append_log(f"[Report] Backup local salvo em: {sanitize_text_paths(str(bundle.saved_report_path))}")
 
