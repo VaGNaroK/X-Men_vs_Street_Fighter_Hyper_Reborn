@@ -209,8 +209,7 @@ def build_runtime_command(
 ) -> list[str]:
     """Construct argv for launching xmvsf_runtime."""
     cmd = [str(paths.runtime_bin), "--assets", str(paths.assets_dir)]
-    if mode_3v3:
-        cmd.append("--3v3")
+    cmd.append("--3v3" if mode_3v3 else "--2v2")
     if fullscreen:
         cmd.append("--fullscreen")
     if training:

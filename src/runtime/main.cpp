@@ -61,6 +61,7 @@ void print_usage(const char* argv0) {
         << "  --interpreter                     Force legacy M68k interpreter mode instead of Native C++20\n"
         << "  --training [p2|full|off]          Enable Training Mode (infinite timer + P2 infinite HP)\n"
         << "  --3v3                             Start in 3v3 MvC2 Team Mode (3 picks, 3 KOs, Assists)\n"
+        << "  --2v2                             Start in classic 2v2 Arcade Team Mode (overrides saved INI)\n"
         << "  --no-audio                        Disable Z80 + QSound audio subsystem\n"
         << "  --eeprom <file>                   Path to 128-byte 93C46 EEPROM NVRAM (default: <assets>/xmvsf_eeprom.bin)\n"
         << "  --no-eeprom-save                  Do not persist EEPROM NVRAM changes to disk\n"
@@ -296,6 +297,9 @@ int main(int argc, char** argv) {
         } else if (arg == "--3v3") {
             cli_3v3 = true;
             team_mode = hal::TeamMode::Mvc2_3v3;
+        } else if (arg == "--2v2") {
+            cli_3v3 = true;
+            team_mode = hal::TeamMode::Arcade2v2;
         } else if (arg == "--air-dash" && i + 1 < argc) {
             cli_air_dash = true;
             const std::string ad = argv[++i];
