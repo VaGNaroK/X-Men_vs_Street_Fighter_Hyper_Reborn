@@ -1,8 +1,8 @@
-# X-Men vs. Street Fighter: Hyper Reborn `v0.2.0-alpha.6`
+# X-Men vs. Street Fighter: Hyper Reborn `v0.2.0-alpha.7`
 
 **🇧🇷 Português** | [🇺🇸 English](README.en.md)
 
-> **Status Alpha (`v0.2.0-alpha.6`):** Este projeto está atualmente em fase **Alpha** — 100% jogável de ponta a ponta, em evolução ativa e aberto para testes e relatos de bugs da comunidade! Use o botão **"Reportar Bug (GitHub)"** dentro do Launcher (ou abra uma [Issue no GitHub](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) para reportar qualquer problema de gameplay, visual ou de plataforma.
+> **Status Alpha (`v0.2.0-alpha.7`):** Este projeto está atualmente em fase **Alpha** — 100% jogável de ponta a ponta, em evolução ativa e aberto para testes e relatos de bugs da comunidade! Use o botão **"Reportar Bug (GitHub)"** dentro do Launcher (ou abra uma [Issue no GitHub](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) para reportar qualquer problema de gameplay, visual ou de plataforma.
 
 Um **Port Nativo Clean-Room em C++20 e Motor de Recompilação Estática** para *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961004`), expandido com **times 3v3 estilo Marvel vs. Capcom 2**, **Dash Aéreo Universal**, **Parry de Street Fighter III: 3rd Strike**, **Modo Treino Pro**, **Personagens Secretos**, **Widescreen e shaders CRT**, **Toolkit Visual de Depuração**, **Launcher Gráfico Clean-Room** e **determinismo GGPO Rollback 100% bit-exact**.
 
@@ -99,11 +99,11 @@ cmake --build build
 ### 6. Gerar Distribuições Portáteis Clean-Room (Releases Alpha)
 As compilações portáteis usam `-DXMVSF_ENABLE_RECOMP=OFF` e contêm **zero** ROMs, chaves ou código C++ gerado da Capcom:
 ```bash
-# Linux x86_64 AppImage -> dist/XMVSF-Hyper-Reborn-v0.2.0-alpha.6-x86_64.AppImage
+# Linux x86_64 AppImage -> dist/XMVSF-Hyper-Reborn-v0.2.0-alpha.7-x86_64.AppImage
 ./packaging/build_appimage.sh
 ```
 ```powershell
-# Windows x64 Portátil (.exe) -> dist\XMVSF-Hyper-Reborn-v0.2.0-alpha.6-win64-portable.zip
+# Windows x64 Portátil (.exe) -> dist\XMVSF-Hyper-Reborn-v0.2.0-alpha.7-win64-portable.zip
 .\packaging\build_windows_portable.ps1
 ```
 Os builds automáticos no **GitHub Actions** para **Linux `.AppImage`** e **Windows Portátil `.exe`** estão configurados em [`.github/workflows/release.yml`](.github/workflows/release.yml).

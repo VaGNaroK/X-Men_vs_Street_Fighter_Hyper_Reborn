@@ -5,6 +5,27 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.7] — 2026-12-18
+
+### Adicionado
+- **Gameplay Flight Recorder sempre ativo (`include/xmvsf/debug/flight_recorder.hpp`, `src/debug/flight_recorder.cpp`, `src/runtime/main.cpp`):**
+  - Gravador leve em *ring buffer* (últimos `1.500` eventos, 100% *read-only*, zero impacto no GGPO Rollback) que registra em `extracted/debug_flight_recorder.log`:
+    - Transições de modo/round (`[MODE]`), inputs P1/P2 por delta (`[INPUT]`), golpes especiais (`[SPECIAL]`), Hypers (`[HYPER]`), `Super Freeze` (`[SUPER_FREEZE]`), agarrões/arremessos (`Thrown/Grab(0x0008)`), hits/defesas (`[STATE]`), Tech Hits (`[TECH_HIT]`), trocas (`[TAG]`), KOs (`[KO]`) e mecânicas HAL (`PARRY`, `COMBO_BREAKER`, `AIR_DASH`, `ROLL`, `TEAM_HYPER`, `ASSIST_CALL`).
+    - Detecção automática de travadas: **`[STALL]`** (frame `> 50 ms`), **`[FREEZE] SUPER_FREEZE_STUCK`** (`SuperFreeze` preso `> 180` frames) e **`[FREEZE] GAMEPLAY_SOFTLOCK`** (lutadores e timer congelados `> 180` frames com input do jogador), com snapshot completo de RAM dos dois lutadores e `PC` do M68k.
+    - Auto-flush periódico a cada 5 segundos (`300` frames) e imediato em qualquer `[STALL]`/`[FREEZE]`, preservando o diagnóstico mesmo se o usuário precisar fechar a janela à força.
+- **Upload automático do Flight Recorder no botão `Reportar Bug (GitHub)` (`tools/xmvsf_launcher.py`):**
+  - O relatório em 1 clique do launcher agora envia automaticamente o `debug_flight_recorder.log` via serviço de paste (`dpaste.com` → `dpaste.org` → `paste.c-net.org`), insere o link + `[raw]` na Issue do GitHub e destaca todas as linhas `[FREEZE]`/`[STALL]` detectadas.
+
+### Melhorado
+- **Clareza nos rótulos de Esquiva (Roll) no Launcher (`tools/xmvsf_launcher.py`):**
+  - Renomeados os modos de `Off | Classic | KOF+Guard` para **`Off (Arcade) | Roll | KOF+Guard`**, deixando claro que `Off (Arcade)` desativa a esquiva rolada.
+
+### Corrigido
+- **Macro 3P (`LB` Dash) e 3K (`LT` Super Pulo) no Teclado em modo `2v2` (`src/hal/input_manager.cpp`):**
+  - `poll_kb` agora converte `Assist1`/`Assist2` em **3P (`LP+MP+HP`)** e **3K (`LK+MK+HK`)** quando o jogo está em modo **2v2 Arcade** (igual ao comportamento já existente no gamepad USB), permitindo dar dash no chão com `LB` no teclado sem habilitar troca de assistentes em `2v2`.
+
+---
+
 ## [v0.2.0-alpha.6] — 2026-12-17
 
 ### Adicionado
