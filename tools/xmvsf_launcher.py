@@ -255,7 +255,7 @@ MAX_GITHUB_URL_BODY_CHARS = 4200
 MAX_INLINE_SEEDS_IN_URL = 60
 MAX_INLINE_SEEDS_IN_FILE = 1500
 MAX_PASTE_UPLOAD_BYTES = 512 * 1024  # 512 KB cap for external paste services
-_SEED_HEX_RE = re.compile(r"\b0x([0-9A-Fa-f]{1,8})\b")
+_SEED_HEX_RE = re.compile(r"^(?:0[xX])?([0-9A-Fa-f]{4,8})$")
 _ERROR_LINE_RE = re.compile(
     r"(\bERROR\b|\bFATAL\b|\bWARN(?:ING)?\b|\bfailed\b|\bException\b|"
     r"Missing OpenGL|Skipping OpenGL|OpenGL 3\.0\+ unavailable|"
@@ -345,7 +345,10 @@ def upload_clean_text_paste(
 
 
 def load_runtime_seeds(seeds_path: Path) -> list[str]:
-    """Read, normalize (0xXXXXXX), deduplicate and sort harvested M68k PC seeds."""
+    """Read, normalize (0xXXXXXX), deduplicate and sort harvested M68k PC seeds.
+
+    Accepts both raw runtime format (e.g. ``0000E2``) and ``0x``-prefixed hex (e.g. ``0x0000E2``).
+    """
     if not seeds_path.is_file():
         return []
     try:
@@ -353,12 +356,18 @@ def load_runtime_seeds(seeds_path: Path) -> list[str]:
     except OSError:
         return []
     unique: set[int] = set()
-    for match in _SEED_HEX_RE.finditer(raw):
+    for line in raw.splitlines():
+        token = line.strip()
+        if not token or token.startswith("#"):
+            continue
+        match = _SEED_HEX_RE.match(token)
+        if not match:
+            continue
         try:
             addr = int(match.group(1), 16)
         except ValueError:
             continue
-        if 0 < addr <= 0xFFFFFF:
+        if 0 < addr <= 0xFFFFFF and (addr % 2 == 0):
             unique.add(addr)
     return [f"0x{addr:06X}" for addr in sorted(unique)]
 

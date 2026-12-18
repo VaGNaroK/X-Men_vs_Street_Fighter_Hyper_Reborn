@@ -154,11 +154,11 @@ class TestLauncherRomAndReady(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             seeds_path = Path(td) / "runtime_new_seeds.txt"
             seeds_path.write_text(
-                "# comment\n0x0012ab\n0x000040\n0x0012AB\ninvalid\n0x000000\n0x1FFFFFF\n0x0ABCDE\n",
+                "# comment\r\n0000E2\r\n00013C\r\n0x0012aa\n0x000040\n0x0012AA\n00013D\ninvalid\n0x000000\n0x1FFFFFF\n0x0ABCDE\n",
                 encoding="utf-8",
             )
             seeds = launcher.load_runtime_seeds(seeds_path)
-            self.assertEqual(seeds, ["0x000040", "0x0012AB", "0x0ABCDE"])
+            self.assertEqual(seeds, ["0x000040", "0x0000E2", "0x00013C", "0x0012AA", "0x0ABCDE"])
 
     def test_analyze_runtime_log_extracts_video_stats_and_errors(self) -> None:
         log_text = "\n".join([
