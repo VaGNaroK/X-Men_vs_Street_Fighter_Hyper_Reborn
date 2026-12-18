@@ -85,11 +85,13 @@ class TestLauncherRomAndReady(unittest.TestCase):
             )
             ready, _ = launcher.check_ready_state(p)
             self.assertFalse(ready)
+            self.assertFalse(launcher.has_extracted_assets(p))
 
             p.assets_dir.mkdir(parents=True)
             p.bin_dir.mkdir(parents=True)
             (p.assets_dir / "rom_data.bin").write_bytes(b"\x00")
             (p.assets_dir / "gfx_4bpp.bin").write_bytes(b"\x00")
+            self.assertTrue(launcher.has_extracted_assets(p))
             p.runtime_bin.write_bytes(b"\x00")
 
             ready2, msg = launcher.check_ready_state(p)

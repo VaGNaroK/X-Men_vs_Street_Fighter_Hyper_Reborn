@@ -155,11 +155,16 @@ def resolve_launcher_paths(
     )
 
 
+def has_extracted_assets(paths: LauncherPaths) -> bool:
+    """Return True when all required ROM assets are already extracted in assets_dir."""
+    return all((paths.assets_dir / f).is_file() for f in REQUIRED_ASSETS)
+
+
 def check_ready_state(paths: LauncherPaths) -> tuple[bool, str]:
     """Return (is_ready_to_play, human_status_summary)."""
-    missing_assets = [f for f in REQUIRED_ASSETS if not (paths.assets_dir / f).is_file()]
+    extracted = has_extracted_assets(paths)
     has_runtime = paths.runtime_bin.is_file()
-    if not missing_assets and has_runtime:
+    if extracted and has_runtime:
         return True, "PRONTO PARA JOGAR! (ROM extraida + runtime pronto)"
     if not has_runtime:
         return False, f"Runtime nao encontrado em {paths.bin_dir.name}/. Compile o projeto primeiro."
@@ -1181,6 +1186,7 @@ def launch_gui() -> int:
 
     def refresh_status() -> None:
         ready, _ = check_ready_state(paths)
+        extracted = has_extracted_assets(paths)
         if busy:
             status_lbl.configure(text="●  EM EXECUCAO...", text_color=ACCENT)
         elif ready:
@@ -1188,7 +1194,14 @@ def launch_gui() -> int:
         else:
             status_lbl.configure(text="●  AGUARDANDO ROM", text_color=GOLD)
         play_btn.configure(state=("normal" if (ready and not busy) else "disabled"))
-        prepare_btn.configure(state=("disabled" if busy else "normal"))
+        if extracted:
+            prepare_btn.configure(state="disabled")
+            if prepare_btn.winfo_manager():
+                prepare_btn.pack_forget()
+        else:
+            if not prepare_btn.winfo_manager():
+                prepare_btn.pack(side="left", padx=(0, 10), before=play_btn)
+            prepare_btn.configure(state=("disabled" if busy else "normal"))
 
     def emit(kind: str, payload: object) -> None:
         log_queue.put((kind, payload))
@@ -1543,10 +1556,18 @@ def _launch_tk_fallback_gui() -> int:
 
     def refresh_status() -> None:
         ready, msg = check_ready_state(paths)
+        extracted = has_extracted_assets(paths)
         status_var.set(msg)
         status_lbl.configure(fg=GREEN if ready else GOLD)
         play_btn.configure(state=(tk.NORMAL if (ready and not busy) else tk.DISABLED))
-        prepare_btn.configure(state=(tk.DISABLED if busy else tk.NORMAL))
+        if extracted:
+            prepare_btn.configure(state=tk.DISABLED)
+            if prepare_btn.winfo_manager():
+                prepare_btn.pack_forget()
+        else:
+            if not prepare_btn.winfo_manager():
+                prepare_btn.pack(side=tk.LEFT, padx=(0, 8), before=play_btn)
+            prepare_btn.configure(state=(tk.DISABLED if busy else tk.NORMAL))
 
     def emit(kind: str, payload: object) -> None:
         log_queue.put((kind, payload))
