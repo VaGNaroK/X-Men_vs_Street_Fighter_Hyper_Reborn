@@ -1096,7 +1096,7 @@ def launch_gui() -> int:
 
     roll_seg = ctk.CTkSegmentedButton(
         opt_row2,
-        values=["Off", "Classic", "KOF+Guard"],
+        values=["Off (Arcade)", "Roll", "KOF+Guard"],
         fg_color=INPUT,
         selected_color=BLUE,
         selected_hover_color=BLUE_H,
@@ -1284,7 +1284,7 @@ def launch_gui() -> int:
             messagebox.showwarning("Nao esta pronto", msg)
             return
         ad_map = {"Off (Arcade)": "off", "8-Way MvC2": "8way"}
-        rl_map = {"Off": "off", "Classic": "classic", "KOF+Guard": "kof"}
+        rl_map = {"Off (Arcade)": "off", "Roll": "classic", "KOF+Guard": "kof"}
         cmd = build_runtime_command(
             paths,
             mode_3v3=(mode_seg.get() == "3v3 MvC2"),

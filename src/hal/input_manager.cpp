@@ -536,8 +536,23 @@ void InputManager::poll(InputState& out_input) noexcept {
             dst.lk      = kdown(KeyAction::Lk);
             dst.mk      = kdown(KeyAction::Mk);
             dst.hk      = kdown(KeyAction::Hk);
-            dst.assist1 = kdown(KeyAction::Assist1);
-            dst.assist2 = kdown(KeyAction::Assist2);
+            if (assist_buttons_enabled_) {
+                // 3v3 MvC2 Mode: dedicated Assist 1 (LB) & Assist 2 (LT) buttons
+                dst.assist1 = kdown(KeyAction::Assist1);
+                dst.assist2 = kdown(KeyAction::Assist2);
+            } else {
+                // Classic 2v2 Arcade Macros: Assist1 (LB) = 3P (Dash / Advancing Guard), Assist2 (LT) = 3K (Super Jump)
+                if (kdown(KeyAction::Assist1)) {
+                    dst.lp = true;
+                    dst.mp = true;
+                    dst.hp = true;
+                }
+                if (kdown(KeyAction::Assist2)) {
+                    dst.lk = true;
+                    dst.mk = true;
+                    dst.hk = true;
+                }
+            }
             dst.start   = kdown(KeyAction::Start);
             dst.coin    = kdown(KeyAction::Coin);
         };
