@@ -1232,6 +1232,8 @@ int test_mvc2_3v3_system() {
 
     // 4. Direct Manual Tag-In to Reserve 2 (Akuma) via Hold LT (assist2 >= 12f)!
     bus.input().p1 = hal::PlayerInput{};
+    // Regression test: stale $D5(A6) == 0x02 with $06(A6) == 0 (free control) must NOT block Hold-Tag!
+    bus.write8(0xFF40D5u, 0x02u);
     bus.input().p1.assist2 = true;
     for (int f = 0; f < hal::Mvc2TeamSystem::kHoldTagFrames; ++f) {
         mvc.pre_frame(bus);
@@ -1245,14 +1247,14 @@ int test_mvc2_3v3_system() {
     CHECK(bus.read32(0xFF4868u) == 0x00105678u);
     CHECK(bus.read16(0xFF4222u) == 0x001Eu);
     CHECK(bus.read16(0xFF50B2u) == 0x001Eu); // Mirror slot 1 updated for sub_00FF98!
-    CHECK(mvc.team(0).tag_pulse_frames == 3u);
+    CHECK(mvc.team(0).tag_pulse_frames == 5u);
 
-    // Next 2 frames pulse clean HP+HK (frame 1 clears, frames 2..3 assert HP+HK)
+    // Next frames pulse clean HP+HK (frame 1 clears, frames 2..5 assert HP+HK until swap confirmed)
     bus.input().p1.assist2 = false;
-    mvc.pre_frame(bus); // pulse 3 -> release edge
+    mvc.pre_frame(bus); // pulse 5 -> release edge
     CHECK(!bus.input().p1.hp && !bus.input().p1.hk);
     mvc.post_frame(bus);
-    mvc.pre_frame(bus); // pulse 2 -> assert HP+HK!
+    mvc.pre_frame(bus); // pulse 4 -> assert HP+HK!
     CHECK(bus.input().p1.hp && bus.input().p1.hk);
     // Simulate Capcom's sub_010250 swapping $220 between Point (0xFF4000) & Partner (0xFF4800)
     bus.write8(0xFF4220u, 0x01u); // Point now holds Akuma (slot_220 = 1)
@@ -1263,11 +1265,7 @@ int test_mvc2_3v3_system() {
     CHECK(mvc.team(0).point_index == 2u);    // Akuma is now Point!
     CHECK(mvc.team(0).slot_member[0] == 2u); // Akuma in 0xFF4000
     CHECK(mvc.team(0).slot_member[1] == 0u); // Ryu in 0xFF4800
-    // Drain final pulse frame
-    bus.input().p1 = hal::PlayerInput{};
-    mvc.pre_frame(bus);
-    mvc.post_frame(bus);
-    CHECK(mvc.team(0).tag_pulse_frames == 0u);
+    CHECK(mvc.team(0).tag_pulse_frames == 0u); // Cleared immediately on swap confirmation!
 
     // 5. LB Quick Tap (< 12f) -> 3P Macro (LP+MP+HP = Forward Dash) & LT Quick Tap -> 3K Macro (LK+MK+HK = Super Jump)!
     bus.input().p1 = hal::PlayerInput{};
@@ -3243,14 +3241,24 @@ int test_air_dash_phase1() {
     CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
     CHECK(ad.player(0).used == 1u);
 
-    // 7. Hitstun / Special lockout
+    // 7. Hitstun ($06 != 0) lockout vs. stale $D5(A6) with $06 == 0 (free control)
     ad.reset();
     setup_p1(0x0014u /* Ken */, 4u);
-    bus.write8(0x00FF4000u + 0xD5u, 12u); // Hitstun
+    bus.write16(0x00FF4000u + 0x06u, 0x0006u); // True Capcom hitstun/reeling ($06 != 0)
     bus.input().p1.right = true;
     bus.input().p1.assist1 = true;
     ad.pre_frame(bus);
     CHECK(ad.player(0).active_frames == 0u);
+
+    // Stale $D5(A6) == 0x02 while $06(A6) == 0x0000 must NOT permanently disable Air Dash!
+    ad.reset();
+    setup_p1(0x0014u /* Ken */, 4u);
+    bus.write16(0x00FF4000u + 0x06u, 0x0000u);
+    bus.write8(0x00FF4000u + 0xD5u, 0x02u);
+    bus.input().p1.right = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
 
     // 8. Output-only VFX renders non-zero RGBA pixels when active
     ad.reset();

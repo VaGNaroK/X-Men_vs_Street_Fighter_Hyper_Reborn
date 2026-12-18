@@ -939,8 +939,8 @@ void Mvc2TeamSystem::trigger_direct_tag_in(MemoryBus& bus, int team_idx, u8 targ
         load_member_into_partner_slot(bus, t, target_member);
     }
 
-    // Pulse clean HP+HK (1 frame release + 2 frames press) so Capcom's native sub_013AA8 triggers Tag-In!
-    tm.tag_pulse_frames = 3u;
+    // Pulse clean HP+HK (1 frame release + 4 frames press) so Capcom's native sub_013AA8 reliably triggers Tag-In!
+    tm.tag_pulse_frames = 5u;
     tm.members[tm.point_index].role = static_cast<u8>(FighterRoleState::TagOut);
     tm.members[target_member].role  = static_cast<u8>(FighterRoleState::TagIn);
 }
@@ -1053,9 +1053,9 @@ void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexce
     const bool point_active = (bus.read8(point_base + kOffActive) != 0u);
     const u16 point_hp      = bus.read16(point_base + kOffFighterHp);
     const u8 point_air      = bus.read8(point_base + kOffAirState);
-    const u8 point_hitstun  = bus.read8(point_base + kOffHitstun);
     const u16 point_hurt    = bus.read16(point_base + kOffHurtState);
-    if (!point_active || point_hp == 0u || point_hitstun != 0u || point_hurt != 0u ||
+    // Trust Capcom's authoritative $06(A6) hurt/control word (not $D5 which can stay stale after special hits).
+    if (!point_active || point_hp == 0u || point_hurt != 0u ||
         point_air == 4u || point_air == 6u) {
         return;
     }
@@ -1150,9 +1150,13 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         //    or LB/LT quick-tap 3P (Forward Dash) / 3K (Super Jump) pulses.
         const bool suppress_chord = (tm.tag_pulse_frames > 0u || tm.macro_3p_frames > 0u || tm.macro_3k_frames > 0u);
         if (tm.tag_pulse_frames > 0u) {
-            if (tm.tag_pulse_frames == 3u) {
+            if (bus.read8(partner_base + kOffActive) != 0u) {
+                // Native Tag-In already accepted by Capcom's sub_013AA8 — release synthetic pulse immediately
+                tm.tag_pulse_frames = 0u;
+            } else if (tm.tag_pulse_frames == 5u) {
                 pinp.hp = false;
                 pinp.hk = false;
+                --tm.tag_pulse_frames;
             } else {
                 pinp.lp = false;
                 pinp.mp = false;
@@ -1160,8 +1164,8 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                 pinp.mk = false;
                 pinp.hp = true;
                 pinp.hk = true;
+                --tm.tag_pulse_frames;
             }
-            --tm.tag_pulse_frames;
         } else if (tm.macro_3p_frames > 0u) {
             if (pinp.lk || pinp.mk || pinp.hk) {
                 // Cancel remaining 3P macro pulse the instant a kick is pressed (Magneto Tri-Dash -> j.LK -> j.MK)
@@ -1266,7 +1270,6 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         const bool point_active = (bus.read8(point_base + kOffActive) != 0u);
         const u16 point_hp      = bus.read16(point_base + kOffFighterHp);
         const u8 point_air      = bus.read8(point_base + kOffAirState);
-        const u8 point_hitstun  = bus.read8(point_base + kOffHitstun);
         const u16 point_hurt    = bus.read16(point_base + kOffHurtState);
         const u8 tag_cd         = bus.read8(point_base + kOffTagCooldown);
         const bool partner_busy = (bus.read8(partner_base + kOffActive) != 0u);
@@ -1320,9 +1323,20 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         // 3b. LB & LT Hold (>= 36f -> Direct Tag-In A1/A2) vs Quick Tap (< 36f -> 3P Dash / 3K Super Jump)
         for (int b = 0; b < 2; ++b) {
             const std::size_t bi = static_cast<std::size_t>(b);
-            const u8 target_m = static_cast<u8>((tm.point_index + 1u + static_cast<u8>(b)) % 3u);
-            const auto& tmem  = tm.members[target_m];
-            const bool target_alive = (tmem.role != static_cast<u8>(FighterRoleState::Ko) && tmem.green_hp > 0u);
+            u8 target_m = static_cast<u8>((tm.point_index + 1u + static_cast<u8>(b)) % 3u);
+            auto is_member_alive = [&](u8 m) noexcept -> bool {
+                const auto& mem = tm.members[m];
+                return mem.role != static_cast<u8>(FighterRoleState::Ko) && mem.green_hp > 0u;
+            };
+            bool target_alive = is_member_alive(target_m);
+            if (!target_alive) {
+                // If requested reserve (e.g. A1 on LB) is already KO'd, fall back to the surviving reserve!
+                const u8 alt_m = static_cast<u8>((tm.point_index + 1u + static_cast<u8>(1 - b)) % 3u);
+                if (is_member_alive(alt_m)) {
+                    target_m = alt_m;
+                    target_alive = true;
+                }
+            }
 
             if (btn_held[bi]) {
                 if (tm.assist_hold_frames[bi] < kHoldTagFrames) {
@@ -1344,6 +1358,7 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                     tm.assist_consumed[0] = 1u;
                 }
                 // Held >= kHoldTagFrames (~0.60s) -> Direct Manual Tag-In to target_m!
+                // Note: check $06(A6) (point_hurt == 0), NOT $D5(A6) which Capcom can leave stale after special hits.
                 if (tm.assist_hold_frames[bi] >= kHoldTagFrames &&
                     tm.assist_consumed[bi] == 0u &&
                     tm.active_assist_index == 0xFFu &&
@@ -1351,7 +1366,7 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                     !partner_busy &&
                     point_active && point_hp > 0u &&
                     point_air != 4u && point_air != 6u &&
-                    point_hitstun == 0u && point_hurt == 0u &&
+                    point_hurt == 0u &&
                     tag_cd == 0u &&
                     target_alive) {
                     trigger_direct_tag_in(bus, t, target_m);
@@ -2117,6 +2132,7 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
             if (hw_partner_m < 3u && hw_partner_m != tm.slot_member[0]) tm.slot_member[1] = hw_partner_m;
             tm.point_index    = tm.slot_member[0];
             tm.prev_point_220 = cur_point_220;
+            tm.tag_pulse_frames = 0u; // Native Tag-In swap confirmed by sub_010250
             // Clear any transient TagOut/TagIn role markers (never clobber an active Assist role!)
             if (tm.slot_member[0] < 3u && tm.active_assist_index != tm.slot_member[0]) {
                 tm.members[tm.slot_member[0]].role = static_cast<u8>(FighterRoleState::Point);

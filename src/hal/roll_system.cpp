@@ -409,8 +409,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
 
         if (!is_grounded_posture(posture)) continue;
 
-        const u8 action  = bus.read8(slot_base + kOffActionState);
-        const u8 hitstun = bus.read8(slot_base + kOffHitstun);
+        const u8 action = bus.read8(slot_base + kOffActionState);
 
         const bool in_guard = is_guard_action(action);
         bool launch = false;
@@ -430,7 +429,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                     guard_cancel = true;
                 }
             }
-        } else if (ctrl == 0u && hitstun == 0u) {
+        } else if (ctrl == 0u) {
             // Allow all neutral/movement ground states AND early startup cancel (action 0x28)
             // when LP & MP were pressed 1..5 frames apart on a gamepad!
             const bool recent_stagger =

@@ -33,8 +33,7 @@ constexpr u32 kOffFacing        = 0x004Bu; // byte: bit0 = 1 facing right, bit1 
 constexpr u32 kOffCharId2       = 0x0052u; // word (0x00..0x24 even)
 constexpr u32 kOffActionState   = 0x00A0u; // byte (0x2A=special/hyper, 0x1E=air recovery)
 constexpr u32 kOffAirState      = 0x00A4u; // byte (0=ground, 2=crouch, 4/6=airborne)
-constexpr u32 kOffHurtState     = 0x0006u; // word: control (0 = own control, !=0 = hit/reeling)
-constexpr u32 kOffHitstun       = 0x00D5u; // byte: !=0 in hitstun/blockstun (same offset as mvc2/training/secret roster)
+constexpr u32 kOffHurtState     = 0x0006u; // word: control (0 = own control, 4=guard, 6=hitstun/knockdown, 8=thrown)
 constexpr u32 kOffGroundY       = 0x0254u; // word fighter ground Y (00F08C: MOVE.W $254(A6), D0)
 
 // Spec 014 physics constants (authentic Magneto/Storm air-dash speed & feel).
@@ -189,7 +188,6 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
         const u8  air_state = bus.read8(slot_base + kOffAirState);
         const u8  action    = bus.read8(slot_base + kOffActionState);
         const u16 hurt      = bus.read16(slot_base + kOffHurtState);
-        const u8  hitstun   = bus.read8(slot_base + kOffHitstun);
 
         // Landing resets the 1-per-jump air dash quota immediately.
         if (air_state == 0u || air_state == 2u) {
@@ -215,7 +213,11 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
             continue;
         }
 
-        const bool stunned_or_special = (hurt != 0u || hitstun != 0u ||
+        // Note: $06(A6) (hurt) is Capcom's authoritative stun/control word (0 = free control,
+        // 4 = guard, 6 = hitstun/knockdown, 8 = thrown). Do NOT check $D5(A6) independently:
+        // Capcom only reads $D5 inside the hurt handler (00D764) and leaves $D5 non-zero
+        // after special hits until tag-out, which would permanently lock Air Dash!
+        const bool stunned_or_special = (hurt != 0u ||
                                          action == 0x2Au || action == 0x1Eu ||
                                          action == 0x22u || action == 0x34u || action == 0x36u);
 
@@ -327,7 +329,6 @@ void AirDashSystem::post_frame(MemoryBus& bus) noexcept {
         const u8  air_state = bus.read8(slot_base + kOffAirState);
         const u8  action    = bus.read8(slot_base + kOffActionState);
         const u16 hurt      = bus.read16(slot_base + kOffHurtState);
-        const u8  hitstun   = bus.read8(slot_base + kOffHitstun);
 
         // Stop early and restore gravity if landing, stunned, hitting ceiling, or dashing down into floor
         const i16 pos_y    = static_cast<i16>(bus.read16(slot_base + kOffPosY));
@@ -336,7 +337,7 @@ void AirDashSystem::post_frame(MemoryBus& bus) noexcept {
         // Prevent upward or up-diagonal air dash from flying off the top of the screen
         const bool hit_ceiling = (ps.dir_y > 0 && pos_y <= ((ps.dir_x == 0) ? 64 : 52));
 
-        if (!is_airborne_state(air_state) || hurt != 0u || hitstun != 0u ||
+        if (!is_airborne_state(air_state) || hurt != 0u ||
             action == 0x2Au || action == 0x1Eu || action == 0x22u ||
             action == 0x34u || action == 0x36u || hit_floor || hit_ceiling) {
             if (hit_ceiling) {
