@@ -5,6 +5,34 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.8] — 2026-12-19
+
+### Adicionado
+- **Dump `F12` com registradores de prioridade CPS-B & upload automático no Launcher (`src/hal/ppu_renderer.cpp`, `tools/xmvsf_launcher.py`):**
+  - `extracted/frame_native_<frame>.json` gerado pela tecla **`F12`** agora inclui `vid_ctrl`, `prio_ctrl`, `scroll_prios` (`[sc1, sc2, sc3]`), os 4 `hi_mask[0..3]` (`cps_b[0x28..0x2E]`) e todos os `raster_slices` ativos.
+  - O botão **Reportar Bug (GitHub)** no launcher agora detecta automaticamente o dump `F12` mais recente (`frame_native_*.json`), envia via serviço de paste e anexa o link na Seção 2 da Issue.
+
+### Melhorado
+- **Cobertura Nativa C++20 ampliada para `7.201` funções (`289.616` instruções, `2.414` jump tables):**
+  - Sessões completas de gameplay agora atingem **100.00% de execução nativa C++20 com 0 fallbacks** (validado em sessão contínua de 11m56s / 74M+ chamadas nativas).
+
+### Corrigido
+- **Travamento após Parry / warm-reset Z80 (`src/m68k/hybrid_runner.cpp`, `src/hal/memory_bus.cpp`):**
+  - `HybridRunner::call_subroutine()` agora isola os 128 bytes abaixo de `A7`, mascara IRQs (`SR=0x2700`, `pending_irq_mask=0`) e usa retorno sentinela limpo (`0x00000000`), evitando corrupção de pilha/crash para Boot/Title ao disparar VFX de Parry.
+  - Escrita de `0x00` em `0x619FFB` sempre confirma `0x77` em `0x619FFF` mesmo com áudio Z80 real ativo, eliminando o deadlock no loop de espera em `0x0859A2`.
+- **Chefe solo Apocalypse (`0x10`) não encerrava a luta em modo 3v3 (`src/hal/mvc2_team_system.cpp`):**
+  - `Mvc2TeamSystem` agora reconhece o Apocalypse como chefe solo (`members[1]`/`members[2]` marcados como `Ko` com `0 HP`), impedindo a promoção automática de um 3º parceiro CPU fantasma (`Juggernaut`) em `0xFF4C00` e ocultando os retratos/barra falsos de reserva no HUD do chefe.
+- **Prioridade CPS-2 de sprites (`OBJ`) vs camadas de fundo (`Scroll`) na fase da Selva (`src/hal/ppu_renderer.cpp`):**
+  - Corrigido o desempate de prioridade igual (`spr_prio == scroll_prio`) para corresponder ao hardware real CPS-2 (MAME `cps1.cpp`: `OBJ(p)` é desenhado antes de `Scroll(p)`), mantendo as ondinhas azuis da água (`prio 5`) apenas na água atrás das pedras amarelas (`Scroll 2`, `prio 5`) enquanto lutadores (`prio 6`) e HUD (`prio 7`) permanecem na frente.
+- **3º lutador (ex.: Sabretooth / Birdy) falhando no Especial Triplo 3v3 (`src/m68k/cpu_context.cpp`):**
+  - Aumentado o orçamento de ciclos por frame do *Virtual Partner 2* (`run_mvc2_partner2_pass`) de `15.000` para **`90.000`** ciclos (e `45.000` para draw) para que o loop de escurecimento de CRAM (`sub_01140C` → `sub_009C70`) termine em 1 frame e permita o spawn completo de projéteis/parceiros (ex.: Birdy do Sabretooth) independentemente da ordem da equipe.
+- **Air Dash curto em modo 2v2 e exibição `A1`/`A2` no Treino (`src/hal/air_dash.cpp`, `src/hal/input_manager.cpp`):**
+  - `AirDashSystem` agora mantém a velocidade horizontal do Air Dash enquanto o macro `3P` (`LB`) está pressionado em modo **2v2**, igualando a física e animação ao modo **3v3**, e preserva as flags `assist1`/`assist2` para o histórico de inputs (`A1`/`A2`) no Modo Treino.
+- **Links do Pastebin no corpo da Issue do GitHub (`tools/xmvsf_launcher.py`):**
+  - Movidos todos os links externos (Flight Recorder, PPU Dump `F12`, Seeds, Log completo) e linhas `[FREEZE]`/`[STALL]` para a **Seção 2 (topo)** do relatório, garantindo que o truncamento de URL do GitHub nunca corte os links de diagnóstico.
+
+---
+
 ## [v0.2.0-alpha.7] — 2026-12-18
 
 ### Adicionado
