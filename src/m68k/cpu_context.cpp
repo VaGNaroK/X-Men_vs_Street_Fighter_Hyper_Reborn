@@ -234,9 +234,10 @@ void M68kContext::run_mvc2_partner2_pass(bool is_draw) noexcept {
     const auto saved_budget = on_cycle_budget;
 
     mvc2_in_p2_hook = true;
-    // Bounded native work: 15,000 cycles/frame for tick (draw uses 30,000) prevents any
-    // character routine from spinning forever or hanging the window.
-    cycle_limit = cycles + (is_draw ? 30000u : 15000u);
+    // Bounded native work: 90,000 cycles/frame for tick (45,000 for draw) gives enough headroom
+    // for Capcom's sub_01140C -> sub_009C70 CRAM Super-Flash dim loop (~45k cycles) used by
+    // Sabretooth's Birdy Hyper and other 3rd-slot Hypers, while still preventing infinite hangs.
+    cycle_limit = cycles + (is_draw ? 45000u : 90000u);
     yield_requested = false;
     pending_irq_mask = 0u;
     on_cycle_budget = [](M68kContext& c) { c.yield_requested = true; };
