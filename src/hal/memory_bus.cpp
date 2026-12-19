@@ -228,14 +228,13 @@ void MemoryBus::write8(u32 addr, u8 value) noexcept {
         if ((a & 1u) != 0) {
             const u32 idx = (a - 0x618000u) >> 1;
             qsound_shared_ram_[idx] = value;
-            if (qsound_stub_enabled_) {
-                if (idx == 0xFFDu && value == 0x00u) {
-                    // M68k wrote 0x00 to 0x619FFB (Z80 RAM-test handshake) -> respond 0x77 at 0x619FFF
-                    qsound_shared_ram_[0xFFFu] = 0x77u;
-                } else if (idx == 0x00Fu && qsound_shared_ram_[0xFFDu] == 0x88u && value != 0xFFu) {
-                    // Z80 is running (0x619FFB == 0x88): acknowledge QSound command immediately
-                    qsound_shared_ram_[0x00Fu] = 0xFFu;
-                }
+            if (idx == 0xFFDu && value == 0x00u) {
+                // M68k wrote 0x00 to 0x619FFB (Z80 RAM-test / warm-reset handshake at 0x085994):
+                // always ack 0x77 at 0x619FFF so M68k never deadlocks at 0x0859A2 if Z80 is already past boot!
+                qsound_shared_ram_[0xFFFu] = 0x77u;
+            } else if (qsound_stub_enabled_ && idx == 0x00Fu && qsound_shared_ram_[0xFFDu] == 0x88u && value != 0xFFu) {
+                // Z80 stub mode (0x619FFB == 0x88): acknowledge QSound command immediately
+                qsound_shared_ram_[0x00Fu] = 0xFFu;
             }
         }
         return;
@@ -293,12 +292,10 @@ void MemoryBus::write16(u32 addr, u16 value) noexcept {
     if (a >= 0x618000u && a <= 0x619FFFu) {
         const u32 idx = (a - 0x618000u) >> 1;
         qsound_shared_ram_[idx] = static_cast<u8>(value & 0xFFu);
-        if (qsound_stub_enabled_) {
-            if (idx == 0xFFDu && (value & 0xFFu) == 0x00u) {
-                qsound_shared_ram_[0xFFFu] = 0x77u;
-            } else if (idx == 0x00Fu && qsound_shared_ram_[0xFFDu] == 0x88u && (value & 0xFFu) != 0xFFu) {
-                qsound_shared_ram_[0x00Fu] = 0xFFu;
-            }
+        if (idx == 0xFFDu && (value & 0xFFu) == 0x00u) {
+            qsound_shared_ram_[0xFFFu] = 0x77u;
+        } else if (qsound_stub_enabled_ && idx == 0x00Fu && qsound_shared_ram_[0xFFDu] == 0x88u && (value & 0xFFu) != 0xFFu) {
+            qsound_shared_ram_[0x00Fu] = 0xFFu;
         }
         return;
     }

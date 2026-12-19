@@ -78,6 +78,11 @@ void HybridRunner::handle_unmapped_target(u32 target_pc) {
         interp_.step(nullptr);
         stats_.fallback_insns++;
 
+        // Sentinel return from HybridRunner::call_subroutine (kSentinelRet = 0x00000000)
+        if ((ctx_.pc & 0x00FFFFFFu) == 0u) {
+            return;
+        }
+
         // If RTS/RTE popped our caller's return frame, hand control right back to the native caller!
         if (is_ret) {
             if (ctx_.supervisor() == entry_sup && ctx_.a[7] > entry_sp) {
@@ -248,6 +253,21 @@ void HybridRunner::restore_cpu(const CpuSnapshot& snap) noexcept {
 }
 
 void HybridRunner::call_subroutine(u32 entry_addr, u64 max_cycles) {
+    // Isolate nested synthetic subroutine calls (e.g. Parry / Combo Breaker VFX sub_06B7F2):
+    // 1. Mask all IRQs (SR=0x2700, pending_irq_mask=0) and clear STOP so a stray VBlank/Raster
+    //    IRQ can NEVER fire inside the helper call and corrupt the live game stack or reset M68k.
+    // 2. Preserve 128 bytes of stack RAM below A7 so pushing kSentinelRet and local frames
+    //    leaves the caller's live stack memory 100% untouched.
+    constexpr std::size_t kStackBackupBytes = 128u;
+    std::array<u8, kStackBackupBytes> stack_backup{};
+    const u32 sp_base = (ctx_.a[7] & 0x00FFFFFFu) - static_cast<u32>(kStackBackupBytes);
+    for (std::size_t i = 0u; i < kStackBackupBytes; ++i) {
+        stack_backup[i] = bus_.read8(sp_base + static_cast<u32>(i));
+    }
+
+    ctx_.stopped = false;
+    ctx_.pending_irq_mask = 0u;
+    ctx_.sr = 0x2700u; // Supervisor mode, IRQ priority mask = 7 (all maskable IRQs blocked)
     ctx_.yield_requested = false;
     ctx_.cycle_limit = ctx_.cycles + max_cycles;
     ctx_.on_cycle_budget = [](M68kContext& c) {
@@ -258,6 +278,11 @@ void HybridRunner::call_subroutine(u32 entry_addr, u64 max_cycles) {
     ctx_.push32(kSentinelRet);
     ctx_.dispatch_indirect(entry_addr & 0x00FFFFFFu);
     stats_.native_calls = ctx_.native_calls;
+
+    // Restore preserved stack bytes
+    for (std::size_t i = 0u; i < kStackBackupBytes; ++i) {
+        bus_.write8(sp_base + static_cast<u32>(i), stack_backup[i]);
+    }
 }
 
 } // namespace xmvsf::m68k

@@ -3930,6 +3930,32 @@ int test_gameplay_flight_recorder() {
     CHECK(content.find("[FREEZE] SUPER_FREEZE_STUCK") != std::string::npos);
 
     std::filesystem::remove(tmp_log);
+
+    // Regression: Z80 warm-reset handshake (0x619FFB = 0x00 -> 0x619FFF = 0x77) must ack even when qsound_stub is OFF
+    bus.set_qsound_stub_enabled(false);
+    bus.write8(0x00619FFFu, 0x00u);
+    bus.write8(0x00619FFBu, 0x00u);
+    CHECK(bus.read8(0x00619FFFu) == 0x77u);
+
+    // Regression: HybridRunner::call_subroutine must preserve live stack RAM and not fire pending IRQs or stall on STOP
+    {
+        std::vector<u8> tiny_rom(0x0200u, 0u);
+        // Reset SSP=0x00FF2400, PC=0x000100
+        tiny_rom[0] = 0x00; tiny_rom[1] = 0xFF; tiny_rom[2] = 0x24; tiny_rom[3] = 0x00;
+        tiny_rom[4] = 0x00; tiny_rom[5] = 0x00; tiny_rom[6] = 0x01; tiny_rom[7] = 0x00;
+        // Subroutine at 0x0100: MOVEQ #$42, D0 (0x7042); RTS (0x4E75)
+        tiny_rom[0x100] = 0x70; tiny_rom[0x101] = 0x42;
+        tiny_rom[0x102] = 0x4E; tiny_rom[0x103] = 0x75;
+        std::unordered_map<u32, m68k::RecompFn> empty_tbl;
+        m68k::HybridRunner hr(bus, tiny_rom, empty_tbl);
+        bus.write32(0x00FF23FCu, 0xDEADBEEFu); // Live stack guard below SP
+        hr.ctx().stopped = true;
+        hr.ctx().pending_irq_mask = 0xFFu;
+        hr.call_subroutine(0x000100u, 5000u);
+        CHECK((hr.ctx().d[0] & 0xFFu) == 0x42u);
+        CHECK(bus.read32(0x00FF23FCu) == 0xDEADBEEFu); // Stack RAM untouched!
+    }
+
     return 0;
 }
 
