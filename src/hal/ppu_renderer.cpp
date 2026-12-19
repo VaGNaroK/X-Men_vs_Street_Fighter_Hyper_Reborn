@@ -211,7 +211,7 @@ PpuRenderStats PpuRenderer::render_frame(
 
                     out_indexed_fb[row_dst + static_cast<std::size_t>(x)] =
                         static_cast<u16>((static_cast<u16>(pal) << 8) | color_idx);
-                    prio_buf_[row_dst + static_cast<std::size_t>(x)] = pval;
+                    prio_buf_[row_dst + static_cast<std::size_t>(x)] = static_cast<u8>(0x40u | pval);
                     stats.scroll1_pixels++;
                 }
             }
@@ -264,7 +264,7 @@ PpuRenderStats PpuRenderer::render_frame(
 
                     out_indexed_fb[row_dst + static_cast<std::size_t>(x)] =
                         static_cast<u16>((static_cast<u16>(pal) << 8) | color_idx);
-                    prio_buf_[row_dst + static_cast<std::size_t>(x)] = pval;
+                    prio_buf_[row_dst + static_cast<std::size_t>(x)] = static_cast<u8>(0x40u | pval);
                     stats.scroll2_pixels++;
                 }
             }
@@ -307,7 +307,7 @@ PpuRenderStats PpuRenderer::render_frame(
 
                     out_indexed_fb[row_dst + static_cast<std::size_t>(x)] =
                         static_cast<u16>((static_cast<u16>(pal) << 8) | color_idx);
-                    prio_buf_[row_dst + static_cast<std::size_t>(x)] = pval;
+                    prio_buf_[row_dst + static_cast<std::size_t>(x)] = static_cast<u8>(0x40u | pval);
                     stats.scroll3_pixels++;
                 }
             }
@@ -496,7 +496,12 @@ PpuRenderStats PpuRenderer::render_frame(
                         const u8 cell = prio_buf_[pidx];
                         if ((cell & 0x80u) != 0) continue; // Already claimed by a later (higher-idx) sprite
                         prio_buf_[pidx] = static_cast<u8>(cell | 0x80u);
-                        if (spr_prio >= (cell & 0x07u)) {
+                        // Exact CPS-2 hardware priority (MAME cps1.cpp):
+                        // At each priority level p (0..7), OBJ(p) is rendered before Scroll(p), so
+                        // Scroll(p) occludes OBJ(p). Bit 6 (0x40) marks a drawn Scroll pixel;
+                        // backdrop pixels (0x00) always allow any OBJ (including spr_prio == 0).
+                        const bool behind_scroll = ((cell & 0x40u) != 0) && (spr_prio <= (cell & 0x07u));
+                        if (!behind_scroll) {
                             out_indexed_fb[pidx] = static_cast<u16>((static_cast<u16>(pal) << 8) | color_idx);
                             stats.sprite_pixels++;
                             drew_any = true;

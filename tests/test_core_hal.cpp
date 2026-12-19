@@ -386,6 +386,41 @@ int test_eeprom_and_interpreter() {
         CHECK(wfb[static_cast<std::size_t>(sx)] == 0x0103u);
         if (sx > 0) CHECK(wfb[0] == 0x000Fu); // left of the sprite stays backdrop
     }
+
+    // 5. CPS-2 hardware OBJ vs Scroll tie-breaker (Jungle stage water ripples):
+    //    Scroll(p) occludes OBJ(p), while OBJ(p+1) renders in front of Scroll(p).
+    bus.reset();
+    std::vector<u8> tile_gfx(0x800200u, 0xFFu); // Transparent by default
+    std::fill(tile_gfx.begin(), tile_gfx.begin() + 256, static_cast<u8>(0x33u));             // OBJ tile 0 = color 3
+    std::fill(tile_gfx.begin() + 0x800000u, tile_gfx.begin() + 0x800100u, static_cast<u8>(0x33u)); // Scroll2 tile 0 = color 3
+    // Configure Scroll 2 at VRAM base 0x0000 with prio=5 (prio_ctrl=0x3510, layer_ctrl enables Scroll 2)
+    bus.write16(0x800104u, 0x0000u); // Scroll 2 VRAM base = 0x0000
+    bus.write16(0x800110u, 0x0000u); // Scroll 2 X = 0
+    bus.write16(0x800112u, 0x0000u); // Scroll 2 Y = 0
+    bus.write16(0x800166u, 0x0084u); // CPS-B layer_control: enable Scroll 2 (bit 2) in slot 0 (lid=2)
+    bus.write16(0x400004u, 0x3510u); // OBJ_OUT prio_ctrl: SC1=1, SC2=5, SC3=3
+    // Fill Scroll 2 tilemap entries covering (0..31, 0..15) at raster (64..95, 16..31) -> tile_col=4..5, tile_row=1
+    for (u32 tc : {4u, 5u}) {
+        const u32 tidx = 1u + (tc << 4); // scroll2_tile_index(tc, 1)
+        bus.write16(0x900000u + tidx * 4u, 0x0000u);      // code = 0 (non-transparent color 3)
+        bus.write16(0x900000u + tidx * 4u + 2u, 0x0001u); // pal = 1 (Scroll 2 page 2 -> 0x41)
+    }
+    // Entry 0: OBJ with spr_prio=5 (equal to Scroll 2 prio=5) at (0, 0) -> MUST be occluded by Scroll 2!
+    bus.write16(0x708000u, 0xA000u); // x = 0, prio = 5
+    bus.write16(0x708002u, 0x0000u); // y = 0
+    bus.write16(0x708004u, 0x0000u); // code = 0
+    bus.write16(0x708006u, 0x0002u); // pal = 2
+    // Entry 1: OBJ with spr_prio=6 (higher than Scroll 2 prio=5) at (16, 0) -> MUST render in front!
+    bus.write16(0x708008u, 0xC010u); // x = 16, prio = 6
+    bus.write16(0x70800Au, 0x0000u); // y = 0
+    bus.write16(0x70800Cu, 0x0000u); // code = 0
+    bus.write16(0x70800Eu, 0x0003u); // pal = 3
+    // Sentinel
+    bus.write16(0x708012u, 0x8000u);
+    std::vector<u16> pfb;
+    (void)ppu_rend.render_frame(bus, tile_gfx, 384, 224, pfb);
+    CHECK(pfb[0] == 0x4103u);  // Scroll 2 (prio=5) occluded OBJ (prio=5)!
+    CHECK(pfb[16] == 0x0303u); // OBJ (prio=6) rendered in front of Scroll 2 (prio=5)!
     return 0;
 }
 
