@@ -1891,6 +1891,7 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
 
         const u16 hw_c0 = bus.read16(point_base + kOffCharId2);
         const u16 hw_c1 = bus.read16(partner_base + kOffCharId2);
+        const bool is_solo_boss = (hw_c0 == kCharApocalypse || hw_c1 == kCharApocalypse);
 
         tm.members[0].char_id         = hw_c0;
         tm.members[0].alt_color       = bus.read8(point_base + kOffAltColor);
@@ -1901,44 +1902,61 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.members[0].red_regen_tick  = 0u;
         tm.members[0].initialized     = 1u;
 
-        tm.members[1].char_id         = hw_c1;
-        tm.members[1].alt_color       = bus.read8(partner_base + kOffAltColor);
-        tm.members[1].green_hp        = bus.read16(partner_base + kOffFighterHp);
-        tm.members[1].red_hp          = bus.read16(partner_base + kOffFighterRedHp);
-        tm.members[1].role            = static_cast<u8>(FighterRoleState::Inactive);
-        tm.members[1].assist_cooldown = 0u;
-        tm.members[1].red_regen_tick  = 0u;
-        tm.members[1].initialized     = 1u;
+        if (is_solo_boss) {
+            // Apocalypse (0x10) is a solo boss fight: NEVER assign a 3rd CPU partner or promote
+            // a living fighter into 0xFF4C00, otherwise defeating Apocalypse soft-locks the round!
+            for (int m = 1; m < 3; ++m) {
+                auto& bm = tm.members[static_cast<std::size_t>(m)];
+                bm.char_id         = kCharApocalypse;
+                bm.alt_color       = 0u;
+                bm.is_shadow       = 0u;
+                bm.green_hp        = 0u;
+                bm.red_hp          = 0u;
+                bm.role            = static_cast<u8>(FighterRoleState::Ko);
+                bm.assist_cooldown = 0u;
+                bm.red_regen_tick  = 0u;
+                bm.initialized     = 1u;
+            }
+        } else {
+            tm.members[1].char_id         = hw_c1;
+            tm.members[1].alt_color       = bus.read8(partner_base + kOffAltColor);
+            tm.members[1].green_hp        = bus.read16(partner_base + kOffFighterHp);
+            tm.members[1].red_hp          = bus.read16(partner_base + kOffFighterRedHp);
+            tm.members[1].role            = static_cast<u8>(FighterRoleState::Inactive);
+            tm.members[1].assist_cooldown = 0u;
+            tm.members[1].red_regen_tick  = 0u;
+            tm.members[1].initialized     = 1u;
 
-        // If player picked a 3-member team on Select Screen (pick3_stage == 3), preserve the exact
-        // remaining member from prev_members[0..2] (even if members[2] was promoted into hw_c0/hw_c1
-        // in the previous Arcade stage!). Otherwise (CPU team / Attract demo), pick a deterministic 3rd.
-        bool kept_picked_member = false;
-        if (tm.pick3_stage == 3u) {
-            // Check slot 2 first (fast path when no promotion happened), then slots 0..1
-            static constexpr std::array<std::size_t, 3> kSearchOrder = {2u, 1u, 0u};
-            for (const std::size_t idx : kSearchOrder) {
-                const auto& cand = prev_members[idx];
-                if (cand.initialized != 0u && cand.char_id != hw_c0 && cand.char_id != hw_c1) {
-                    tm.members[2].char_id   = cand.char_id;
-                    tm.members[2].alt_color = cand.alt_color;
-                    tm.members[2].is_shadow = cand.is_shadow;
-                    kept_picked_member = true;
-                    break;
+            // If player picked a 3-member team on Select Screen (pick3_stage == 3), preserve the exact
+            // remaining member from prev_members[0..2] (even if members[2] was promoted into hw_c0/hw_c1
+            // in the previous Arcade stage!). Otherwise (CPU team / Attract demo), pick a deterministic 3rd.
+            bool kept_picked_member = false;
+            if (tm.pick3_stage == 3u) {
+                // Check slot 2 first (fast path when no promotion happened), then slots 0..1
+                static constexpr std::array<std::size_t, 3> kSearchOrder = {2u, 1u, 0u};
+                for (const std::size_t idx : kSearchOrder) {
+                    const auto& cand = prev_members[idx];
+                    if (cand.initialized != 0u && cand.char_id != hw_c0 && cand.char_id != hw_c1) {
+                        tm.members[2].char_id   = cand.char_id;
+                        tm.members[2].alt_color = cand.alt_color;
+                        tm.members[2].is_shadow = cand.is_shadow;
+                        kept_picked_member = true;
+                        break;
+                    }
                 }
             }
+            if (!kept_picked_member) {
+                tm.members[2].char_id   = pick_distinct_fallback_char(hw_c0, hw_c1, t);
+                tm.members[2].alt_color = static_cast<u8>(t);
+                tm.members[2].is_shadow = 0u;
+            }
+            tm.members[2].green_hp        = kMaxHp;
+            tm.members[2].red_hp          = kMaxHp;
+            tm.members[2].role            = static_cast<u8>(FighterRoleState::Inactive);
+            tm.members[2].assist_cooldown = 0u;
+            tm.members[2].red_regen_tick  = 0u;
+            tm.members[2].initialized     = 1u;
         }
-        if (!kept_picked_member) {
-            tm.members[2].char_id   = pick_distinct_fallback_char(hw_c0, hw_c1, t);
-            tm.members[2].alt_color = static_cast<u8>(t);
-            tm.members[2].is_shadow = 0u;
-        }
-        tm.members[2].green_hp        = kMaxHp;
-        tm.members[2].red_hp          = kMaxHp;
-        tm.members[2].role            = static_cast<u8>(FighterRoleState::Inactive);
-        tm.members[2].assist_cooldown = 0u;
-        tm.members[2].red_regen_tick  = 0u;
-        tm.members[2].initialized     = 1u;
 
         tm.slot_member         = {0u, 1u};
         tm.point_index         = 0u;
@@ -2221,7 +2239,8 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
         //    When Partner HW slot holds a KO'd fighter while Point is alive and no Assist is on-screen,
         //    load the living benched 3rd fighter into Partner HW slot so Capcom's native sub_00E3FC KO-swap
         //    or manual Tag-In seamlessly brings in Member #3 without ending the round early!
-        if (hp_pr == 0u && hp_pt > 0u && tm.active_assist_index == 0xFFu &&
+        const bool is_apocalypse_boss = (bus.read16(point_base + kOffCharId2) == kCharApocalypse);
+        if (!is_apocalypse_boss && hp_pr == 0u && hp_pt > 0u && tm.active_assist_index == 0xFFu &&
             bus.read8(partner_base + kOffActive) == 0u) {
             for (u8 m = 0u; m < 3u; ++m) {
                 if (m != m_pt && m != m_pr &&
@@ -3043,6 +3062,8 @@ void Mvc2TeamSystem::render_native_3v3_hud(
 
     for (int t = 0; t < 2; ++t) {
         const auto& tm = state_.teams[static_cast<std::size_t>(t)];
+        // Apocalypse (0x10) is a solo boss with its own bottom HP bar: skip 3v3 reserve HUD for that side!
+        if (tm.members[tm.point_index].char_id == kCharApocalypse) continue;
 
         for (int r = 0; r < 2; ++r) {
             const u8 mi = static_cast<u8>((tm.point_index + 1u + static_cast<u8>(r)) % 3u);

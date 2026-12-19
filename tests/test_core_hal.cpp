@@ -1473,6 +1473,36 @@ int test_mvc2_3v3_system() {
         CHECK(mvc.team(0).members[1].char_id == 0x0002u); // Cyclops
         CHECK(mvc.team(0).members[2].char_id == 0x0000u); // Wolverine preserved (NOT random fallback!)
     }
+    // 6. Apocalypse (0x10) Solo Boss in 3v3 Mode: must NEVER assign a 3rd CPU partner or promote
+    //    into 0xFF4C00 (otherwise defeating Apocalypse leaves a ghost partner alive and soft-locks!).
+    {
+        hal::Mvc2TeamSystem boss_mvc;
+        boss_mvc.set_mode(hal::TeamMode::Mvc2_3v3);
+        bus.write16(0xFF5104u, 0x0008u); // Battle
+        bus.write8(0xFF5000u, 0x08u);    // Live fight
+        bus.write8(0xFF5100u, 1u);       // InGame
+        bus.write8(0xFF4000u, 1u);       // P1 active
+        bus.write16(0xFF4052u, 0x0000u); // P1 Point = Wolverine
+        bus.write16(0xFF4210u, 144u);
+        bus.write16(0xFF4852u, 0x0002u); // P1 Partner = Cyclops
+        bus.write16(0xFF4A10u, 144u);
+        bus.write8(0xFF4400u, 1u);       // P2 active
+        bus.write16(0xFF4452u, 0x0010u); // P2 Point = Apocalypse (Solo Boss!)
+        bus.write16(0xFF4610u, 144u);
+        bus.write8(0xFF4C00u, 0u);       // P2 Partner inactive
+        bus.write16(0xFF4C52u, 0x0010u);
+        bus.write16(0xFF4E10u, 0u);      // P2 Partner HP = 0
+
+        boss_mvc.pre_frame(bus);
+        boss_mvc.post_frame(bus);
+        CHECK(boss_mvc.team(1).members[0].char_id == 0x0010u);
+        CHECK(boss_mvc.team(1).members[1].green_hp == 0u);
+        CHECK(boss_mvc.team(1).members[2].green_hp == 0u);
+        CHECK(boss_mvc.team(1).members[2].role == static_cast<u8>(hal::FighterRoleState::Ko));
+        // Partner HW slot 0xFF4C00 must stay at 0 HP (no Juggernaut/fallback promoted!)
+        CHECK(bus.read16(0xFF4E10u) == 0u);
+    }
+
     return 0;
 }
 
