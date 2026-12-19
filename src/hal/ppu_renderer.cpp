@@ -601,6 +601,19 @@ bool PpuRenderer::write_frame_metadata_json(
     const int xoffs = 64 - obj_xoffs_reg;
     const int yoffs = 16 - obj_yoffs_reg;
 
+    const auto& cps_a = ppu.cps_a_raw();
+    const auto& cps_b = ppu.cps_b_raw();
+    const auto& obj_out = ppu.obj_out_raw();
+    const u16 prio_ctrl = obj_out[0x04 / 2];
+    const u8 sc1_prio = static_cast<u8>((prio_ctrl >> 4) & 7u);
+    const u8 sc2_prio = static_cast<u8>((prio_ctrl >> 8) & 7u);
+    const u8 sc3_prio = static_cast<u8>((prio_ctrl >> 12) & 7u);
+    const u16 hi0 = cps_b[0x28 / 2];
+    const u16 hi1 = cps_b[0x2A / 2];
+    const u16 hi2 = cps_b[0x2C / 2];
+    const u16 hi3 = cps_b[0x2E / 2];
+    const u16 vid_ctrl = cps_a[0x22 / 2];
+
     ofs << "{\n"
         << "  \"frame\": " << static_cast<unsigned long long>(frame) << ",\n"
         << "  \"width\": " << width << ",\n"
@@ -615,6 +628,12 @@ bool PpuRenderer::write_frame_metadata_json(
         << "  },\n"
         << "  \"ppu_regs\": {\n"
         << "    \"layer_control\": " << ppu.layer_control() << ",\n"
+        << "    \"vid_ctrl\": " << vid_ctrl << ",\n"
+        << "    \"prio_ctrl\": " << prio_ctrl << ",\n"
+        << "    \"scroll_prios\": [" << static_cast<unsigned int>(sc1_prio)
+        << ", " << static_cast<unsigned int>(sc2_prio)
+        << ", " << static_cast<unsigned int>(sc3_prio) << "],\n"
+        << "    \"hi_mask\": [" << hi0 << ", " << hi1 << ", " << hi2 << ", " << hi3 << "],\n"
         << "    \"scroll1_x\": " << ppu.scroll1_x() << ",\n"
         << "    \"scroll1_y\": " << ppu.scroll1_y() << ",\n"
         << "    \"scroll2_x\": " << ppu.scroll2_x() << ",\n"
@@ -622,9 +641,25 @@ bool PpuRenderer::write_frame_metadata_json(
         << "    \"scroll3_x\": " << ppu.scroll3_x() << ",\n"
         << "    \"scroll3_y\": " << ppu.scroll3_y() << ",\n"
         << "    \"obj_x_offset\": " << obj_xoffs_reg << ",\n"
-        << "    \"obj_y_offset\": " << obj_yoffs_reg << "\n"
-        << "  },\n"
-        << "  \"patch_config_hash\": " << patch_config_hash << ",\n"
+        << "    \"obj_y_offset\": " << obj_yoffs_reg << ",\n"
+        << "    \"raster_slice_count\": " << ppu.raster_slice_count() << "\n"
+        << "  },\n";
+    if (ppu.raster_slice_count() > 0u) {
+        ofs << "  \"raster_slices\": [\n";
+        const auto slices = ppu.raster_slices();
+        for (std::size_t s = 0u; s < slices.size(); ++s) {
+            const auto& sl = slices[s];
+            const u16 s_prio = sl.obj_out[0x04 / 2];
+            if (s > 0u) ofs << ",\n";
+            ofs << "    {\"line\": " << sl.start_scanline
+                << ", \"layer_ctrl\": " << sl.cps_b[0x26 / 2]
+                << ", \"prio_ctrl\": " << s_prio
+                << ", \"hi_mask\": [" << sl.cps_b[0x28 / 2] << ", " << sl.cps_b[0x2A / 2]
+                << ", " << sl.cps_b[0x2C / 2] << ", " << sl.cps_b[0x2E / 2] << "]}";
+        }
+        ofs << "\n  ],\n";
+    }
+    ofs << "  \"patch_config_hash\": " << patch_config_hash << ",\n"
         << "  \"active_patches\": [";
     for (std::size_t i = 0u; i < active_patches.size(); ++i) {
         if (i > 0u) ofs << ", ";

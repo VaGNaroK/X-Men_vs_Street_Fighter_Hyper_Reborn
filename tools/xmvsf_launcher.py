@@ -488,6 +488,17 @@ def _format_seeds_section(
     return lines
 
 
+def find_latest_ppu_dump(assets_dir: Path) -> Optional[Path]:
+    """Return the most recently modified F12 PPU frame dump (frame_native_*.json) if present."""
+    try:
+        candidates = [p for p in assets_dir.glob("frame_native_*.json") if p.is_file()]
+    except OSError:
+        return None
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.stat().st_mtime)
+
+
 def build_clean_bug_report(
     paths: LauncherPaths,
     extra_notes: str = "",
@@ -500,6 +511,8 @@ def build_clean_bug_report(
     seeds_paste_url: Optional[str] = None,
     log_paste_url: Optional[str] = None,
     flight_paste_url: Optional[str] = None,
+    ppu_dump_paste_url: Optional[str] = None,
+    ppu_dump_name: Optional[str] = None,
 ) -> str:
     """Build a 100% Clean-Room diagnostic bug & seeds report (ZERO ROMs, keys, or binary assets)."""
     app_version = detect_app_version(paths.root_dir)
@@ -556,12 +569,15 @@ def build_clean_bug_report(
         raw_u = _raw_paste_url(url)
         return f"{url} ([raw]({raw_u}))" if (raw_u and raw_u != url) else url
 
-    if flight_paste_url or seeds_paste_url or log_paste_url or freeze_lines or (include_seeds and seeds):
+    if flight_paste_url or seeds_paste_url or log_paste_url or ppu_dump_paste_url or freeze_lines or (include_seeds and seeds):
         lines.append("### 2. Links de Logs, Depuracao & Seeds (Clean-Room)")
         if flight_paste_url:
             lines.append(f"- **Flight Recorder (`debug_flight_recorder.log`, {len(fl_lines)} linhas):** {_fmt_link(flight_paste_url)}")
         elif fl_lines:
             lines.append(f"- **Flight Recorder (`debug_flight_recorder.log`):** `{len(fl_lines)}` linhas (upload externo indisponivel)")
+        if ppu_dump_paste_url:
+            dump_label = ppu_dump_name or "frame_native.json"
+            lines.append(f"- **PPU Frame Dump F12 (`{dump_label}`):** {_fmt_link(ppu_dump_paste_url)}")
         if include_seeds:
             if seeds_paste_url:
                 lines.append(f"- **Seeds de Cobertura (`runtime_new_seeds.txt`, {len(seeds)} seeds):** {_fmt_link(seeds_paste_url)}")
@@ -683,6 +699,8 @@ class BugReportBundle:
     seeds_paste_url: Optional[str] = None
     log_paste_url: Optional[str] = None
     flight_paste_url: Optional[str] = None
+    ppu_dump_paste_url: Optional[str] = None
+    ppu_dump_name: Optional[str] = None
 
 
 def prepare_github_report_bundle(
@@ -714,6 +732,9 @@ def prepare_github_report_bundle(
     seeds_paste_url: Optional[str] = None
     log_paste_url: Optional[str] = None
     flight_paste_url: Optional[str] = None
+    ppu_dump_paste_url: Optional[str] = None
+    latest_ppu_dump = find_latest_ppu_dump(paths.assets_dir)
+    ppu_dump_name: Optional[str] = latest_ppu_dump.name if latest_ppu_dump is not None else None
     if upload_paste:
         uploader = (
             paste_uploader
@@ -736,6 +757,13 @@ def prepare_github_report_bundle(
                     flight_paste_url = uploader(fl_txt, f"xmvsf-flight-v{app_version}")
             except OSError:
                 pass
+        if latest_ppu_dump is not None:
+            try:
+                ppu_txt = latest_ppu_dump.read_text(encoding="utf-8", errors="replace").strip()
+                if ppu_txt:
+                    ppu_dump_paste_url = uploader(ppu_txt, f"xmvsf-ppu-v{app_version}")
+            except OSError:
+                pass
 
     needs_seed_attachment = include_seeds and (seeds_paste_url is None) and (seeds_count > MAX_INLINE_SEEDS_IN_URL)
 
@@ -750,6 +778,8 @@ def prepare_github_report_bundle(
         seeds_paste_url=seeds_paste_url,
         log_paste_url=log_paste_url,
         flight_paste_url=flight_paste_url,
+        ppu_dump_paste_url=ppu_dump_paste_url,
+        ppu_dump_name=ppu_dump_name,
     )
     url_markdown = build_clean_bug_report(
         paths,
@@ -762,6 +792,8 @@ def prepare_github_report_bundle(
         seeds_paste_url=seeds_paste_url,
         log_paste_url=log_paste_url,
         flight_paste_url=flight_paste_url,
+        ppu_dump_paste_url=ppu_dump_paste_url,
+        ppu_dump_name=ppu_dump_name,
     )
 
     if len(url_markdown) > MAX_GITHUB_URL_BODY_CHARS:
@@ -814,6 +846,8 @@ def prepare_github_report_bundle(
         seeds_paste_url=seeds_paste_url,
         log_paste_url=log_paste_url,
         flight_paste_url=flight_paste_url,
+        ppu_dump_paste_url=ppu_dump_paste_url,
+        ppu_dump_name=ppu_dump_name,
     )
 
 
@@ -838,6 +872,8 @@ def _finalize_bug_report_ui(
         append_log(f"[Log] Upload externo do log completo: {bundle.log_paste_url}")
     if bundle.flight_paste_url:
         append_log(f"[Flight] Upload externo do log de depuracao: {bundle.flight_paste_url}")
+    if bundle.ppu_dump_paste_url:
+        append_log(f"[PPU] Upload externo do dump F12 ({bundle.ppu_dump_name}): {bundle.ppu_dump_paste_url}")
     if bundle.saved_report_path is not None:
         append_log(f"[Report] Backup local salvo em: {sanitize_text_paths(str(bundle.saved_report_path))}")
 
