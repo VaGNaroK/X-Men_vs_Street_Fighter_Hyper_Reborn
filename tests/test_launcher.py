@@ -222,7 +222,12 @@ class TestLauncherRomAndReady(unittest.TestCase):
             self.assertTrue(b_small.saved_report_path.is_file())
             self.assertLessEqual(len(b_small.url_body), launcher.MAX_GITHUB_URL_BODY_CHARS + 50)
 
-            # Large seed count + long log WITH paste service: compact GitHub Issue with paste links!
+            # Large seed count + long log + large 70-line INI WITH paste service:
+            # Paste links MUST stay near the top of url_body and NEVER get truncated!
+            p.config_ini.write_text(
+                "team_mode=3v3\nair_dash_mode=8way\n" + "\n".join(f"p1_key_btn{i}=KP{i}" for i in range(60)) + "\n",
+                encoding="utf-8",
+            )
             many_seeds = "\n".join(f"0x{0x010000 + i * 2:06X}" for i in range(400))
             p.seeds_file.write_text(many_seeds + "\n", encoding="utf-8")
             p.last_log.write_text(

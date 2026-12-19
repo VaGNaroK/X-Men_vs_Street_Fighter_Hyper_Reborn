@@ -540,37 +540,75 @@ def build_clean_bug_report(
         lines.append(f"- **Ultimo Exit Code do Runtime:** `{last_exit_code}`")
     lines.append("")
 
-    # Section 2: Structured Video + Runtime + Error Diagnostics
-    lines.append("### 2. Diagnostico de Video, Telemetria & Erros")
+    # Section 2 (ALWAYS AT TOP so URL truncation NEVER drops paste links or freeze diagnostics!):
+    # External Paste Links (Flight Recorder, Seeds, Full Log) + Stalls/Freezes
+    seeds = load_runtime_seeds(paths.seeds_file) if include_seeds else []
+    fl_lines: list[str] = []
+    freeze_lines: list[str] = []
+    if paths.flight_log.is_file():
+        try:
+            fl_lines = paths.flight_log.read_text(encoding="utf-8", errors="replace").splitlines()
+            freeze_lines = [sanitize_text_paths(ln) for ln in fl_lines if "[FREEZE]" in ln or "[STALL]" in ln]
+        except OSError:
+            fl_lines = []
+
+    def _fmt_link(url: str) -> str:
+        raw_u = _raw_paste_url(url)
+        return f"{url} ([raw]({raw_u}))" if (raw_u and raw_u != url) else url
+
+    if flight_paste_url or seeds_paste_url or log_paste_url or freeze_lines or (include_seeds and seeds):
+        lines.append("### 2. Links de Logs, Depuracao & Seeds (Clean-Room)")
+        if flight_paste_url:
+            lines.append(f"- **Flight Recorder (`debug_flight_recorder.log`, {len(fl_lines)} linhas):** {_fmt_link(flight_paste_url)}")
+        elif fl_lines:
+            lines.append(f"- **Flight Recorder (`debug_flight_recorder.log`):** `{len(fl_lines)}` linhas (upload externo indisponivel)")
+        if include_seeds:
+            if seeds_paste_url:
+                lines.append(f"- **Seeds de Cobertura (`runtime_new_seeds.txt`, {len(seeds)} seeds):** {_fmt_link(seeds_paste_url)}")
+            elif seeds:
+                lines.append(f"- **Seeds de Cobertura (`runtime_new_seeds.txt`):** `{len(seeds)}` seeds (`{seeds[0]}` .. `{seeds[-1]}`)")
+        if log_paste_url:
+            lines.append(f"- **Runtime Log completo (`last_runtime.log`):** {_fmt_link(log_paste_url)}")
+        if freeze_lines:
+            lines.append(f"- **Travadas / Stalls detectados ({len(freeze_lines)}):**")
+            lines.append("```text")
+            lines.extend(freeze_lines[-8:])
+            lines.append("```")
+        lines.append("")
+
+    # Section 3: Structured Video + Runtime + Error Diagnostics
+    lines.append("### 3. Diagnostico de Video, Telemetria & Erros")
     lines.append(f"- **Video Backend:** `{diag['video_backend']}`")
     fallbacks = diag["video_fallbacks"]
     if isinstance(fallbacks, list) and fallbacks:
-        lines.append("- **Cascata / Fallback de Video:**")
-        for fb in fallbacks:
-            lines.append(f"  - `{fb}`")
+        lines.append(f"- **Cascata / Fallback de Video:** `{len(fallbacks)}` tentativas (ex.: `{fallbacks[-1]}`)")
     native_stats = str(diag["native_stats"])
     if native_stats:
         lines.append(f"- **Telemetria Nativa:** `{native_stats}`")
-    errors = diag["errors"]
-    if isinstance(errors, list) and errors:
-        lines.append(f"- **Erros / Avisos Detectados ({len(errors)}):**")
+    raw_errors = diag["errors"]
+    non_fallback_errors = [
+        str(e) for e in (raw_errors if isinstance(raw_errors, list) else [])
+        if "[Video] Skipping " not in str(e) and "[Video] OpenGL 3.0+ unavailable" not in str(e)
+    ]
+    if non_fallback_errors:
+        lines.append(f"- **Erros / Avisos Detectados ({len(non_fallback_errors)}):**")
         lines.append("```text")
-        lines.extend(str(e) for e in errors)
+        lines.extend(non_fallback_errors[:15])
         lines.append("```")
     else:
         lines.append("- **Erros / Avisos Detectados:** Nenhum erro critico detectado automaticamente no log.")
     lines.append("")
 
-    # Section 3: User Description / Steps
+    # Section 4: User Description / Steps
     if is_seeds_only:
-        lines.append("### 3. Notas da Sessao de Testes")
+        lines.append("### 4. Notas da Sessao de Testes")
         lines.append(
             extra_notes.strip()
             if extra_notes.strip()
             else "- Personagens / modos testados (ex.: Arcade 3v3, Training, especiais, finais):"
         )
     else:
-        lines.append("### 3. Descricao do Bug / Passos para Reproduzir")
+        lines.append("### 4. Descricao do Bug / Passos para Reproduzir")
         lines.append(
             extra_notes.strip()
             if extra_notes.strip()
@@ -578,12 +616,18 @@ def build_clean_bug_report(
         )
     lines.append("")
 
-    # Section 4: Sanitized xmvsf_config.ini
+    # Section 5: Sanitized xmvsf_config.ini (compact for URL, full for local/clipboard)
     if paths.config_ini.is_file():
         try:
-            cfg_txt = paths.config_ini.read_text(encoding="utf-8", errors="replace").strip()
+            cfg_lines = paths.config_ini.read_text(encoding="utf-8", errors="replace").splitlines()
+            if for_url:
+                cfg_lines = [
+                    ln for ln in cfg_lines
+                    if ln.strip() and not ln.startswith(("p1_", "p2_"))
+                ]
+            cfg_txt = "\n".join(cfg_lines).strip()
             if cfg_txt:
-                lines.append("### 4. Configuracao Ativa (`xmvsf_config.ini`)")
+                lines.append("### 5. Configuracao Ativa (`xmvsf_config.ini`)")
                 lines.append("<details><summary>Ver xmvsf_config.ini</summary>")
                 lines.append("")
                 lines.append("```ini")
@@ -594,67 +638,30 @@ def build_clean_bug_report(
         except OSError:
             pass
 
-    # Section 5: Runtime Log Tail + Full Paste Link
+    # Section 6: Runtime Log Tail
     tail = str(diag["tail"]).strip()
-    if tail or log_paste_url:
+    if tail:
+        tail_lines = tail.splitlines()
+        if for_url and len(tail_lines) > 18:
+            tail = "\n".join(tail_lines[-18:])
         total_lines = int(diag["total_lines"])  # type: ignore[arg-type]
-        lines.append(f"### 5. Runtime Log (`last_runtime.log` — {total_lines} linhas)")
-        if log_paste_url:
-            raw_log = _raw_paste_url(log_paste_url)
-            if raw_log and raw_log != log_paste_url:
-                lines.append(f"- **Log completo:** {log_paste_url} ([raw]({raw_log}))")
-            else:
-                lines.append(f"- **Log completo:** {log_paste_url}")
-        if tail:
-            lines.append("<details><summary>Ver ultimas linhas do log</summary>")
-            lines.append("")
-            lines.append("```text")
-            lines.append(tail)
-            lines.append("```")
-            lines.append("</details>")
+        lines.append(f"### 6. Ultimas linhas do Runtime Log (`last_runtime.log` — {total_lines} linhas)")
+        lines.append("<details><summary>Ver trecho do log</summary>")
+        lines.append("")
+        lines.append("```text")
+        lines.append(tail)
+        lines.append("```")
+        lines.append("</details>")
         lines.append("")
 
-    # Section 5b: Gameplay Flight Recorder (Inputs, Specials, Throws, Stalls & Freezes)
-    if paths.flight_log.is_file() or flight_paste_url:
-        fl_text = ""
-        if paths.flight_log.is_file():
-            try:
-                fl_text = paths.flight_log.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                fl_text = ""
-        fl_lines = fl_text.splitlines()
-        freeze_lines = [sanitize_text_paths(ln) for ln in fl_lines if "[FREEZE]" in ln or "[STALL]" in ln]
-        snap_lines = [sanitize_text_paths(ln) for ln in fl_lines[-12:] if ln.strip()]
-        lines.append(f"### 5b. Depuracao de Gameplay (`debug_flight_recorder.log` — {len(fl_lines)} linhas)")
-        if flight_paste_url:
-            raw_fl = _raw_paste_url(flight_paste_url)
-            if raw_fl and raw_fl != flight_paste_url:
-                lines.append(f"- **Flight Recorder completo (inputs, especiais, agarrões, travadas):** {flight_paste_url} ([raw]({raw_fl}))")
-            else:
-                lines.append(f"- **Flight Recorder completo (inputs, especiais, agarrões, travadas):** {flight_paste_url}")
-        if freeze_lines:
-            lines.append(f"- **Travadas / Stalls detectados ({len(freeze_lines)}):**")
-            lines.append("```text")
-            lines.extend(freeze_lines[-10:])
-            lines.append("```")
-        elif snap_lines and not flight_paste_url:
-            lines.append("<details><summary>Ultimos eventos do Flight Recorder</summary>")
-            lines.append("")
-            lines.append("```text")
-            lines.extend(snap_lines)
-            lines.append("```")
-            lines.append("</details>")
-        lines.append("")
-
-    # Section 6: Runtime Seeds
-    if include_seeds:
-        seeds = load_runtime_seeds(paths.seeds_file)
+    # Offline inline seeds fallback (only when paste URL was NOT available)
+    if include_seeds and not seeds_paste_url and seeds:
         lines.extend(
             _format_seeds_section(
                 seeds,
                 max_inline_seeds=max_inline_seeds,
                 for_url=for_url,
-                seeds_paste_url=seeds_paste_url,
+                seeds_paste_url=None,
             )
         )
 
