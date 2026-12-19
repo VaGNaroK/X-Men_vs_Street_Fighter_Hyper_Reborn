@@ -228,11 +228,14 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 ps.active_frames = 0u;
                 ps.elapsed = 0u;
             } else if (is_3p_macro) {
-                // Swallow LB's 3P release macro pulse (from Mvc2TeamSystem) & launch-window PP hold
-                // so LB air-dash NEVER throws an accidental jumping Heavy Punch!
+                // Swallow 3P macro hold (2v2 LB->3P or 3v3 LB release pulse) so LB air-dash NEVER
+                // throws an accidental jumping Heavy Punch, AND STILL advance full horizontal/vertical
+                // burst velocity & position on every frame (matching 3v3 air dash flight 1:1)!
                 inp.lp = false;
                 inp.mp = false;
                 inp.hp = false;
+                apply_burst_velocity(bus, slot_base, ps);
+                step_horizontal_air_dash_pos(bus, p, ps);
             } else if (ps.elapsed >= kCancelMinFrame && rising_atk != 0u) {
                 // Cancel cleanly into air normal/special, retaining smooth horizontal momentum & restoring gravity!
                 const i32 carry = (ps.dir_x != 0) ? (ps.dir_x * kExitCarryVelX) : 0;

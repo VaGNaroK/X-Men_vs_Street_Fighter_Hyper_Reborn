@@ -3261,6 +3261,30 @@ int test_air_dash_phase1() {
     ad.pre_frame(bus);
     CHECK(ad.player(0).active_frames == hal::AirDashSystem::kForwardFrames);
 
+    // 7b. 2v2 LB->3P hold parity: holding LP+MP+HP across frames 1..3 must keep advancing PosX smoothly
+    //     while swallowing LP+MP+HP AND preserving assist1 for Training Mode's A1 input display!
+    ad.reset();
+    setup_p1(0x0012u /* Ryu */, 4u);
+    bus.write16(0x00FF4000u + 0x0Cu, 120u);
+    bus.write16(0x00FF4400u + 0x0Cu, 260u);
+    bus.input().p1.right = true;
+    bus.input().p1.lp = bus.input().p1.mp = bus.input().p1.hp = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus); // Frame 1 launch
+    const i16 x_after_f1 = static_cast<i16>(bus.read16(0x00FF4000u + 0x0Cu));
+    CHECK(x_after_f1 > 120);
+    CHECK(!bus.input().p1.lp && !bus.input().p1.mp && !bus.input().p1.hp);
+    CHECK(bus.input().p1.assist1); // Still visible to Training Mode input display!
+    ad.post_frame(bus);
+    // Frame 2: user still holding LB (3P + assist1)
+    bus.input().p1.lp = bus.input().p1.mp = bus.input().p1.hp = true;
+    bus.input().p1.assist1 = true;
+    ad.pre_frame(bus);
+    const i16 x_after_f2 = static_cast<i16>(bus.read16(0x00FF4000u + 0x0Cu));
+    CHECK(x_after_f2 > x_after_f1); // Must keep advancing horizontally, never stall!
+    CHECK(!bus.input().p1.lp && !bus.input().p1.mp && !bus.input().p1.hp);
+    CHECK(bus.input().p1.assist1);
+
     // 8. Output-only VFX renders non-zero RGBA pixels when active
     ad.reset();
     setup_p1(0x0012u, 4u);

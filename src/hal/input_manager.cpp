@@ -238,16 +238,20 @@ void merge_gamepad_into_player(
         if (pressed(GameButtonAction::Assist1)) dst.assist1 = true;
         if (pressed(GameButtonAction::Assist2)) dst.assist2 = true;
     } else {
-        // Classic 2v2 Arcade Macros: Assist1 = 3P, Assist2 = 3K
+        // Classic 2v2 Arcade Macros: Assist1 (LB) = 3P, Assist2 (LT) = 3K.
+        // Also keep assist1/assist2 set so Training Mode input history displays A1/A2 even
+        // when AirDashSystem swallows LP+MP+HP during an air dash (Mvc2TeamSystem is off in 2v2).
         if (pressed(GameButtonAction::Assist1)) {
             dst.lp = true;
             dst.mp = true;
             dst.hp = true;
+            dst.assist1 = true;
         }
         if (pressed(GameButtonAction::Assist2)) {
             dst.lk = true;
             dst.mk = true;
             dst.hk = true;
+            dst.assist2 = true;
         }
     }
 
@@ -541,16 +545,19 @@ void InputManager::poll(InputState& out_input) noexcept {
                 dst.assist1 = kdown(KeyAction::Assist1);
                 dst.assist2 = kdown(KeyAction::Assist2);
             } else {
-                // Classic 2v2 Arcade Macros: Assist1 (LB) = 3P (Dash / Advancing Guard), Assist2 (LT) = 3K (Super Jump)
+                // Classic 2v2 Arcade Macros: Assist1 (LB) = 3P (Dash / Advancing Guard), Assist2 (LT) = 3K (Super Jump).
+                // Keep assist1/assist2 set so Training Mode input history displays A1/A2 during 2v2 air dash!
                 if (kdown(KeyAction::Assist1)) {
                     dst.lp = true;
                     dst.mp = true;
                     dst.hp = true;
+                    dst.assist1 = true;
                 }
                 if (kdown(KeyAction::Assist2)) {
                     dst.lk = true;
                     dst.mk = true;
                     dst.hk = true;
+                    dst.assist2 = true;
                 }
             }
             dst.start   = kdown(KeyAction::Start);
