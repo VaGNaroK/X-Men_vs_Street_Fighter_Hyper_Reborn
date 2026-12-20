@@ -183,9 +183,17 @@ void RollSystem::apply_roll_frame_to_bus(
     bus.write8(slot_base + kOffActionState, 0x00u);
     bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
     bus.write8(slot_base + kOffPosture, 0u);
-    // Keep facing ($A3) and sprite flip ($4B) locked to the launch orientation during roll so
-    // crossing through the opponent never triggers a mid-roll Turn-Around sprite overwrite.
-    const u8 roll_face = (ps.is_forward != 0u) ? ((ps.dir_x > 0) ? 1u : 0u) : ((ps.dir_x > 0) ? 0u : 1u);
+    // Keep facing ($A3) and sprite flip ($4B) locked to the launch orientation during the spin
+    // (frames 1..15) so crossing through never triggers a mid-roll Turn-Around overwrite;
+    // once rising out of the roll (frames 16..26), face the opponent immediately so the fighter
+    // never stands up with their back turned!
+    u8 roll_face = (ps.is_forward != 0u) ? ((ps.dir_x > 0) ? 1u : 0u) : ((ps.dir_x > 0) ? 0u : 1u);
+    if (ps.frame >= 16u && bus.read8(opp_base + kOffActive) != 0u) {
+        const i16 opp_x = static_cast<i16>(bus.read16(opp_base + kOffPosX));
+        if (ps.roll_x != opp_x) {
+            roll_face = (ps.roll_x < opp_x) ? 1u : 0u;
+        }
+    }
     bus.write8(slot_base + kOffFacing, roll_face);
     bus.write8(slot_base + kOffSpriteFlip, static_cast<u8>((bus.read8(slot_base + kOffSpriteFlip) & 0xFEu) | roll_face));
     bus.write8(slot_base + kOffAnimBank, static_cast<u8>(kBankTechRoll));
