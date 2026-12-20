@@ -504,6 +504,8 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
                 out.secret_roster = (v == "1" || v == "true");
             } else if (k == "secret_boost") {
                 out.secret_boost = (v == "1" || v == "true");
+            } else if (k == "custom_colors") {
+                out.custom_colors = (v == "1" || v == "true" || v == "on");
             } else if (k == "parry") {
                 if (v == "off" || v == "0") out.parry_mode = ParryMode::Off;
                 else if (v == "easy") out.parry_mode = ParryMode::Easy;
@@ -645,6 +647,7 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "swap_pads=" << (cfg.swap_pads ? 1 : 0) << "\n"
                 << "secret_roster=" << (cfg.secret_roster ? 1 : 0) << "\n"
                 << "secret_boost=" << (cfg.secret_boost ? 1 : 0) << "\n"
+                << "custom_colors=" << (cfg.custom_colors ? 1 : 0) << "\n"
                 << "parry=" << pr << "\n"
                 << "training=" << tr << "\n"
                 << "training_hitboxes=" << (cfg.training_hitboxes ? 1 : 0) << "\n"
@@ -882,33 +885,37 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             cfg.free_play = !cfg.free_play;
             return MenuAction::SettingsChanged;
 
-        case 21: // Save State
+        case 21: // 6-Button Custom Character Colors (LP..HK + LB/LT preview)
+            cfg.custom_colors = !cfg.custom_colors;
+            return MenuAction::SettingsChanged;
+
+        case 22: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 22: // Load State
+        case 23: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 23: // Screenshot
+        case 24: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 24: // CPS-2 Test Menu
+        case 25: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 25: // Reset Game
+        case 26: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 26: // Quit
+        case 27: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -1452,6 +1459,7 @@ void OverlayMenu::render_rgba(
         {rl_label,           rl_str},
         {"COMBO BREAKER",    cfg.combo_breaker_mode == ComboBreakerMode::On ? "< ON >" : ls.v_off_arcade},
         {"FREE PLAY",        cfg.free_play ? "< ON >" : "< OFF >"},
+        {"6-BTN COLORS",     cfg.custom_colors ? "< ON >" : ls.v_off_arcade},
         {ls.m_save_state,    ls.v_capture},
         {ls.m_load_state,    load_val},
         {ls.m_screenshot,    ls.v_save_ppm},

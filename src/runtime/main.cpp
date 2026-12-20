@@ -9,6 +9,7 @@
 #include "xmvsf/hal/overlay_menu.hpp"
 #include "xmvsf/hal/air_dash.hpp"
 #include "xmvsf/hal/combo_breaker.hpp"
+#include "xmvsf/hal/custom_palette.hpp"
 #include "xmvsf/hal/roll_system.hpp"
 #include "xmvsf/hal/parry_system.hpp"
 #include "xmvsf/hal/patch_system.hpp"
@@ -637,6 +638,16 @@ int main(int argc, char** argv) {
         hal::SecretRoster secret_roster;
         secret_roster.set_enabled(rt_cfg.secret_roster);
         secret_roster.set_boost_enabled(rt_cfg.secret_boost);
+        hal::CustomPaletteSystem custom_palette;
+        custom_palette.set_enabled(rt_cfg.custom_colors);
+        {
+            const fs::path user_pal_path = assets_dir / "palettes" / "custom_colors.ini";
+            const std::size_t npals = custom_palette.load_user_palettes(user_pal_path);
+            if (npals > 0u) {
+                std::printf("[CustomColors] Loaded %zu custom palette(s) from %s\n",
+                            npals, user_pal_path.string().c_str());
+            }
+        }
         hal::ParrySystem parry_sys;
         parry_sys.set_mode(rt_cfg.parry_mode);
         hal::AirDashSystem air_dash_sys;
@@ -719,6 +730,7 @@ int main(int argc, char** argv) {
             input_mgr.set_keyboard_map(1, rt_cfg.key_maps[1]);
             secret_roster.set_enabled(rt_cfg.secret_roster);
             secret_roster.set_boost_enabled(rt_cfg.secret_boost);
+            custom_palette.set_enabled(rt_cfg.custom_colors);
             parry_sys.set_mode(rt_cfg.parry_mode);
             air_dash_sys.set_mode(rt_cfg.air_dash_mode);
             roll_sys.set_mode(rt_cfg.roll_mode);
@@ -803,7 +815,7 @@ int main(int argc, char** argv) {
                             } else if (sym == SDLK_F10 && training_sys.is_enabled()) {
                                 training_sys.toggle_dummy_playback(true);
                             } else if (sym == SDLK_F5) {
-                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys);
+                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette);
                                 std::printf("[FullSave] Captured frame %llu (CRC=0x%08X, %zu KB)\n",
                                             static_cast<unsigned long long>(frame),
                                             saved_full->checksum_crc32,
@@ -813,7 +825,7 @@ int main(int argc, char** argv) {
                                 rt_cfg.swap_pads = input_mgr.pads_swapped();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F7 && saved_full) {
-                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys)) {
+                                if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette)) {
                                     frame = saved_full->frame_number;
                                     std::printf("[Rollback] Restored full M68k+HAL+Audio state to frame %llu!\n",
                                                 static_cast<unsigned long long>(frame));
@@ -935,6 +947,7 @@ int main(int argc, char** argv) {
                             renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
                                                   std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
                             bus.ppu().extract_live_palette(bus.vram(), live_pal);
+                            custom_palette.apply_palette_overrides(bus, live_pal);
                             secret_roster.apply_palette_overrides(bus, live_pal);
                             parry_sys.apply_palette_overrides(bus, live_pal);
                             secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
@@ -945,17 +958,18 @@ int main(int argc, char** argv) {
                             break;
                         }
                         case hal::MenuAction::SaveState:
-                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys);
+                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette);
                             menu.set_toast(std::string(hal::ui_toast_label(rt_cfg.language, hal::UiToast::SavedFrame)) + std::to_string(frame));
                             break;
                         case hal::MenuAction::LoadState:
-                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys)) {
+                            if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette)) {
                                 frame = saved_full->frame_number;
                                 std::array<hal::ObjSuppressRegion, 2> supp{};
                                 const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
                                 renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
                                                       std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
                                 bus.ppu().extract_live_palette(bus.vram(), live_pal);
+                                custom_palette.apply_palette_overrides(bus, live_pal);
                                 secret_roster.apply_palette_overrides(bus, live_pal);
                                 parry_sys.apply_palette_overrides(bus, live_pal);
                                 secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
@@ -987,6 +1001,7 @@ int main(int argc, char** argv) {
                             bus.reset();
                             bus.eeprom().restore(eep_snap);
                             secret_roster.reset();
+                            custom_palette.reset();
                             parry_sys.reset();
                             air_dash_sys.reset();
                             roll_sys.reset();
@@ -1025,6 +1040,7 @@ int main(int argc, char** argv) {
                         // so LB/LT shortcuts (Dash, Super Jump, Tag, Team Hyper) work in P2 macro loop!
                         training_sys.apply_dummy_pre(bus);
                         secret_roster.pre_frame(bus);
+                        custom_palette.pre_frame(bus);
                         mvc2_team.pre_frame(bus);
                         runner.ctx().mvc2_assist_shield_mask = mvc2_team.active_assist_mask();
                         runner.ctx().mvc2_team_hyper_p2_mask = mvc2_team.active_team_hyper_p2_mask();
@@ -1091,6 +1107,7 @@ int main(int argc, char** argv) {
                             }
                         }
                         secret_roster.post_frame(bus);
+                        custom_palette.post_frame(bus);
                         training_sys.post_frame(bus);
                         air_dash_sys.post_frame(bus);
                         roll_sys.post_frame(bus);
@@ -1149,7 +1166,7 @@ int main(int argc, char** argv) {
                                 if (tr.level() >= 3u) {
                                     fv[2] = net::capture_full_state(frame, bus, runner,
                                         audio_active ? &audio_sys : nullptr, &secret_roster,
-                                        &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys).checksum_crc32;
+                                        &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette).checksum_crc32;
                                 }
                                 tr.write(debug::make_record(debug::TraceKind::Frame, frame, fv));
                                 tr.flush();
@@ -1164,6 +1181,7 @@ int main(int argc, char** argv) {
                         renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
                                               std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
                         bus.ppu().extract_live_palette(bus.vram(), live_pal);
+                        custom_palette.apply_palette_overrides(bus, live_pal);
                         secret_roster.apply_palette_overrides(bus, live_pal);
                         parry_sys.apply_palette_overrides(bus, live_pal);
                         secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
@@ -1181,7 +1199,8 @@ int main(int argc, char** argv) {
                     st_info.native_func_count = dispatch.size();
                     menu.render_rgba(rt_cfg, st_info, overlay_rgba);
                     video.upload_overlay_rgba(overlay_rgba, hal::OverlayMenu::kCanvasWidth, hal::OverlayMenu::kCanvasHeight);
-                } else if (secret_roster.needs_overlay() || parry_sys.needs_overlay() ||
+                } else if (secret_roster.needs_overlay() || custom_palette.needs_overlay() ||
+                           parry_sys.needs_overlay() ||
                            training_sys.needs_overlay() || mvc2_team.needs_overlay() ||
                            air_dash_sys.needs_overlay() || roll_sys.needs_overlay() ||
                            combo_breaker_sys.needs_overlay() ||
@@ -1190,6 +1209,10 @@ int main(int argc, char** argv) {
                     bool cleared = false;
                     if (secret_roster.needs_overlay()) {
                         secret_roster.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, true);
+                        cleared = true;
+                    }
+                    if (custom_palette.needs_overlay()) {
+                        custom_palette.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, !cleared);
                         cleared = true;
                     }
                     if (mvc2_team.needs_overlay()) {

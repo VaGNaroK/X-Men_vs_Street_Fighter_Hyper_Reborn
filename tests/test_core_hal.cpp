@@ -7,6 +7,7 @@
 #include "xmvsf/debug/flight_recorder.hpp"
 #include "xmvsf/hal/air_dash.hpp"
 #include "xmvsf/hal/combo_breaker.hpp"
+#include "xmvsf/hal/custom_palette.hpp"
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
 #include "xmvsf/hal/mvc2_team_system.hpp"
@@ -4129,6 +4130,93 @@ int test_gameplay_flight_recorder() {
     return 0;
 }
 
+int test_custom_palette() {
+    hal::MemoryBus bus;
+    std::vector<u8> dummy_rom(0x4000, 0u);
+    bus.load_program_rom(dummy_rom, dummy_rom);
+
+    hal::CustomPaletteSystem cp;
+    CHECK(cp.is_enabled());
+
+    // Enter Character Select (mode=4, sub_phase=2, loop=0, P1 joined, hovering Wolverine 0x00)
+    bus.write16(0xFF5104u, 0x0004u);
+    bus.write16(0xFF5144u, 0x0002u);
+    bus.write16(0xFF5146u, 0x0000u);
+    bus.write8(0xFF5101u, 0x01u);
+    bus.write8(0xFF5150u, 0x00u);
+    bus.write8(0xFF5180u + 0x03u, 0u); // Pick 1
+    bus.write16(0xFF5180u + 0x04u, 0u);
+    bus.write16(0xFF4000u + 0x52u, 0x0000u); // Wolverine
+
+    // 1. Live LB/LT cycling: LT (assist2) steps C1 -> C2 -> C3
+    bus.input().p1 = {};
+    bus.input().p1.assist2 = true;
+    cp.pre_frame(bus);
+    CHECK(cp.needs_overlay());
+    bus.input().p1.assist2 = false;
+    cp.pre_frame(bus);
+    bus.input().p1.assist2 = true; // C3 (HP / Brown)
+    cp.pre_frame(bus);
+    bus.input().p1.assist2 = false;
+    cp.pre_frame(bus);
+
+    // Confirm with any button while previewing C3 -> locks color 2 (C3) and normalizes to LP
+    bus.input().p1.lp = true;
+    cp.pre_frame(bus);
+    CHECK(cp.color_for(0, 0x0000u) == 2u);
+    CHECK(bus.input().p1.lp && !bus.input().p1.lk);
+
+    // 2. Direct 6-button selection on Pick 2 (Cyclops 0x02): MP -> C2 (native P2 via LK)
+    bus.write8(0xFF5180u + 0x03u, 1u); // Pick 2
+    bus.write16(0xFF4800u + 0x52u, 0x0002u); // Cyclops
+    bus.input().p1 = {};
+    cp.pre_frame(bus);
+    bus.input().p1.mp = true;
+    cp.pre_frame(bus);
+    CHECK(cp.color_for(0, 0x0002u) == 1u);
+    CHECK(bus.input().p1.lk && !bus.input().p1.lp);
+
+    // 3. Palette override in Battle (mode=8): transforms Wolverine's C3 costume, keeps black outline
+    bus.write16(0xFF5104u, 0x0008u);
+    std::array<hal::Rgba8, hal::kCps2PaletteColors> live_pal{};
+    live_pal[12u * 16u + 0u] = hal::Rgba8{0, 0, 0, 255};      // Outline
+    live_pal[12u * 16u + 1u] = hal::Rgba8{240, 220, 24, 255}; // Yellow suit
+    cp.apply_palette_overrides(bus, live_pal);
+    CHECK(live_pal[12u * 16u + 0u].r == 0u && live_pal[12u * 16u + 0u].b == 0u);
+    CHECK(live_pal[12u * 16u + 1u].g < 200u); // Remapped from yellow toward classic Brown/Tan!
+
+    // White hit-flash frame must NOT be overwritten
+    for (std::size_t c = 0u; c < 15u; ++c) {
+        live_pal[12u * 16u + c] = hal::Rgba8{255, 255, 255, 255};
+    }
+    cp.apply_palette_overrides(bus, live_pal);
+    CHECK(live_pal[12u * 16u + 1u].r == 255u && live_pal[12u * 16u + 1u].g == 255u && live_pal[12u * 16u + 1u].b == 255u);
+
+    // 4. FullMachineState rollback capture/restore + INI round-trip
+    std::unordered_map<u32, m68k::RecompFn> empty_disp;
+    m68k::HybridRunner hr(bus, dummy_rom, empty_disp);
+    const auto st = net::capture_full_state(42u, bus, hr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &cp);
+    CHECK(st.has_custom_palette == 1u);
+    cp.reset();
+    CHECK(cp.color_for(0, 0x0000u) == 0u);
+    CHECK(net::restore_full_state(st, bus, hr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &cp));
+    CHECK(cp.color_for(0, 0x0000u) == 2u);
+    CHECK(cp.color_for(0, 0x0002u) == 1u);
+
+    hal::RuntimeConfig cfg{};
+    CHECK(cfg.custom_colors == true);
+    cfg.custom_colors = false;
+    const auto tmp_ini = std::filesystem::temp_directory_path() / "xmvsf_test_custom_colors.ini";
+    CHECK(hal::save_runtime_config(tmp_ini, cfg));
+    hal::RuntimeConfig loaded{};
+    CHECK(hal::load_runtime_config(tmp_ini, loaded));
+    CHECK(loaded.custom_colors == false);
+    std::error_code ec;
+    std::filesystem::remove(tmp_ini, ec);
+
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -4162,6 +4250,7 @@ int main() {
     if (test_kof_roll_dodge() != 0) return 1;
     if (test_combo_breaker() != 0) return 1;
     if (test_gameplay_flight_recorder() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, AirDash, Team Hyper, Machine Trace & Rollback tests passed!\n");
+    if (test_custom_palette() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, CustomColors, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, AirDash, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }

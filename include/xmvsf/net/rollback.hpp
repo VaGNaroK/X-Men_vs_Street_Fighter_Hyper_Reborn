@@ -4,6 +4,7 @@
 #include "xmvsf/core/types.hpp"
 #include "xmvsf/hal/air_dash.hpp"
 #include "xmvsf/hal/combo_breaker.hpp"
+#include "xmvsf/hal/custom_palette.hpp"
 #include "xmvsf/hal/eeprom.hpp"
 #include "xmvsf/hal/input.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
@@ -68,6 +69,7 @@ struct FullMachineState {
     u8 has_air_dash = 0;
     u8 has_roll = 0;
     u8 has_combo_breaker = 0;
+    u8 has_custom_palette = 0;
 
     hal::SaveState bus{};
     hal::Eeprom93C46::Snapshot eeprom{};
@@ -81,6 +83,7 @@ struct FullMachineState {
     hal::AirDashSystem::Snapshot air_dash{};
     hal::RollSystem::Snapshot roll{};
     hal::ComboBreakerSystem::Snapshot combo_breaker{};
+    hal::CustomPaletteSystem::Snapshot custom_palette{};
 
     u32 checksum_crc32 = 0;
 };
@@ -98,7 +101,8 @@ struct FullMachineState {
     const hal::PatchSystem* patch_sys = nullptr,
     const hal::AirDashSystem* air_dash_sys = nullptr,
     const hal::RollSystem* roll_sys = nullptr,
-    const hal::ComboBreakerSystem* combo_breaker_sys = nullptr) noexcept;
+    const hal::ComboBreakerSystem* combo_breaker_sys = nullptr,
+    const hal::CustomPaletteSystem* custom_palette_sys = nullptr) noexcept;
 
 /// Restores a complete bit-exact machine snapshot. Returns false if CRC-32 validation fails.
 [[nodiscard]] bool restore_full_state(
@@ -113,7 +117,8 @@ struct FullMachineState {
     hal::PatchSystem* patch_sys = nullptr,
     hal::AirDashSystem* air_dash_sys = nullptr,
     hal::RollSystem* roll_sys = nullptr,
-    hal::ComboBreakerSystem* combo_breaker_sys = nullptr) noexcept;
+    hal::ComboBreakerSystem* combo_breaker_sys = nullptr,
+    hal::CustomPaletteSystem* custom_palette_sys = nullptr) noexcept;
 
 /// Computes deterministic CRC-32 across all mutable fields of `FullMachineState`.
 [[nodiscard]] u32 compute_full_state_crc32(const FullMachineState& state) noexcept;

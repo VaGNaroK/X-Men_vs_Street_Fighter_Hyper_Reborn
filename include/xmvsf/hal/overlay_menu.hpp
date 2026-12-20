@@ -52,6 +52,7 @@ struct RuntimeConfig {
     bool swap_pads = false;
     bool secret_roster = true;
     bool secret_boost = true;
+    bool custom_colors = true; ///< 6-Button Custom Character Colors (LP..HK + LB/LT preview)
     ParryMode parry_mode = ParryMode::Classic;
     TrainingMode training_mode = TrainingMode::Off;
     bool training_hitboxes = false;
@@ -173,7 +174,7 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 27;
+    static constexpr int kItemCount = 28;
     static constexpr int kVisibleRows = 17;
     static constexpr int kBtnConfigPadItems = 14; // Player + Device + 10 pad actions + Reset + Back
     static constexpr int kBtnConfigKeyItems = 18; // Player + Device + 14 key actions + Reset + Back

@@ -322,6 +322,19 @@ u32 compute_full_state_crc32(const FullMachineState& state) noexcept {
         }
     }
 
+    if (state.has_custom_palette) {
+        append_raw(&state.has_custom_palette, sizeof(state.has_custom_palette));
+        append_raw(&state.custom_palette.team_char_color, sizeof(state.custom_palette.team_char_color));
+        append_raw(&state.custom_palette.preview_color, sizeof(state.custom_palette.preview_color));
+        append_raw(&state.custom_palette.preview_active, sizeof(state.custom_palette.preview_active));
+        append_raw(&state.custom_palette.prev_hover_char, sizeof(state.custom_palette.prev_hover_char));
+        append_raw(&state.custom_palette.prev_assist1, sizeof(state.custom_palette.prev_assist1));
+        append_raw(&state.custom_palette.prev_assist2, sizeof(state.custom_palette.prev_assist2));
+        append_raw(&state.custom_palette.prev_picking_first, sizeof(state.custom_palette.prev_picking_first));
+        append_raw(&state.custom_palette.prev_state_word, sizeof(state.custom_palette.prev_state_word));
+        append_raw(&state.custom_palette.in_char_select, sizeof(state.custom_palette.in_char_select));
+    }
+
     return core::compute_crc32(digest_buf);
 }
 
@@ -337,7 +350,8 @@ FullMachineState capture_full_state(
     const hal::PatchSystem* patch_sys,
     const hal::AirDashSystem* air_dash_sys,
     const hal::RollSystem* roll_sys,
-    const hal::ComboBreakerSystem* combo_breaker_sys) noexcept {
+    const hal::ComboBreakerSystem* combo_breaker_sys,
+    const hal::CustomPaletteSystem* custom_palette_sys) noexcept {
     FullMachineState s{};
     s.frame_number = frame_number;
     s.bus = bus.capture_state(frame_number);
@@ -379,6 +393,10 @@ FullMachineState capture_full_state(
         s.has_combo_breaker = 1u;
         s.combo_breaker = combo_breaker_sys->capture();
     }
+    if (custom_palette_sys && custom_palette_sys->is_enabled()) {
+        s.has_custom_palette = 1u;
+        s.custom_palette = custom_palette_sys->capture();
+    }
     s.checksum_crc32 = compute_full_state_crc32(s);
     return s;
 }
@@ -395,7 +413,8 @@ bool restore_full_state(
     hal::PatchSystem* patch_sys,
     hal::AirDashSystem* air_dash_sys,
     hal::RollSystem* roll_sys,
-    hal::ComboBreakerSystem* combo_breaker_sys) noexcept {
+    hal::ComboBreakerSystem* combo_breaker_sys,
+    hal::CustomPaletteSystem* custom_palette_sys) noexcept {
     if (state.magic != 0x58565242u || state.version != 1u) {
         return false;
     }
@@ -449,6 +468,13 @@ bool restore_full_state(
             combo_breaker_sys->restore(state.combo_breaker);
         } else {
             combo_breaker_sys->reset();
+        }
+    }
+    if (custom_palette_sys) {
+        if (state.has_custom_palette) {
+            custom_palette_sys->restore(state.custom_palette);
+        } else {
+            custom_palette_sys->reset();
         }
     }
     return true;
