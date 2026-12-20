@@ -324,10 +324,10 @@ struct SelectPortraitSpec {
 
 [[nodiscard]] SelectPortraitSpec select_portrait_for(u16 char_id) noexcept {
     switch (char_id) {
-        case 0x000Eu: return {0x1BA74u, 3u, 2u, 22u, {0x1B984u, 1u, 1u, -16,  16}, {},  2, -2, 100u}; // Magneto + left hand
+        case 0x000Eu: return {0x1BA74u, 3u, 2u, 22u, {0x1B984u, 1u, 1u, -16,  16}, {}, -5,  0,  86u}; // Magneto + left hand (fit full face inside Col 0)
         case 0x000Cu: return {0x1BA77u, 4u, 2u, 23u, {}, {},                            0,  0, 100u}; // Juggernaut
         case 0x0018u: return {0x1BA15u, 2u, 2u, 24u, {0x1B98Fu, 1u, 1u,  32,   0}, {},  0,  0, 100u}; // Dhalsim + right shoulder
-        case 0x001Cu: return {0x1BA7Bu, 2u, 2u, 25u, {0x1B99Fu, 1u, 1u,  32,  16}, {}, -2, -2, 100u}; // M. Bison + right cape
+        case 0x001Cu: return {0x1BA7Bu, 2u, 2u, 25u, {0x1B99Fu, 1u, 1u,  32,  16}, {},  5,  0,  86u}; // M. Bison + right cape (fit full face inside Col 4)
         case 0x000Au: return {0x1BA54u, 4u, 2u, 18u, {}, {},                            0,  0, 100u}; // Sabretooth
         case 0x0004u: return {0x1BA58u, 4u, 2u, 19u, {}, {},                            0,  0, 100u}; // Storm
         case 0x0024u: return {0x1BA5Cu, 3u, 2u, 20u, {}, {},                            0,  0, 100u}; // Zero Chun-Li
