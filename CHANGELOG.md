@@ -5,6 +5,28 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.9] — 2026-12-20
+
+### Adicionado
+- **Combo Breaker Anti-Infinita & Anti-Spam de Projéteis (`include/xmvsf/hal/combo_breaker.hpp`, `src/hal/combo_breaker.cpp`):**
+  - Corrigida a checagem de `is_opponent_in_super()` para bloquear apenas **Hyper Combos reais** (`$259 >= 0x08` ou `$257 != 0`), liberando especiais normais (`$259` em `0x02..0x06`, como *Gene Splice* / Shoryuken e *Optic Blast* do Cyclops).
+  - **Juggles aéreos (`posture == 4`) e combos corpo-a-corpo (`<= 110 px`):** Combo Breaker (`MP+MK`, 1 barra de Super) liberado imediatamente contra especiais/magias, quebrando a infinita do Cyclops e loops equivalentes.
+  - **Projéteis à distância no chão (`> 110 px`):** preserva o **Parry** nas 3 primeiras repetições (`<= 3`) e libera o **Combo Breaker a partir da 4ª magia consecutiva (`> 3`)** na janela rolante de `180` frames (3s), tanto em hitstun quanto em defesa — 100% determinístico no GGPO Rollback.
+- **Licença GNU GPL v3.0 (`LICENSE`):**
+  - Adicionado o texto oficial integral da **GNU General Public License v3.0** na raiz do repositório.
+
+### Corrigido
+- **Teleporte em Roll, Air Dash, Assist e Combo Breaker na metade esquerda das fases (`src/hal/roll_system.cpp`, `src/hal/air_dash.cpp`, `src/hal/mvc2_team_system.cpp`, `src/hal/combo_breaker.cpp`):**
+  - Coordenadas `world_x` em XMVSF são `i16` com sinal centradas em `0` (negativas na metade esquerda das fases, ex.: Fábrica `B-5`). Substituído o piso positivo hardcoded (`0x0028` / `0x0040`) pelo envelope assinado **`[-0x0400, +0x0600]`**, eliminando definitivamente o teletransporte ao rolar no canto esquerdo, o teleporte no Air Dash pra trás do Wolverine e o spawn recuado do Assist do Sabretooth.
+- **Roll autoritativo (`roll_x`), animação preservada, cross-through completo e Guard Cancel (`include/xmvsf/hal/roll_system.hpp`, `src/hal/roll_system.cpp`):**
+  - Travada a posição X autoritativa `roll_x` em `pre_frame` e `post_frame`, `cross_through` em todos os 26 frames, zero hitstop (`$85`/`$4E`), `$34`/`$38` fixados no keyframe de roll com `$08=2`/`$A4=0`, sincronização de **`$A3` e `$4B`** ao terminar o roll e suporte a **Guard Cancel Roll** em `ctrl == 4` (blockstun de projétil).
+- **Atalhos `LB` e `LT` no modo Gravação/Loop de Macro do P2 (`include/xmvsf/hal/training_mode.hpp`, `src/hal/training_mode.cpp`, `src/runtime/main.cpp`):**
+  - `training_sys.apply_dummy_pre(bus)` agora roda **antes** de `mvc2_team`, `air_dash`, `roll` e `parry`, garantindo que os atalhos `LB`/`LT` (Dash 3P, Super Pulo 3K, Tag, Team Hyper) funcionem normalmente durante a gravação (`F9`) e o loop (`F10`) do dummy P2.
+- **Spawn de Assist na metade direita das fases (`src/hal/mvc2_team_system.cpp`):**
+  - `camera_x_for_layer` agora usa fallback na câmera principal real (`0xFF51CC`) em vez de `0` e valida `facing` contra o oponente para evitar assistentes nascendo longe do Point.
+
+---
+
 ## [v0.2.0-alpha.8] — 2026-12-19
 
 ### Adicionado
