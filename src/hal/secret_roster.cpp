@@ -911,8 +911,9 @@ void SecretRoster::render_native_select_slots(
             std::array<u32, 3> strip_tiles{};
             u8 port_pal = kPalGridPortBase;
             bool has_portrait = false;
-            if (! (cell.slot == SecretSlot::Random) && cell.char_id <= 0x0024u) {
-                const u32 tbl_addr = kRomTblHudPortraits + static_cast<u32>(cell.char_id) * 3u;
+            if (!(cell.slot == SecretSlot::Random) && cell.char_id <= 0x0024u) {
+                // Exact sub_00532C stride: char_id2 << 3 (16 bytes per character entry)
+                const u32 tbl_addr = kRomTblHudPortraits + (static_cast<u32>(cell.char_id) << 3u);
                 for (std::size_t s = 0u; s < 3u; ++s) {
                     strip_tiles[s] = kHudPortTileBase + static_cast<u32>(bus.read16(tbl_addr + static_cast<u32>(s) * 2u));
                 }
@@ -927,7 +928,9 @@ void SecretRoster::render_native_select_slots(
             const int mid_x0 = cell_edge_x(mid_y, c);
             const int mid_x1 = cell_edge_x(mid_y, c + 1);
             const int mid_cx = (mid_x0 + mid_x1) / 2;
-            const int port_left = mid_cx - 24; // 48px wide portrait centered
+            const int port_w = std::max(32, mid_x1 - mid_x0 - 4);
+            const int port_left = mid_cx - (port_w / 2);
+            const bool flip_h = (c >= 3); // Street Fighter side faces left toward center, matching Capcom arcade!
 
             for (int y = ry0; y < ry1; ++y) {
                 const int x0 = cell_edge_x(y, c);
@@ -949,9 +952,11 @@ void SecretRoster::render_native_select_slots(
                     put_ui(x, y, fill_c);
 
                     if (has_portrait) {
-                        const int sx = x - port_left;
-                        const int sy = ((y - (ry0 + 2)) * 30) / std::max(1, (ry1 - ry0 - 3));
-                        if (sx >= 0 && sx < 48 && sy >= 0 && sy < 32) {
+                        const int rel_x = x - port_left;
+                        if (rel_x >= 0 && rel_x < port_w) {
+                            const int sx_raw = std::min(47, (rel_x * 48) / port_w);
+                            const int sx = flip_h ? (47 - sx_raw) : sx_raw;
+                            const int sy = std::min(31, ((y - (ry0 + 2)) * 31) / std::max(1, (ry1 - ry0 - 3)));
                             const int strip = sx / 16;
                             const u32 tcode = strip_tiles[static_cast<std::size_t>(strip)] +
                                               static_cast<u32>((sy >= 16) ? 0x10u : 0u);
