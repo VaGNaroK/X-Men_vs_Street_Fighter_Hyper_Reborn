@@ -797,37 +797,54 @@ int test_secret_roster() {
     bus.write16(0xFF50B0u, 0x001Eu);
     bus.write16(0xFF518Cu, 0x001Eu);
 
-    // Neutral frame on Akuma
+    // Neutral frame on Akuma -> syncs to 4x5 center-bottom cell (Row 3, Col 2)
     bus.input() = hal::InputState{};
     sr.pre_frame(bus);
     CHECK(sr.is_in_char_select());
-    CHECK(sr.hover_slot(0) == hal::SecretSlot::None);
+    CHECK(sr.cursor_row(0) == 3u && sr.cursor_col(0) == 2u);
+    CHECK(sr.hover_slot(0) == hal::SecretSlot::Akuma);
     sr.post_frame(bus);
 
-    // Press LEFT from Akuma -> ZERO CHUN-LI (0x24)
-    bus.input().p1.left = true;
+    // Press UP from Akuma (3,2) -> SHADOW (2,2 = Charlie 0x20 + Shadow mode)
+    bus.input().p1.up = true;
     sr.pre_frame(bus);
+    CHECK(sr.cursor_row(0) == 2u && sr.cursor_col(0) == 2u);
+    CHECK(sr.hover_slot(0) == hal::SecretSlot::Shadow);
+    CHECK(bus.read16(0xFF4052u) == 0x0020u);
+    CHECK(!bus.input().p1.up); // D-pad masked so M68k stays synchronized with 4x5 grid
+    sr.post_frame(bus);
+
+    // Release UP, press UP again -> ZERO CHUN-LI (1,2 = 0x24)
+    bus.input() = hal::InputState{};
+    sr.pre_frame(bus);
+    sr.post_frame(bus);
+    bus.input().p1.up = true;
+    sr.pre_frame(bus);
+    CHECK(sr.cursor_row(0) == 1u && sr.cursor_col(0) == 2u);
     CHECK(sr.hover_slot(0) == hal::SecretSlot::ZeroChunLi);
     CHECK(bus.read16(0xFF4052u) == 0x0024u);
-    CHECK(!bus.input().p1.left); // D-pad masked so M68k stays in secret slot
     sr.post_frame(bus);
 
-    // Release LEFT, then press RIGHT -> returns to Akuma (0x1E)
+    // Release UP, press UP again -> RANDOM '?' (0,2)
     bus.input() = hal::InputState{};
     sr.pre_frame(bus);
     sr.post_frame(bus);
-    bus.input().p1.right = true;
+    bus.input().p1.up = true;
     sr.pre_frame(bus);
-    CHECK(sr.hover_slot(0) == hal::SecretSlot::None);
-    CHECK(bus.read16(0xFF4052u) == 0x001Eu);
+    CHECK(sr.cursor_row(0) == 0u && sr.cursor_col(0) == 2u);
+    CHECK(sr.hover_slot(0) == hal::SecretSlot::Random);
     sr.post_frame(bus);
 
-    // Release RIGHT, then press RIGHT again from Akuma -> SHADOW (Charlie 0x20)
-    bus.input() = hal::InputState{};
-    sr.pre_frame(bus);
-    sr.post_frame(bus);
-    bus.input().p1.right = true;
-    sr.pre_frame(bus);
+    // Press DOWN twice from Random (0,2) -> back to SHADOW (2,2) and lock in!
+    for (int step = 0; step < 2; ++step) {
+        bus.input() = hal::InputState{};
+        sr.pre_frame(bus);
+        sr.post_frame(bus);
+        bus.input().p1.down = true;
+        sr.pre_frame(bus);
+        if (step == 0) sr.post_frame(bus);
+    }
+    CHECK(sr.cursor_row(0) == 2u && sr.cursor_col(0) == 2u);
     CHECK(sr.hover_slot(0) == hal::SecretSlot::Shadow);
     CHECK(bus.read16(0xFF4052u) == 0x0020u);
 
@@ -837,7 +854,7 @@ int test_secret_roster() {
     CHECK(sr.team_has_shadow(0));
     CHECK(sr.hover_slot(0) == hal::SecretSlot::None);
 
-    // Verify Secret Row visibility & compact SHADOW nameplate overlay
+    // Verify 4x5 Select Grid visibility, native framebuffer render, & compact SHADOW nameplate overlay
     CHECK(sr.is_secret_row_visible());
     std::vector<u8> ov;
     sr.render_overlay_rgba(bus, 384, 224, ov, true);

@@ -12,11 +12,13 @@
 
 namespace xmvsf::hal {
 
-/// Secret slot hovered next to Akuma on the Character Select Screen.
+/// Extra / Secret slot in the center column of the expanded 4x5 Character Select Grid.
 enum class SecretSlot : u8 {
     None       = 0,
-    ZeroChunLi = 1, // Left of Akuma  -> Native ROM char 0x24 (Alpha / Zero Chun-Li)
-    Shadow     = 2, // Right of Akuma -> Custom MSHVSF-style Shadow Charlie (0x20 + Shadow palette/boost)
+    ZeroChunLi = 1, // Row 1 Col 2 -> Native ROM char 0x24 (Alpha / Zero Chun-Li)
+    Shadow     = 2, // Row 2 Col 2 -> Custom MSHVSF-style Shadow Charlie (0x20 + Shadow palette/boost)
+    Random     = 3, // Row 0 Col 2 -> Deterministic Random '?' (cycles non-duplicate playable chars)
+    Akuma      = 4, // Row 3 Col 2 -> Native ROM char 0x1E (Akuma / Gouki)
 };
 
 /// Native C++20 Secret Roster Subsystem for X-Men vs. Street Fighter:
@@ -35,10 +37,16 @@ public:
         std::array<u8, 2> hover_slot{};        // SecretSlot per player (P1, P2)
         std::array<u8, 2> lock_flash_slot{};   // SecretSlot recently locked (for select lock-in flash)
         std::array<u8, 2> team_shadow{};       // 1 if P1/P2 team contains Shadow (char 0x20)
+        std::array<u8, 2> cursor_row{3u, 3u};  // 4x5 grid row (0..3) per player
+        std::array<u8, 2> cursor_col{0u, 3u};  // 4x5 grid col (0..4) per player
+        std::array<u8, 2> cursor_init{};       // 1 once synced on Character Select entry
+        std::array<u8, 2> prev_up{};
         std::array<u8, 2> prev_left{};
         std::array<u8, 2> prev_right{};
         std::array<u8, 2> prev_down{};
         std::array<u8, 2> prev_picking_first{};
+        std::array<u8, 2> prev_state_word{};
+        std::array<u16, 2> random_char{0x0000u, 0x0012u};
         std::array<u16, 4> prev_hp{};
         std::array<i32, 4> prev_x{};
         u32 anim_frame = 0;
@@ -108,15 +116,18 @@ public:
         bool clear_canvas = true) const;
 
     [[nodiscard]] bool is_secret_row_visible() const noexcept {
-        return enabled_ && (state_.in_char_select != 0u) &&
-               (state_.on_akuma_mask != 0u ||
-                state_.hover_slot[0] != 0u || state_.hover_slot[1] != 0u ||
-                state_.lock_flash_slot[0] != 0u || state_.lock_flash_slot[1] != 0u);
+        return enabled_ && (state_.in_char_select != 0u);
     }
 
     [[nodiscard]] bool is_in_char_select() const noexcept { return state_.in_char_select != 0u; }
     [[nodiscard]] SecretSlot hover_slot(int player) const noexcept {
         return static_cast<SecretSlot>(state_.hover_slot[static_cast<std::size_t>(player & 1)]);
+    }
+    [[nodiscard]] u8 cursor_row(int player) const noexcept {
+        return state_.cursor_row[static_cast<std::size_t>(player & 1)];
+    }
+    [[nodiscard]] u8 cursor_col(int player) const noexcept {
+        return state_.cursor_col[static_cast<std::size_t>(player & 1)];
     }
     [[nodiscard]] bool team_has_shadow(int player) const noexcept {
         return state_.team_shadow[static_cast<std::size_t>(player & 1)] != 0u;

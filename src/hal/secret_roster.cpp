@@ -251,22 +251,65 @@ void draw_text5(
 }
 
 // ============================================================================
-// Native CPS-2 OBJ Sprite Blitter for Official Capcom Select Screen Windows
+// Expanded 4x5 Character Select Grid (20 Slots with Dedicated Center Column)
 // ============================================================================
-// Exact verified XMVSF Capcom select screen sprite codes from OBJ RAM:
-constexpr u32 kSprFrameCorner = 0x1B9AFu; // 1x1 chamfered border + backdrop corner (pal 3)
-constexpr u32 kSprFrameMid    = 0x1B9BFu; // 1x1 top/bottom border + backdrop center (pal 3)
-constexpr u32 kSprAkumaPort   = 0x1BA7Du; // 3x2 Akuma portrait (pal 26)
-constexpr u32 kSprChunPort    = 0x1BA5Cu; // 3x2 Chun-Li portrait (pal 20)
-constexpr u32 kSprCharliePort = 0x1BA50u; // 4x2 Charlie portrait (pal 11)
-constexpr u32 kSprCursor1P    = 0x1BB9Au; // 3x2 official Capcom 1P cursor frame (pal 27)
-constexpr u32 kSprCursor2P    = 0x1BB9Du; // 3x2 official Capcom 2P cursor frame (pal 27)
+constexpr u32 kRomTblHudPortraits = 0x000073F6u; // sub_00532C: 3x 16x32 portrait strips per char_id2
+constexpr u32 kHudPortTileBase    = 0x00015400u;
+constexpr u32 kRomTblPalettes     = 0x001145A8u; // sub_009F64: 3 palettes (0x60 bytes) per char_id2
 
-// High unused palette slots in live_pal[0..255] (CPS-2 hardware uses 0..191)
-constexpr u8 kPalZeroChunPort  = 248u;
-constexpr u8 kPalShadowPort    = 249u;
-constexpr u8 kPalZeroChunFrame = 250u;
-constexpr u8 kPalShadowFrame   = 251u;
+struct SelectGridCell {
+    u16 char_id;     // 0x00..0x24 even; 0xFFFF = Random '?'
+    SecretSlot slot; // None, Random, ZeroChunLi, Shadow, Akuma
+};
+
+constexpr std::array<std::array<SelectGridCell, 5>, 4> kSelectGrid = {{
+    // Row 0 (Top): Magneto, Juggernaut, ? Random, Dhalsim, M. Bison
+    {{{0x000Eu, SecretSlot::None}, {0x000Cu, SecretSlot::None}, {0xFFFFu, SecretSlot::Random},     {0x0018u, SecretSlot::None}, {0x001Cu, SecretSlot::None}}},
+    // Row 1:       Sabretooth, Storm, Zero Chun-Li, Chun-Li, Zangief
+    {{{0x000Au, SecretSlot::None}, {0x0004u, SecretSlot::None}, {0x0024u, SecretSlot::ZeroChunLi}, {0x0016u, SecretSlot::None}, {0x001Au, SecretSlot::None}}},
+    // Row 2:       Gambit, Rogue, Shadow, Cammy, Charlie
+    {{{0x0008u, SecretSlot::None}, {0x0006u, SecretSlot::None}, {0x0020u, SecretSlot::Shadow},     {0x0022u, SecretSlot::None}, {0x0020u, SecretSlot::None}}},
+    // Row 3 (Bot): Wolverine, Cyclops, Akuma, Ryu, Ken
+    {{{0x0000u, SecretSlot::None}, {0x0002u, SecretSlot::None}, {0x001Eu, SecretSlot::Akuma},      {0x0012u, SecretSlot::None}, {0x0014u, SecretSlot::None}}},
+}};
+
+constexpr std::array<u16, 18> kPlayableRandomPool = {
+    0x0000u, 0x0002u, 0x0004u, 0x0006u, 0x0008u, 0x000Au, 0x000Cu, 0x000Eu,
+    0x0012u, 0x0014u, 0x0016u, 0x0018u, 0x001Au, 0x001Cu, 0x001Eu, 0x0020u,
+    0x0022u, 0x0024u
+};
+
+[[nodiscard]] bool find_grid_cell_for_char(u16 char_id2, bool prefer_shadow, u8& out_r, u8& out_c) noexcept {
+    for (u8 r = 0u; r < 4u; ++r) {
+        for (u8 c = 0u; c < 5u; ++c) {
+            const auto& cell = kSelectGrid[r][c];
+            if (cell.char_id != char_id2) continue;
+            if (char_id2 == kCharCharlie && ((cell.slot == SecretSlot::Shadow) != prefer_shadow)) continue;
+            out_r = r;
+            out_c = c;
+            return true;
+        }
+    }
+    return false;
+}
+
+[[nodiscard]] u16 pick_deterministic_random_char(u32 seed, u16 exclude_char) noexcept {
+    u32 h = seed * 2654435761u;
+    h ^= (h >> 16u);
+    for (std::size_t tries = 0u; tries < kPlayableRandomPool.size(); ++tries) {
+        const u16 cand = kPlayableRandomPool[(static_cast<std::size_t>(h) + tries) % kPlayableRandomPool.size()];
+        if (cand != exclude_char) return cand;
+    }
+    return 0x0000u;
+}
+
+// Unused high LUT slots in live_pal[0..255]:
+//   210..228 = 19 portrait palettes (char_id2 / 2 for 0x00..0x24)
+//   229      = Shadow obsidian+glowing-eye portrait palette
+//   230      = 4x5 grid UI palette (backdrop, P1/P2 highlights, borders, '?' icon, 1P/2P badges)
+constexpr u8 kPalGridPortBase = 210u;
+constexpr u8 kPalGridShadow   = 229u;
+constexpr u8 kPalGridUi       = 230u;
 
 [[nodiscard]] inline u8 sample_obj_px(std::span<const u8> gfx, u32 tile_code, int px, int py) noexcept {
     const std::size_t off = static_cast<std::size_t>(tile_code) * 128u +
@@ -277,77 +320,40 @@ constexpr u8 kPalShadowFrame   = 251u;
     return (px & 1) ? static_cast<u8>((packed >> 4) & 0x0Fu) : static_cast<u8>(packed & 0x0Fu);
 }
 
-void blit_cps2_sprite_clipped(
-    std::span<const u8> gfx,
-    std::vector<u16>& fb,
-    int fb_w,
-    int fb_h,
-    int dst_x,
-    int dst_y,
-    u32 base_code,
-    int nx,
-    int ny,
-    bool flip_x,
-    bool flip_y,
-    u8 pal,
-    int clip_x0,
-    int clip_y0,
-    int clip_x1,
-    int clip_y1) noexcept {
-    const int cx0 = std::max(0, clip_x0);
-    const int cy0 = std::max(0, clip_y0);
-    const int cx1 = std::min(fb_w, clip_x1);
-    const int cy1 = std::min(fb_h, clip_y1);
-    if (cx0 >= cx1 || cy0 >= cy1) return;
-
-    const u16 pal_hi = static_cast<u16>(static_cast<u16>(pal) << 8);
-    for (int ty = 0; ty < ny; ++ty) {
-        const int sy = dst_y + ty * 16;
-        if (sy >= cy1 || sy + 16 <= cy0) continue;
-        const int tile_row = flip_y ? (ny - 1 - ty) : ty;
-        for (int tx = 0; tx < nx; ++tx) {
-            const int sx = dst_x + tx * 16;
-            if (sx >= cx1 || sx + 16 <= cx0) continue;
-            const int tile_col = flip_x ? (nx - 1 - tx) : tx;
-            const u32 tile_code = (base_code & ~0x0Fu) +
-                                  ((base_code + static_cast<u32>(tile_col)) & 0x0Fu) +
-                                  static_cast<u32>(tile_row) * 0x10u;
-
-            for (int py = 0; py < 16; ++py) {
-                const int dy = sy + py;
-                if (dy < cy0 || dy >= cy1) continue;
-                const int src_y = flip_y ? (15 - py) : py;
-                const std::size_t row_off = static_cast<std::size_t>(dy) * static_cast<std::size_t>(fb_w);
-                for (int px = 0; px < 16; ++px) {
-                    const int dx = sx + px;
-                    if (dx < cx0 || dx >= cx1) continue;
-                    const int src_x = flip_x ? (15 - px) : px;
-                    const u8 cidx = sample_obj_px(gfx, tile_code, src_x, src_y);
-                    if (cidx == 15u) continue;
-                    fb[row_off + static_cast<std::size_t>(dx)] = static_cast<u16>(pal_hi | cidx);
+void draw_fb_glyph5x7(
+    std::vector<u16>& fb, int fb_w, int fb_h,
+    int x, int y, char ch, int scale, u8 pal, u8 fg_idx, u8 shadow_idx) noexcept {
+    static constexpr std::array<std::pair<char, std::array<u8, 7>>, 5> kBadgeGlyphs = {{
+        {'1', {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}},
+        {'2', {0x0E,0x11,0x01,0x06,0x08,0x10,0x1F}},
+        {'P', {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}},
+        {'?', {0x0E,0x11,0x01,0x06,0x04,0x00,0x04}},
+        {' ', {0x00,0x00,0x00,0x00,0x00,0x00,0x00}},
+    }};
+    const std::array<u8, 7>* rows = nullptr;
+    for (const auto& g : kBadgeGlyphs) {
+        if (g.first == ch) { rows = &g.second; break; }
+    }
+    if (!rows) return;
+    const u16 fg_val = static_cast<u16>((static_cast<u16>(pal) << 8u) | fg_idx);
+    const u16 sh_val = static_cast<u16>((static_cast<u16>(pal) << 8u) | shadow_idx);
+    for (int r = 0; r < 7; ++r) {
+        for (int c = 0; c < 5; ++c) {
+            if (((*rows)[static_cast<std::size_t>(r)] & (1u << (4 - c))) == 0u) continue;
+            for (int sy = 0; sy < scale; ++sy) {
+                for (int sx = 0; sx < scale; ++sx) {
+                    const int dx = x + c * scale + sx;
+                    const int dy = y + r * scale + sy;
+                    if (dx + 1 >= 0 && dx + 1 < fb_w && dy + 1 >= 0 && dy + 1 < fb_h) {
+                        fb[static_cast<std::size_t>(dy + 1) * static_cast<std::size_t>(fb_w) + static_cast<std::size_t>(dx + 1)] = sh_val;
+                    }
+                    if (dx >= 0 && dx < fb_w && dy >= 0 && dy < fb_h) {
+                        fb[static_cast<std::size_t>(dy) * static_cast<std::size_t>(fb_w) + static_cast<std::size_t>(dx)] = fg_val;
+                    }
                 }
             }
         }
     }
-}
-
-/// Draws Capcom's exact 48x32 chamfered portrait window (6x 16x16 tiles matching obj[196..201]).
-void blit_capcom_secret_frame(
-    std::span<const u8> gfx,
-    std::vector<u16>& fb,
-    int fb_w,
-    int fb_h,
-    int bx,
-    int by,
-    u8 frame_pal) noexcept {
-    // Top row: TL corner (flip H+V), top mid (flip H+V), TR corner (flip V)
-    blit_cps2_sprite_clipped(gfx, fb, fb_w, fb_h, bx + 0,  by + 0,  kSprFrameCorner, 1, 1, true,  true,  frame_pal, bx, by, bx + 48, by + 32);
-    blit_cps2_sprite_clipped(gfx, fb, fb_w, fb_h, bx + 16, by + 0,  kSprFrameMid,    1, 1, true,  true,  frame_pal, bx, by, bx + 48, by + 32);
-    blit_cps2_sprite_clipped(gfx, fb, fb_w, fb_h, bx + 32, by + 0,  kSprFrameCorner, 1, 1, false, true,  frame_pal, bx, by, bx + 48, by + 32);
-    // Bottom row: BL corner (flip H), bottom mid (no flip), BR corner (no flip)
-    blit_cps2_sprite_clipped(gfx, fb, fb_w, fb_h, bx + 0,  by + 16, kSprFrameCorner, 1, 1, true,  false, frame_pal, bx, by, bx + 48, by + 32);
-    blit_cps2_sprite_clipped(gfx, fb, fb_w, fb_h, bx + 16, by + 16, kSprFrameMid,    1, 1, false, false, frame_pal, bx, by, bx + 48, by + 32);
-    blit_cps2_sprite_clipped(gfx, fb, fb_w, fb_h, bx + 32, by + 16, kSprFrameCorner, 1, 1, false, false, frame_pal, bx, by, bx + 48, by + 32);
 }
 
 } // namespace
@@ -386,10 +392,13 @@ void SecretRoster::pre_frame(MemoryBus& bus) noexcept {
     if (!in_select) {
         state_.hover_slot = {};
         state_.lock_flash_slot = {};
+        state_.cursor_init = {};
+        state_.prev_up = {};
         state_.prev_left = {};
         state_.prev_right = {};
         state_.prev_down = {};
         state_.prev_picking_first = {};
+        state_.prev_state_word = {};
         return;
     }
 
@@ -408,7 +417,9 @@ void SecretRoster::pre_frame(MemoryBus& bus) noexcept {
             state_.hover_slot[pi] = 0u;
             state_.lock_flash_slot[pi] = 0u;
             state_.team_shadow[pi] = 0u;
+            state_.cursor_init[pi] = 0u;
             state_.prev_picking_first[pi] = 0u;
+            state_.prev_state_word[pi] = 0u;
             continue;
         }
         if (finished) {
@@ -425,21 +436,29 @@ void SecretRoster::pre_frame(MemoryBus& bus) noexcept {
         if (picking_first && state_.prev_picking_first[pi] == 0u) {
             state_.team_shadow[pi] = 0u;
             state_.lock_flash_slot[pi] = 0u;
+            state_.cursor_init[pi] = 0u;
         }
         state_.prev_picking_first[pi] = picking_first ? 1u : 0u;
 
-        // Only intercept while actively moving the cursor (state_word 0 = Char 1, 4 = Char 2)
+        // Only intercept while actively moving the cursor (state_word 0 = Char 1, 4 = Char 2/3)
         const bool actively_picking = (state_word == 0u || state_word == 4u);
+        const bool just_entered_pick = actively_picking &&
+            (state_.cursor_init[pi] == 0u || (state_.prev_state_word[pi] != 0u && state_.prev_state_word[pi] != 4u));
+        state_.prev_state_word[pi] = static_cast<u8>(state_word & 0xFFu);
+
         PlayerInput& pinp = (p == 0) ? bus.input().p1 : bus.input().p2;
+        const bool cur_up    = pinp.up;
+        const bool cur_down  = pinp.down;
         const bool cur_left  = pinp.left;
         const bool cur_right = pinp.right;
-        const bool cur_down  = pinp.down;
+        const bool edge_up    = cur_up && (state_.prev_up[pi] == 0u);
+        const bool edge_down  = cur_down && (state_.prev_down[pi] == 0u);
         const bool edge_left  = cur_left && (state_.prev_left[pi] == 0u);
         const bool edge_right = cur_right && (state_.prev_right[pi] == 0u);
-        const bool edge_down  = cur_down && (state_.prev_down[pi] == 0u);
+        state_.prev_up[pi]    = cur_up ? 1u : 0u;
+        state_.prev_down[pi]  = cur_down ? 1u : 0u;
         state_.prev_left[pi]  = cur_left ? 1u : 0u;
         state_.prev_right[pi] = cur_right ? 1u : 0u;
-        state_.prev_down[pi]  = cur_down ? 1u : 0u;
 
         if (!actively_picking) {
             // Player is in confirm flash (state_word 2 or 6) or speed select (8)
@@ -453,61 +472,59 @@ void SecretRoster::pre_frame(MemoryBus& bus) noexcept {
         const u16 cur_char = get_player_select_char(bus, p, pick_idx);
         const u16 first_char = (pick_idx == 1) ? get_player_select_char(bus, p, 0) : 0xFFFFu;
 
-        const auto slot = static_cast<SecretSlot>(state_.hover_slot[pi]);
-        if (slot == SecretSlot::None) {
-            if (cur_char == kCharAkuma) {
-                state_.on_akuma_mask |= pbit;
-                if (edge_left) {
-                    // LEFT from Akuma -> ZERO CHUN-LI (0x24)
-                    if (pick_idx == 1 && (first_char == kCharChunLi || first_char == kCharZeroChunLi)) {
-                        state_.dup_warn_timer[pi] = 24u;
-                    } else {
-                        state_.hover_slot[pi] = static_cast<u8>(SecretSlot::ZeroChunLi);
-                        set_player_select_char(bus, p, pick_idx, kCharZeroChunLi);
-                        pinp.left = pinp.right = pinp.up = pinp.down = false;
-                    }
-                } else if (edge_right) {
-                    // RIGHT from Akuma -> SHADOW (Charlie 0x20 + Shadow mode)
-                    if (pick_idx == 1 && first_char == kCharCharlie) {
-                        state_.dup_warn_timer[pi] = 24u;
-                    } else {
-                        state_.hover_slot[pi] = static_cast<u8>(SecretSlot::Shadow);
-                        set_player_select_char(bus, p, pick_idx, kCharCharlie);
-                        pinp.left = pinp.right = pinp.up = pinp.down = false;
-                    }
-                }
+        // Sync 4x5 grid cursor to M68k's starting character on entry or after a lock-in
+        if (just_entered_pick) {
+            u8 sr = 3u;
+            u8 sc = (p == 0) ? 0u : 3u;
+            if (!find_grid_cell_for_char(cur_char, false, sr, sc)) {
+                sr = 3u;
+                sc = (p == 0) ? 0u : 3u;
             }
-        } else if (slot == SecretSlot::ZeroChunLi) {
-            // Keep M68k grid table from jumping away while hovering in secret slot
-            pinp.left = pinp.right = pinp.up = pinp.down = false;
-            if (edge_right) {
-                // Return to Akuma
-                state_.hover_slot[pi] = static_cast<u8>(SecretSlot::None);
-                set_player_select_char(bus, p, pick_idx, kCharAkuma);
-            } else if (edge_down) {
-                // Drop to Magneto (or Juggernaut if Magneto already picked as Char 1)
-                state_.hover_slot[pi] = static_cast<u8>(SecretSlot::None);
-                const u16 dest = (pick_idx == 1 && first_char == kCharMagneto) ? kCharJuggernaut : kCharMagneto;
-                set_player_select_char(bus, p, pick_idx, dest);
-            } else {
-                // Ensure char ID stays locked at 0x24 (Zero Chun-Li) until confirmed
-                set_player_select_char(bus, p, pick_idx, kCharZeroChunLi);
+            if (pick_idx == 1 && kSelectGrid[sr][sc].char_id == first_char) {
+                sc = static_cast<u8>((sc + 1u) % 5u);
             }
-        } else if (slot == SecretSlot::Shadow) {
-            pinp.left = pinp.right = pinp.up = pinp.down = false;
-            if (edge_left) {
-                // Return to Akuma
-                state_.hover_slot[pi] = static_cast<u8>(SecretSlot::None);
-                set_player_select_char(bus, p, pick_idx, kCharAkuma);
-            } else if (edge_down) {
-                // Drop to Dhalsim (or M. Bison if Dhalsim already picked as Char 1)
-                state_.hover_slot[pi] = static_cast<u8>(SecretSlot::None);
-                const u16 dest = (pick_idx == 1 && first_char == kCharDhalsim) ? kCharBison : kCharDhalsim;
-                set_player_select_char(bus, p, pick_idx, dest);
-            } else {
-                // Ensure char ID stays locked at 0x20 (Charlie -> Shadow) until confirmed
-                set_player_select_char(bus, p, pick_idx, kCharCharlie);
+            state_.cursor_row[pi] = sr;
+            state_.cursor_col[pi] = sc;
+            state_.cursor_init[pi] = 1u;
+        }
+
+        // Mask D-pad inputs so Capcom's original 4x4 grid table never fights our 4x5 cursor!
+        pinp.up = pinp.down = pinp.left = pinp.right = false;
+
+        u8 r = state_.cursor_row[pi] % 4u;
+        u8 c = state_.cursor_col[pi] % 5u;
+        if (edge_left)       c = static_cast<u8>((c + 4u) % 5u);
+        else if (edge_right) c = static_cast<u8>((c + 1u) % 5u);
+        if (edge_up)         r = static_cast<u8>((r + 3u) % 4u);
+        else if (edge_down)  r = static_cast<u8>((r + 1u) % 4u);
+
+        state_.cursor_row[pi] = r;
+        state_.cursor_col[pi] = c;
+
+        const auto& cell = kSelectGrid[r][c];
+        state_.hover_slot[pi] = static_cast<u8>(cell.slot);
+        if (cell.slot == SecretSlot::Akuma) {
+            state_.on_akuma_mask |= pbit;
+        }
+
+        if (cell.slot == SecretSlot::Random) {
+            // Cycle deterministic random preview every 4 frames (or immediately on entry)
+            if (edge_left || edge_right || edge_up || edge_down || ((state_.anim_frame & 3u) == 0u)) {
+                state_.random_char[pi] = pick_deterministic_random_char(
+                    state_.anim_frame + static_cast<u32>(p) * 31u + 7u, first_char);
             }
+            set_player_select_char(bus, p, pick_idx, state_.random_char[pi]);
+        } else {
+            // Prevent picking duplicate Chun-Li/ZeroChun or Charlie/Shadow on the same team
+            const bool dup_secret = (pick_idx == 1) && (
+                (cell.slot == SecretSlot::ZeroChunLi && (first_char == kCharChunLi || first_char == kCharZeroChunLi)) ||
+                (cell.slot == SecretSlot::Shadow && first_char == kCharCharlie) ||
+                (cell.char_id == kCharChunLi && first_char == kCharZeroChunLi));
+            if (dup_secret && (pinp.lp || pinp.mp || pinp.hp || pinp.lk || pinp.mk || pinp.hk)) {
+                state_.dup_warn_timer[pi] = 24u;
+                pinp.lp = pinp.mp = pinp.hp = pinp.lk = pinp.mk = pinp.hk = false;
+            }
+            set_player_select_char(bus, p, pick_idx, cell.char_id);
         }
     }
 }
@@ -739,22 +756,15 @@ std::size_t SecretRoster::get_suppress_regions(
     if (!enabled_ || state_.in_char_select == 0u) return 0u;
 
     const int ox = (canvas_w - kCps2NativeWidth) / 2;
-    std::size_t count = 0u;
-    for (int p = 0; p < 2; ++p) {
-        const auto slot = static_cast<SecretSlot>(state_.hover_slot[static_cast<std::size_t>(p)]);
-        if (slot == SecretSlot::ZeroChunLi) {
-            // Suppress duplicate lower-grid 1P/2P cursor over Chun-Li (Row 2 Col 3)
-            out[count++] = ObjSuppressRegion{ox + 180, 114, ox + 260, 158, 27u};
-        } else if (slot == SecretSlot::Shadow) {
-            // Suppress duplicate lower-grid 1P/2P cursor over Charlie (Row 3 Col 4)
-            out[count++] = ObjSuppressRegion{ox + 240, 138, ox + 336, 182, 27u};
-        }
-    }
-    return count;
+    // Suppress ALL original 4x4 grid 1P/2P cursors (pal 27) and floating Akuma frame (pal 3)
+    // so our native 4x5 trapezoid grid renders cleanly with zero duplicate cursors!
+    out[0] = ObjSuppressRegion{ox + 20, 64, ox + 364, 224, 27u};
+    out[1] = ObjSuppressRegion{ox + 152, 64, ox + 232, 108, 3u};
+    return 2u;
 }
 
 void SecretRoster::render_native_select_slots(
-    const MemoryBus& /*bus*/,
+    const MemoryBus& bus,
     std::span<const u8> gfx_4bpp,
     int width,
     int height,
@@ -764,127 +774,227 @@ void SecretRoster::render_native_select_slots(
     if (fb.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height)) return;
 
     const int ox = (width - kCps2NativeWidth) / 2;
-    const int zero_x   = ox + 116; // 4px gap left of Akuma (matching grid spacing)
-    const int akuma_x  = ox + 168; // Exact Akuma native X
-    const int shadow_x = ox + 220; // 4px gap right of Akuma
-    const int row_y    = 71;       // Exact Akuma native Y
 
-    const bool p1_zero   = (static_cast<SecretSlot>(state_.hover_slot[0]) == SecretSlot::ZeroChunLi);
-    const bool p2_zero   = (static_cast<SecretSlot>(state_.hover_slot[1]) == SecretSlot::ZeroChunLi);
-    const bool p1_shadow = (static_cast<SecretSlot>(state_.hover_slot[0]) == SecretSlot::Shadow);
-    const bool p2_shadow = (static_cast<SecretSlot>(state_.hover_slot[1]) == SecretSlot::Shadow);
-    const bool zero_sel   = p1_zero || p2_zero;
-    const bool shadow_sel = p1_shadow || p2_shadow;
-
-    // 1. Build native high-slot palettes in live_pal (cloned from Capcom's live select screen palettes!)
-    // Zero Chun-Li portrait palette (248): cloned from live Chun-Li (pal 20) with rich SFA royal-blue/gold pop
-    for (u32 c = 0u; c < 16u; ++c) {
-        Rgba8 col = live_pal[20u * 16u + c];
-        if (c < 15u && col.b > col.r + 24 && col.b > col.g) {
-            // Enhance SFA royal-blue tones slightly so Zero Chun-Li reads distinct at a glance
-            col.b = static_cast<u8>(std::min(255, static_cast<int>(col.b) + 32));
-            col.g = static_cast<u8>(std::min(255, static_cast<int>(col.g) + 18));
-        }
-        live_pal[static_cast<std::size_t>(kPalZeroChunPort) * 16u + c] = col;
+    // 1. Populate UI palette (live_pal[kPalGridUi]): classic XMVSF trapezoid colors + P1/P2 badges + '?'
+    constexpr std::array<Rgba8, 16> kUiColors = {{
+        Rgba8{ 68,  16, 196, 255}, // 0: Classic XMVSF deep royal purple cell fill
+        Rgba8{ 92,  32, 228, 255}, // 1: Classic XMVSF upper gradient purple
+        Rgba8{ 36, 224,  72, 255}, // 2: P1 hover vibrant arcade green
+        Rgba8{255, 224,  32, 255}, // 3: P2 hover vibrant arcade gold-yellow
+        Rgba8{ 64, 232, 255, 255}, // 4: Both P1+P2 hover electric cyan
+        Rgba8{152, 224, 255, 255}, // 5: Inner grid bevel ice-blue
+        Rgba8{240, 248, 255, 255}, // 6: Outer trapezoid bright white-blue border
+        Rgba8{ 16,   8,  48, 255}, // 7: Dark shadow / outline
+        Rgba8{ 32,  96, 255, 255}, // 8: 1P badge vivid blue
+        Rgba8{232,  36, 148, 255}, // 9: 2P badge vivid magenta-pink
+        Rgba8{255, 212,  36, 255}, // 10: Random '?' golden yellow
+        Rgba8{255, 136,  16, 255}, // 11: Random '?' orange shade
+        Rgba8{ 24,  12,  68, 255}, // 12: Shadow cell dark obsidian-violet fill
+        Rgba8{ 32,  48, 168, 255}, // 13: Zero Chun-Li cell SFA sapphire fill
+        Rgba8{144,  24,  24, 255}, // 14: Akuma cell dark crimson fill
+        Rgba8{  0,   0,   0,   0}  // 15: Transparent
+    }};
+    for (std::size_t c = 0u; c < 16u; ++c) {
+        live_pal[static_cast<std::size_t>(kPalGridUi) * 16u + c] = kUiColors[c];
     }
 
-    // Shadow portrait palette (249): cloned from live Charlie (pal 11) -> MSHVSF obsidian + glowing visor eyes!
+    // 2. Populate per-character portrait palettes directly from ROM kRomTblPalettes (live_pal[210..228])
+    for (u16 cid = 0u; cid <= 0x0024u; cid = static_cast<u16>(cid + 2u)) {
+        const u8 pal_slot = static_cast<u8>(kPalGridPortBase + (cid >> 1u));
+        const std::size_t dst_off = static_cast<std::size_t>(pal_slot) * 16u;
+        const u32 pal_base = bus.read32(kRomTblPalettes + static_cast<u32>(cid) * 2u);
+        const bool valid_rom = (pal_base != 0u && pal_base < 0x3F0000u);
+        for (u32 c = 0u; c < 16u; ++c) {
+            if (c == 15u) {
+                live_pal[dst_off + c] = Rgba8{0, 0, 0, 0};
+                continue;
+            }
+            Rgba8 col{};
+            if (valid_rom) {
+                const u16 word = bus.read16(pal_base + c * 2u);
+                col = decode_cps2_color(static_cast<u16>(0xF000u | (word & 0x0FFFu)), false);
+            } else {
+                const u8 v = static_cast<u8>(32u + c * 14u);
+                col = Rgba8{v, v, v, 255};
+            }
+            if (cid == kCharZeroChunLi && col.b > col.r + 24 && col.b > col.g) {
+                col.b = static_cast<u8>(std::min(255, static_cast<int>(col.b) + 32));
+                col.g = static_cast<u8>(std::min(255, static_cast<int>(col.g) + 18));
+            }
+            live_pal[dst_off + c] = col;
+        }
+    }
+
+    // 3. Populate Shadow portrait palette (live_pal[kPalGridShadow]): obsidian + pulsing glowing eyes!
     const bool eye_pulse = ((state_.anim_frame / 8u) & 1u) != 0u;
+    const std::size_t charlie_pal_off = static_cast<std::size_t>(kPalGridPortBase + (kCharCharlie >> 1u)) * 16u;
+    const std::size_t shadow_pal_off  = static_cast<std::size_t>(kPalGridShadow) * 16u;
     for (u32 c = 0u; c < 16u; ++c) {
         if (c == 15u) {
-            live_pal[static_cast<std::size_t>(kPalShadowPort) * 16u + c] = Rgba8{0, 0, 0, 0};
+            live_pal[shadow_pal_off + c] = Rgba8{0, 0, 0, 0};
             continue;
         }
-        const Rgba8 src = live_pal[11u * 16u + c];
+        const Rgba8 src = live_pal[charlie_pal_off + c];
         const int lum = (static_cast<int>(src.r) * 77 + static_cast<int>(src.g) * 150 + static_cast<int>(src.b) * 29) >> 8;
-        const bool is_white_glint = (src.r >= 210u && src.g >= 210u && src.b >= 190u);
-        Rgba8 dst{};
-        if (is_white_glint) {
-            // Pure white highlight (eye / visor glint) -> piercing golden-yellow / red flash!
-            dst = eye_pulse ? Rgba8{255, 240, 72, 255} : Rgba8{255, 96, 48, 255};
+        if (src.r >= 210u && src.g >= 210u && src.b >= 190u) {
+            live_pal[shadow_pal_off + c] = eye_pulse ? Rgba8{255, 240, 72, 255} : Rgba8{255, 96, 48, 255};
         } else if (lum >= 150) {
-            // Spiky hair & bright jacket highlight -> sleek midnight-cobalt silhouette rim
-            dst = Rgba8{
+            live_pal[shadow_pal_off + c] = Rgba8{
                 static_cast<u8>(lum / 5),
                 static_cast<u8>(lum / 4),
                 static_cast<u8>(std::min(255, (lum * 3) / 5 + 16)),
                 255
             };
         } else {
-            // Skin & deep jacket tones -> dark obsidian-indigo shadow
-            dst = Rgba8{
+            live_pal[shadow_pal_off + c] = Rgba8{
                 static_cast<u8>(lum / 6),
                 static_cast<u8>(lum / 6),
                 static_cast<u8>(std::min(255, (lum / 3) + 18)),
                 255
             };
         }
-        live_pal[static_cast<std::size_t>(kPalShadowPort) * 16u + c] = dst;
     }
 
-    // Frame palettes (250 = Zero Chun-Li, 251 = Shadow): cloned from Capcom's exact Akuma frame (pal 3)
-    for (u32 c = 0u; c < 16u; ++c) {
-        live_pal[static_cast<std::size_t>(kPalZeroChunFrame) * 16u + c] = live_pal[3u * 16u + c];
-        live_pal[static_cast<std::size_t>(kPalShadowFrame) * 16u + c]   = live_pal[3u * 16u + c];
-    }
-    // Index 0 = inner window backdrop (Capcom arcade yellow when selected, deep SFA sapphire / Shadow violet otherwise)
-    live_pal[static_cast<std::size_t>(kPalZeroChunFrame) * 16u + 0u] =
-        zero_sel ? Rgba8{255, 232, 32, 255} : Rgba8{32, 48, 168, 255};
-    live_pal[static_cast<std::size_t>(kPalShadowFrame) * 16u + 0u] =
-        shadow_sel ? Rgba8{96, 48, 224, 255} : Rgba8{24, 12, 68, 255};
+    // 4. Trapezoid 4x5 geometry (matches original XMVSF vertical band Y=104..212, centered in 4:3 & Widescreen)
+    constexpr int kTopY    = 104;
+    constexpr int kBotY    = 212;
+    constexpr int kTotalH  = kBotY - kTopY; // 108 px -> 4 rows of 27 px
+    constexpr int kRowH    = kTotalH / 4;   // 27 px
+    const int kTopLeft  = ox + 92;
+    const int kTopRight = ox + 292; // 200 px top width (40 px/col)
+    const int kBotLeft  = ox + 34;
+    const int kBotRight = ox + 350; // 316 px bottom width (~63 px/col)
 
-    // 2. Render LEFT secret window: ZERO CHUN-LI (official Capcom frame + official Chun-Li 0x1BA5C sprite)
-    blit_capcom_secret_frame(gfx_4bpp, fb, width, height, zero_x, row_y, kPalZeroChunFrame);
-    blit_cps2_sprite_clipped(
-        gfx_4bpp, fb, width, height,
-        zero_x, row_y + 7, kSprChunPort, 3, 2, false, false, kPalZeroChunPort,
-        zero_x + 1, row_y + 1, zero_x + 47, row_y + 31);
-    if (p1_zero) {
-        blit_cps2_sprite_clipped(
-            gfx_4bpp, fb, width, height,
-            zero_x, row_y, kSprCursor1P, 3, 2, false, false, 27u,
-            zero_x, row_y, zero_x + 48, row_y + 32);
-    }
-    if (p2_zero) {
-        blit_cps2_sprite_clipped(
-            gfx_4bpp, fb, width, height,
-            zero_x, row_y, kSprCursor2P, 3, 2, false, false, 27u,
-            zero_x, row_y, zero_x + 48, row_y + 32);
-    }
+    auto row_left_x = [&](int y) noexcept -> int {
+        const int dy = std::clamp(y - kTopY, 0, kTotalH);
+        return kTopLeft + ((kBotLeft - kTopLeft) * dy) / kTotalH;
+    };
+    auto row_right_x = [&](int y) noexcept -> int {
+        const int dy = std::clamp(y - kTopY, 0, kTotalH);
+        return kTopRight + ((kBotRight - kTopRight) * dy) / kTotalH;
+    };
+    auto cell_edge_x = [&](int y, int col_idx) noexcept -> int {
+        const int lx = row_left_x(y);
+        const int rx = row_right_x(y);
+        return lx + ((rx - lx) * col_idx) / 5;
+    };
 
-    // 3. Keep CENTER Akuma native portrait visible when players slide Left/Right onto Zero Chun-Li or Shadow
-    if (state_.on_akuma_mask == 0u) {
-        blit_capcom_secret_frame(gfx_4bpp, fb, width, height, akuma_x, row_y, 3u);
-        blit_cps2_sprite_clipped(
-            gfx_4bpp, fb, width, height,
-            akuma_x, row_y, kSprAkumaPort, 3, 2, false, false, 26u,
-            akuma_x + 1, row_y + 1, akuma_x + 47, row_y + 31);
-    }
+    const u8 active_players = bus.read8(kAddrActivePlayers);
+    const u8 done_mask      = bus.read8(kAddrSelectDoneMask);
+    const bool p1_active = ((active_players & 1u) != 0u) && ((done_mask & 1u) == 0u);
+    const bool p2_active = ((active_players & 2u) != 0u) && ((done_mask & 2u) == 0u);
 
-    // 4. Render RIGHT secret window: SHADOW (official Capcom frame + official Charlie 0x1BA50 sprite in Shadow palette)
-    blit_capcom_secret_frame(gfx_4bpp, fb, width, height, shadow_x, row_y, kPalShadowFrame);
-    blit_cps2_sprite_clipped(
-        gfx_4bpp, fb, width, height,
-        shadow_x - 6, row_y + 3, kSprCharliePort, 4, 2, false, false, kPalShadowPort,
-        shadow_x + 1, row_y + 1, shadow_x + 47, row_y + 31);
-    if (p1_shadow) {
-        blit_cps2_sprite_clipped(
-            gfx_4bpp, fb, width, height,
-            shadow_x, row_y, kSprCursor1P, 3, 2, false, false, 27u,
-            shadow_x, row_y, shadow_x + 48, row_y + 32);
-    }
-    if (p2_shadow) {
-        blit_cps2_sprite_clipped(
-            gfx_4bpp, fb, width, height,
-            shadow_x, row_y, kSprCursor2P, 3, 2, false, false, 27u,
-            shadow_x, row_y, shadow_x + 48, row_y + 32);
+    const auto put_ui = [&](int x, int y, u8 cidx) noexcept {
+        if (x < 0 || x >= width || y < 0 || y >= height) return;
+        fb[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] =
+            static_cast<u16>((static_cast<u16>(kPalGridUi) << 8u) | cidx);
+    };
+
+    // 5. Draw all 20 cells (fill + clipped native 48x32 ROM portrait + slanted borders)
+    for (int r = 0; r < 4; ++r) {
+        const int ry0 = kTopY + r * kRowH;
+        const int ry1 = (r == 3) ? kBotY : (ry0 + kRowH);
+        for (int c = 0; c < 5; ++c) {
+            const auto& cell = kSelectGrid[static_cast<std::size_t>(r)][static_cast<std::size_t>(c)];
+            const bool p1_here = p1_active && (state_.cursor_row[0] == static_cast<u8>(r)) && (state_.cursor_col[0] == static_cast<u8>(c));
+            const bool p2_here = p2_active && (state_.cursor_row[1] == static_cast<u8>(r)) && (state_.cursor_col[1] == static_cast<u8>(c));
+
+            u8 bg_idx = 0u;
+            if (p1_here && p2_here)                   bg_idx = 4u;
+            else if (p1_here)                         bg_idx = 2u;
+            else if (p2_here)                         bg_idx = 3u;
+            else if (cell.slot == SecretSlot::Shadow) bg_idx = 12u;
+            else if (cell.slot == SecretSlot::ZeroChunLi) bg_idx = 13u;
+            else if (cell.slot == SecretSlot::Akuma)  bg_idx = 14u;
+
+            // Resolve 3x2 ROM portrait tiles (48x32) for non-Random cells
+            std::array<u32, 3> strip_tiles{};
+            u8 port_pal = kPalGridPortBase;
+            bool has_portrait = false;
+            if (! (cell.slot == SecretSlot::Random) && cell.char_id <= 0x0024u) {
+                const u32 tbl_addr = kRomTblHudPortraits + static_cast<u32>(cell.char_id) * 3u;
+                for (std::size_t s = 0u; s < 3u; ++s) {
+                    strip_tiles[s] = kHudPortTileBase + static_cast<u32>(bus.read16(tbl_addr + static_cast<u32>(s) * 2u));
+                }
+                port_pal = (cell.slot == SecretSlot::Shadow)
+                    ? kPalGridShadow
+                    : static_cast<u8>(kPalGridPortBase + (cell.char_id >> 1u));
+                has_portrait = true;
+            }
+
+            // Center portrait horizontally inside the cell's midpoint width
+            const int mid_y = (ry0 + ry1) / 2;
+            const int mid_x0 = cell_edge_x(mid_y, c);
+            const int mid_x1 = cell_edge_x(mid_y, c + 1);
+            const int mid_cx = (mid_x0 + mid_x1) / 2;
+            const int port_left = mid_cx - 24; // 48px wide portrait centered
+
+            for (int y = ry0; y < ry1; ++y) {
+                const int x0 = cell_edge_x(y, c);
+                const int x1 = cell_edge_x(y, c + 1);
+                const bool is_top_border = (y < ry0 + 2);
+                const bool is_bot_border = (r == 3 && y >= ry1 - 2);
+                const u8 fill_c = (bg_idx == 0u && y < ry0 + 10) ? 1u : bg_idx;
+
+                for (int x = x0; x < x1; ++x) {
+                    if (x < 0 || x >= width || y < 0 || y >= height) continue;
+                    const bool is_left_border  = (x < x0 + 2);
+                    const bool is_right_border = (c == 4 && x >= x1 - 2);
+                    if (is_top_border || is_bot_border || is_left_border || is_right_border) {
+                        const bool outer = (r == 0 && is_top_border) || is_bot_border ||
+                                           (c == 0 && is_left_border) || is_right_border;
+                        put_ui(x, y, outer ? 6u : 5u);
+                        continue;
+                    }
+                    put_ui(x, y, fill_c);
+
+                    if (has_portrait) {
+                        const int sx = x - port_left;
+                        const int sy = ((y - (ry0 + 2)) * 30) / std::max(1, (ry1 - ry0 - 3));
+                        if (sx >= 0 && sx < 48 && sy >= 0 && sy < 32) {
+                            const int strip = sx / 16;
+                            const u32 tcode = strip_tiles[static_cast<std::size_t>(strip)] +
+                                              static_cast<u32>((sy >= 16) ? 0x10u : 0u);
+                            const u8 px = sample_obj_px(gfx_4bpp, tcode, sx & 15, sy & 15);
+                            if (px != 15u) {
+                                fb[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] =
+                                    static_cast<u16>((static_cast<u16>(port_pal) << 8u) | px);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Draw bold arcade '?' icon inside Random cell (Row 0 Col 2)
+            if (cell.slot == SecretSlot::Random) {
+                draw_fb_glyph5x7(fb, width, height, mid_cx - 5, ry0 + 6, '?', 2, kPalGridUi, 10u, 7u);
+            }
+
+            // Draw crisp 1P / 2P cursor badges inside active cell corners
+            if (p1_here) {
+                const int bx = cell_edge_x(ry1 - 9, c) + 4;
+                const int by = ry1 - 10;
+                draw_fb_glyph5x7(fb, width, height, bx,     by, '1', 1, kPalGridUi, 8u, 6u);
+                draw_fb_glyph5x7(fb, width, height, bx + 6, by, 'P', 1, kPalGridUi, 8u, 6u);
+            }
+            if (p2_here) {
+                const int bx = cell_edge_x(ry1 - 9, c + 1) - 16;
+                const int by = ry1 - 10;
+                draw_fb_glyph5x7(fb, width, height, bx,     by, '2', 1, kPalGridUi, 9u, 6u);
+                draw_fb_glyph5x7(fb, width, height, bx + 6, by, 'P', 1, kPalGridUi, 9u, 6u);
+            }
+        }
     }
 }
 
 bool SecretRoster::needs_overlay() const noexcept {
     if (!enabled_ || state_.in_char_select == 0u) return false;
-    return state_.hover_slot[0] != 0u || state_.hover_slot[1] != 0u ||
-           state_.lock_flash_slot[0] != 0u || state_.lock_flash_slot[1] != 0u;
+    auto wants_plate = [](u8 s) noexcept {
+        const auto sl = static_cast<SecretSlot>(s);
+        return sl == SecretSlot::ZeroChunLi || sl == SecretSlot::Shadow || sl == SecretSlot::Random;
+    };
+    return wants_plate(state_.hover_slot[0]) || wants_plate(state_.hover_slot[1]) ||
+           wants_plate(state_.lock_flash_slot[0]) || wants_plate(state_.lock_flash_slot[1]);
 }
 
 void SecretRoster::render_overlay_rgba(
@@ -901,36 +1011,28 @@ void SecretRoster::render_overlay_rgba(
     if (!needs_overlay()) return;
 
     const int ox = (canvas_w - kCps2NativeWidth) / 2;
-    const bool p1_zero   = (static_cast<SecretSlot>(state_.hover_slot[0]) == SecretSlot::ZeroChunLi);
-    const bool p2_zero   = (static_cast<SecretSlot>(state_.hover_slot[1]) == SecretSlot::ZeroChunLi);
-    const bool p1_shadow = (static_cast<SecretSlot>(state_.hover_slot[0]) == SecretSlot::Shadow);
-    const bool p2_shadow = (static_cast<SecretSlot>(state_.hover_slot[1]) == SecretSlot::Shadow);
-
-    // Sleek "SHADOW" / "ZERO CHUN" nameplate directly over the preview character name under their feet
     const u8 active_players = bus.read8(kAddrActivePlayers);
-    if ((active_players & 1u) != 0u &&
-        (p1_shadow || static_cast<SecretSlot>(state_.lock_flash_slot[0]) == SecretSlot::Shadow)) {
-        fill_box(out_rgba, canvas_w, canvas_h, ox + 16, 144, 68, 12, Color{10, 8, 28, 240});
-        stroke_box(out_rgba, canvas_w, canvas_h, ox + 16, 144, 68, 12, Color{108, 212, 255, 255});
-        draw_text5(out_rgba, canvas_w, canvas_h, ox + 32, 147, "SHADOW", Color{176, 196, 255, 255});
-    }
-    if ((active_players & 2u) != 0u &&
-        (p2_shadow || static_cast<SecretSlot>(state_.lock_flash_slot[1]) == SecretSlot::Shadow)) {
-        fill_box(out_rgba, canvas_w, canvas_h, ox + 300, 144, 68, 12, Color{10, 8, 28, 240});
-        stroke_box(out_rgba, canvas_w, canvas_h, ox + 300, 144, 68, 12, Color{108, 212, 255, 255});
-        draw_text5(out_rgba, canvas_w, canvas_h, ox + 316, 147, "SHADOW", Color{176, 196, 255, 255});
-    }
-    if ((active_players & 1u) != 0u &&
-        (p1_zero || static_cast<SecretSlot>(state_.lock_flash_slot[0]) == SecretSlot::ZeroChunLi)) {
-        fill_box(out_rgba, canvas_w, canvas_h, ox + 14, 144, 72, 12, Color{10, 22, 54, 240});
-        stroke_box(out_rgba, canvas_w, canvas_h, ox + 14, 144, 72, 12, Color{120, 236, 255, 255});
-        draw_text5(out_rgba, canvas_w, canvas_h, ox + 20, 147, "ZERO CHUN", Color{140, 244, 255, 255});
-    }
-    if ((active_players & 2u) != 0u &&
-        (p2_zero || static_cast<SecretSlot>(state_.lock_flash_slot[1]) == SecretSlot::ZeroChunLi)) {
-        fill_box(out_rgba, canvas_w, canvas_h, ox + 298, 144, 72, 12, Color{10, 22, 54, 240});
-        stroke_box(out_rgba, canvas_w, canvas_h, ox + 298, 144, 72, 12, Color{120, 236, 255, 255});
-        draw_text5(out_rgba, canvas_w, canvas_h, ox + 304, 147, "ZERO CHUN", Color{140, 244, 255, 255});
+
+    for (int p = 0; p < 2; ++p) {
+        if ((active_players & (1u << p)) == 0u) continue;
+        const std::size_t pi = static_cast<std::size_t>(p);
+        const auto hs = static_cast<SecretSlot>(state_.hover_slot[pi]);
+        const auto ls = static_cast<SecretSlot>(state_.lock_flash_slot[pi]);
+        const SecretSlot show = (hs == SecretSlot::Shadow || hs == SecretSlot::ZeroChunLi || hs == SecretSlot::Random) ? hs : ls;
+        const int base_x = (p == 0) ? (ox + 14) : (ox + 298);
+        if (show == SecretSlot::Shadow) {
+            fill_box(out_rgba, canvas_w, canvas_h, base_x + 2, 144, 68, 12, Color{10, 8, 28, 240});
+            stroke_box(out_rgba, canvas_w, canvas_h, base_x + 2, 144, 68, 12, Color{108, 212, 255, 255});
+            draw_text5(out_rgba, canvas_w, canvas_h, base_x + 18, 147, "SHADOW", Color{176, 196, 255, 255});
+        } else if (show == SecretSlot::ZeroChunLi) {
+            fill_box(out_rgba, canvas_w, canvas_h, base_x, 144, 72, 12, Color{10, 22, 54, 240});
+            stroke_box(out_rgba, canvas_w, canvas_h, base_x, 144, 72, 12, Color{120, 236, 255, 255});
+            draw_text5(out_rgba, canvas_w, canvas_h, base_x + 6, 147, "ZERO CHUN", Color{140, 244, 255, 255});
+        } else if (show == SecretSlot::Random) {
+            fill_box(out_rgba, canvas_w, canvas_h, base_x + 2, 144, 68, 12, Color{40, 24, 6, 240});
+            stroke_box(out_rgba, canvas_w, canvas_h, base_x + 2, 144, 68, 12, Color{255, 212, 36, 255});
+            draw_text5(out_rgba, canvas_w, canvas_h, base_x + 18, 147, "RANDOM", Color{255, 236, 120, 255});
+        }
     }
 }
 
