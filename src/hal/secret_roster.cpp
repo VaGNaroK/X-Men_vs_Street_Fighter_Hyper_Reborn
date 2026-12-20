@@ -811,10 +811,10 @@ std::size_t SecretRoster::get_suppress_regions(
     if (!enabled_ || state_.in_char_select == 0u) return 0u;
 
     const int ox = (canvas_w - kCps2NativeWidth) / 2;
-    // Suppress ALL original 4x4 grid 1P/2P cursors (pal 27) and floating Akuma frame (pal 3)
-    // so our native 4x5 trapezoid grid renders cleanly with zero duplicate cursors!
+    // Suppress ALL original 4x4 grid 1P/2P cursors (pal 27) and the floating Akuma box+portrait
+    // above the top row (pal 3 + pal 26 via 0xFF wildcard) so Akuma never duplicates above '?'!
     out[0] = ObjSuppressRegion{ox + 20, 64, ox + 364, 224, 27u};
-    out[1] = ObjSuppressRegion{ox + 152, 64, ox + 232, 108, 3u};
+    out[1] = ObjSuppressRegion{ox + 152, 64, ox + 232, 102, 0xFFu};
     return 2u;
 }
 
@@ -1087,15 +1087,11 @@ void SecretRoster::render_native_select_slots(
             const int mid_x0 = cell_edge_x(mid_y, c);
             const int mid_x1 = cell_edge_x(mid_y, c + 1);
             const int mid_cx = (mid_x0 + mid_x1) / 2;
-            const int inner_w = std::max(1, (mid_x1 - mid_x0) - 4);
-            // Aspect-preserving exact fit inside the trapezoid cell: fills full height cleanly
-            // without clipping heads or shoulders (and clamps width if extra-wide in top row).
-            int dst_h = inner_h;
-            int dst_w = std::max(1, (bb_w * dst_h + bb_h / 2) / std::max(1, bb_h));
-            if (dst_w > inner_w + 6) {
-                dst_w = inner_w + 6;
-                dst_h = std::max(1, (bb_h * dst_w + bb_w / 2) / std::max(1, bb_w));
-            }
+            // Always fill full inner_h cleanly from bottom border to top border (zero purple gap
+            // above heads on wide portraits like Sabretooth, Storm, Zangief, Charlie, Shadow, Ryu!),
+            // letting the trapezoid clip any excess shoulder pixels cleanly like Capcom's grid.
+            const int dst_h = inner_h;
+            const int dst_w = std::max(1, (bb_w * dst_h + bb_h / 2) / std::max(1, bb_h));
             const int dst_x0 = mid_cx - (dst_w / 2);
             const int dst_y0 = (ry1 - 2) - dst_h; // Anchor portrait cleanly to bottom border of cell
 
