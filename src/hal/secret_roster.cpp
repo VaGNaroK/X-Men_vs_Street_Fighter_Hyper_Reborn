@@ -1211,6 +1211,93 @@ void SecretRoster::render_native_select_slots(
             }
         }
     }
+
+    // 6. Re-composite foreground Character Select OBJ sprites (animated fighter previews like
+    //    Juggernaut's fist, Sabretooth's legs, Ryu/Ken's feet, and orange character nameplates)
+    //    ON TOP of the 4x5 trapezoid grid in exact CPS-2 painter's order (0 -> last_entry - 1),
+    //    excluding Capcom's original 4x4 grid portraits/cursors (code 0x1B900..0x1BBFF, pal 27).
+    const auto obj = bus.active_obj_ram();
+    const auto& ppu = bus.ppu();
+    const int origin_x = 256 - (width / 2);
+    constexpr int origin_y = 16;
+    const int obj_xoffs_reg = static_cast<int>(ppu.obj_x_offset() & 0x3FFu);
+    const int obj_yoffs_reg = static_cast<int>(ppu.obj_y_offset() & 0x3FFu);
+    const int xoffs = 64 - obj_xoffs_reg;
+    const int yoffs = 16 - obj_yoffs_reg;
+
+    const std::size_t max_entries = obj.size() / 8u;
+    for (std::size_t idx = 0u; idx < max_entries; ++idx) {
+        const std::size_t off = idx * 8u;
+        const u16 xw = read_be16(obj.data() + off + 0u);
+        const u16 yw = read_be16(obj.data() + off + 2u);
+        const u16 cw = read_be16(obj.data() + off + 4u);
+        const u16 aw = read_be16(obj.data() + off + 6u);
+        if (yw >= 0x8000u || aw >= 0xFF00u) break;
+        if (xw == 0u && yw == 0u && cw == 0u && aw == 0u) continue;
+
+        const u32 code = static_cast<u32>(cw) | ((static_cast<u32>(yw) & 0x6000u) << 3u);
+        const u8  pal  = static_cast<u8>(aw & 0x001Fu);
+        // Skip original 4x4 grid portraits, Akuma floating frame/portrait, and 1P/2P cursors
+        if ((code >= 0x1B900u && code <= 0x1BBFFu) || pal == 27u) continue;
+
+        const bool flip_x    = (aw & 0x0020u) != 0u;
+        const bool flip_y    = (aw & 0x0040u) != 0u;
+        const bool fixed_pos = (aw & 0x0080u) != 0u;
+        const int nx = static_cast<int>((aw >> 8u) & 0x0Fu) + 1;
+        const int ny = static_cast<int>((aw >> 12u) & 0x0Fu) + 1;
+
+        int base_x = static_cast<int>(xw & 0x3FFu);
+        int base_y = static_cast<int>(yw & 0x3FFu);
+        if (fixed_pos) {
+            base_x += obj_xoffs_reg;
+            base_y += obj_yoffs_reg;
+        }
+        base_x = (base_x + xoffs) & 0x3FF;
+        base_y = (base_y + yoffs) & 0x3FF;
+        if (base_x >= 0x300) base_x -= 0x400;
+        if (base_y >= 0x300) base_y -= 0x400;
+
+        const int scr_x0 = base_x - origin_x;
+        const int scr_y0 = base_y - origin_y;
+        const int scr_x1 = scr_x0 + nx * 16;
+        const int scr_y1 = scr_y0 + ny * 16;
+        // Fast reject sprites that don't intersect the 4x5 trapezoid bounding box
+        if (scr_y1 <= kTopY || scr_y0 >= kBotY || scr_x1 <= kBotLeft || scr_x0 >= kBotRight) continue;
+
+        for (int ty = 0; ty < ny; ++ty) {
+            const int sy = scr_y0 + ty * 16;
+            if (sy >= kBotY || sy + 16 <= kTopY) continue;
+            const int tile_row = flip_y ? (ny - 1 - ty) : ty;
+
+            for (int tx = 0; tx < nx; ++tx) {
+                const int sx = scr_x0 + tx * 16;
+                if (sx >= kBotRight || sx + 16 <= kBotLeft) continue;
+                const int tile_col = flip_x ? (nx - 1 - tx) : tx;
+                const u32 tcode = (code & ~0x0Fu) +
+                                  ((code + static_cast<u32>(tile_col)) & 0x0Fu) +
+                                  static_cast<u32>(tile_row) * 0x10u;
+
+                for (int py = 0; py < 16; ++py) {
+                    const int dy = sy + py;
+                    if (dy < kTopY || dy >= kBotY || dy < 0 || dy >= height) continue;
+                    const int trap_lx = row_left_x(dy);
+                    const int trap_rx = row_right_x(dy);
+                    const int src_y = flip_y ? (15 - py) : py;
+                    const std::size_t row_off = static_cast<std::size_t>(dy) * static_cast<std::size_t>(width);
+
+                    for (int px = 0; px < 16; ++px) {
+                        const int dx = sx + px;
+                        if (dx < trap_lx || dx >= trap_rx || dx < 0 || dx >= width) continue;
+                        const int src_x = flip_x ? (15 - px) : px;
+                        const u8 cidx = sample_obj_px(gfx_4bpp, tcode, src_x, src_y);
+                        if (cidx == 15u) continue;
+                        fb[row_off + static_cast<std::size_t>(dx)] =
+                            static_cast<u16>((static_cast<u16>(pal) << 8u) | cidx);
+                    }
+                }
+            }
+        }
+    }
 }
 
 bool SecretRoster::needs_overlay() const noexcept {
