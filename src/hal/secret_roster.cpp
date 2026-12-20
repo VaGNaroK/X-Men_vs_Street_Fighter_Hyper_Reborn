@@ -1,4 +1,5 @@
 #include "xmvsf/hal/secret_roster.hpp"
+#include "xmvsf/hal/arcade_text.hpp"
 #include "xmvsf/hal/xmvsf_ram_map.hpp"
 
 #include <algorithm>
@@ -366,36 +367,59 @@ constexpr u8 kPalGridUi       = 230u;
     return (px & 1) ? static_cast<u8>((packed >> 4) & 0x0Fu) : static_cast<u8>(packed & 0x0Fu);
 }
 
-void draw_fb_glyph5x7(
+// Render Spec 022 XMVSF italic bold GoldFire '?' directly into the CPS-2 indexed framebuffer
+// using the canonical 7x9 arcade glyph from include/xmvsf/hal/arcade_text.hpp!
+void draw_fb_arcade_question(
     std::vector<u16>& fb, int fb_w, int fb_h,
-    int x, int y, char ch, int scale, u8 pal, u8 fg_idx, u8 shadow_idx) noexcept {
-    static constexpr std::array<std::pair<char, std::array<u8, 7>>, 5> kBadgeGlyphs = {{
-        {'1', {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}},
-        {'2', {0x0E,0x11,0x01,0x06,0x08,0x10,0x1F}},
-        {'P', {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}},
-        {'?', {0x0E,0x11,0x01,0x06,0x04,0x00,0x04}},
-        {' ', {0x00,0x00,0x00,0x00,0x00,0x00,0x00}},
-    }};
-    const std::array<u8, 7>* rows = nullptr;
-    for (const auto& g : kBadgeGlyphs) {
-        if (g.first == ch) { rows = &g.second; break; }
+    int x0, int y0, int ry0, int cell_bot, u8 pal) noexcept {
+    const auto* gl = detail::find_arcade_glyph('?');
+    if (!gl) return;
+    constexpr int kGlyphW = 7;
+    constexpr int kGlyphH = 9;
+    constexpr int s = 2;
+
+    auto put = [&](int x, int y, u8 cidx) noexcept {
+        if (x < 0 || x >= fb_w || y < ry0 + 2 || y >= cell_bot || y < 0 || y >= fb_h) return;
+        fb[static_cast<std::size_t>(y) * static_cast<std::size_t>(fb_w) + static_cast<std::size_t>(x)] =
+            static_cast<u16>((static_cast<u16>(pal) << 8u) | cidx);
+    };
+
+    // Pass 1: 3D drop shadow + thick black arcade outline (cidx 7)
+    for (int gy = 0; gy < kGlyphH; ++gy) {
+        const int slant = (kGlyphH - 1 - gy) / 2;
+        for (int gx = 0; gx < kGlyphW; ++gx) {
+            if (((gl->rows[static_cast<std::size_t>(gy)] >> (6 - gx)) & 1u) == 0u) continue;
+            const int px0 = x0 + gx * s + slant;
+            const int py0 = y0 + gy * s;
+            for (int dy = 0; dy < s; ++dy) {
+                for (int dx = 0; dx < s; ++dx) {
+                    put(px0 + dx + 2, py0 + dy + 2, 7u);
+                }
+            }
+            for (int oy = -1; oy <= s; ++oy) {
+                for (int ox = -1; ox <= s; ++ox) {
+                    put(px0 + ox, py0 + oy, 7u);
+                }
+            }
+        }
     }
-    if (!rows) return;
-    const u16 fg_val = static_cast<u16>((static_cast<u16>(pal) << 8u) | fg_idx);
-    const u16 sh_val = static_cast<u16>((static_cast<u16>(pal) << 8u) | shadow_idx);
-    for (int r = 0; r < 7; ++r) {
-        for (int c = 0; c < 5; ++c) {
-            if (((*rows)[static_cast<std::size_t>(r)] & (1u << (4 - c))) == 0u) continue;
-            for (int sy = 0; sy < scale; ++sy) {
-                for (int sx = 0; sx < scale; ++sx) {
-                    const int dx = x + c * scale + sx;
-                    const int dy = y + r * scale + sy;
-                    if (dx + 1 >= 0 && dx + 1 < fb_w && dy + 1 >= 0 && dy + 1 < fb_h) {
-                        fb[static_cast<std::size_t>(dy + 1) * static_cast<std::size_t>(fb_w) + static_cast<std::size_t>(dx + 1)] = sh_val;
-                    }
-                    if (dx >= 0 && dx < fb_w && dy >= 0 && dy < fb_h) {
-                        fb[static_cast<std::size_t>(dy) * static_cast<std::size_t>(fb_w) + static_cast<std::size_t>(dx)] = fg_val;
-                    }
+
+    // Pass 2: Spec 022 GoldFire 4-band vertical metallic gradient (10 -> 11 -> 13 -> 14)
+    for (int gy = 0; gy < kGlyphH; ++gy) {
+        const int slant = (kGlyphH - 1 - gy) / 2;
+        for (int gx = 0; gx < kGlyphW; ++gx) {
+            if (((gl->rows[static_cast<std::size_t>(gy)] >> (6 - gx)) & 1u) == 0u) continue;
+            const int px0 = x0 + gx * s + slant;
+            const int py0 = y0 + gy * s;
+            for (int dy = 0; dy < s; ++dy) {
+                const int row18 = gy * s + dy; // 0..17
+                u8 cidx = 14u;
+                if (row18 <= 3)       cidx = 10u; // White-yellow highlight
+                else if (row18 <= 8)  cidx = 11u; // Vibrant Gold
+                else if (row18 <= 13) cidx = 13u; // Flame Orange
+                else                  cidx = 14u; // Ruby Red
+                for (int dx = 0; dx < s; ++dx) {
+                    put(px0 + dx, py0 + dy, cidx);
                 }
             }
         }
@@ -866,14 +890,14 @@ void SecretRoster::render_native_select_slots(
         Rgba8{120, 244, 255, 255}, // 4: Both P1+P2 hover electric cyan
         Rgba8{136, 212, 255, 255}, // 5: Inner grid divider ice-blue
         Rgba8{236, 248, 255, 255}, // 6: Outer trapezoid bright white-cyan border
-        Rgba8{ 16,   8,  48, 255}, // 7: Dark shadow / outline
+        Rgba8{  8,   8,  16, 255}, // 7: Spec 022 thick black arcade outline & 3D shadow
         Rgba8{ 32,  96, 255, 255}, // 8: P1 accent blue
         Rgba8{232,  36, 148, 255}, // 9: P2 accent magenta
-        Rgba8{255, 208,  32, 255}, // 10: Random '?' golden yellow
-        Rgba8{255, 136,  16, 255}, // 11: Random '?' orange shade
+        Rgba8{255, 255, 220, 255}, // 10: Spec 022 GoldFire Band 0 (White-yellow highlight)
+        Rgba8{255, 224,  48, 255}, // 11: Spec 022 GoldFire Band 1 (Vibrant Gold)
         Rgba8{ 42,  10, 128, 255}, // 12: Shadow cell subtle deeper purple for obsidian contrast
-        Rgba8{ 68,  12, 208, 255}, // 13: Unused
-        Rgba8{ 68,  12, 208, 255}, // 14: Unused
+        Rgba8{255, 145,  20, 255}, // 13: Spec 022 GoldFire Band 2 (Flame Orange)
+        Rgba8{215,  56,  18, 255}, // 14: Spec 022 GoldFire Band 3 (Ruby Red)
         Rgba8{  0,   0,   0,   0}  // 15: Transparent
     }};
     for (std::size_t c = 0u; c < 16u; ++c) {
@@ -1136,9 +1160,9 @@ void SecretRoster::render_native_select_slots(
                 }
             }
 
-            // Bold golden arcade '?' centered cleanly inside Random cell (Row 0 Col 2)
+            // Spec 022 XMVSF italic bold GoldFire '?' centered cleanly inside Random cell (Row 0 Col 2)
             if (cell.slot == SecretSlot::Random) {
-                draw_fb_glyph5x7(fb, width, height, mid_cx - 5, ry0 + (inner_h - 14) / 2 + 2, '?', 2, kPalGridUi, 10u, 7u);
+                draw_fb_arcade_question(fb, width, height, mid_cx - 9, ry0 + 2 + (inner_h - 18) / 2, ry0, cell_bot, kPalGridUi);
             }
 
             // Official Capcom stylized 1P / 2P cursor sprites (pal 27, 48x16 bottom row only)
