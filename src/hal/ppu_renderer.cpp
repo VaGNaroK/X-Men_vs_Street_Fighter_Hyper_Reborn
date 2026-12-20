@@ -453,7 +453,10 @@ PpuRenderStats PpuRenderer::render_frame(
             const int screen_y = base_y - origin_y;
             bool suppressed = false;
             for (const auto& r : suppress_objs) {
-                if ((r.pal == 0xFFu || pal == r.pal) &&
+                const bool pal_match = (r.pal == 0xFFu) ||
+                                       (r.pal == 0xFEu && (pal == 3u || pal == 26u)) ||
+                                       (pal == r.pal);
+                if (pal_match &&
                     screen_x >= r.x0 && screen_x < r.x1 &&
                     screen_y >= r.y0 && screen_y < r.y1) {
                     suppressed = true;

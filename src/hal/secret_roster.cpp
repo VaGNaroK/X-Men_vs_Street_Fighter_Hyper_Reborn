@@ -812,9 +812,9 @@ std::size_t SecretRoster::get_suppress_regions(
 
     const int ox = (canvas_w - kCps2NativeWidth) / 2;
     // Suppress ALL original 4x4 grid 1P/2P cursors (pal 27) and the floating Akuma box+portrait
-    // above the top row (pal 3 + pal 26 via 0xFF wildcard) so Akuma never duplicates above '?'!
+    // above the top row (pal 3 + pal 26 via 0xFE mask) so Akuma never duplicates above '?'!
     out[0] = ObjSuppressRegion{ox + 20, 64, ox + 364, 224, 27u};
-    out[1] = ObjSuppressRegion{ox + 152, 64, ox + 232, 102, 0xFFu};
+    out[1] = ObjSuppressRegion{ox + 152, 64, ox + 232, 102, 0xFEu};
     return 2u;
 }
 
@@ -924,11 +924,11 @@ void SecretRoster::render_native_select_slots(
         }
     }
 
-    // 4. Authentic 3D-perspective 4x5 trapezoid geometry (covers 100% of original 4x4 grid Y=101..216!)
-    constexpr std::array<int, 5> kRowY = {101, 123, 148, 178, 216};
+    // 4. Authentic 3D-perspective 4x5 trapezoid geometry (covers 100% of original 4x4 grid Y=99..216!)
+    constexpr std::array<int, 5> kRowY = {99, 122, 148, 179, 216};
     constexpr int kTopY   = kRowY[0];
     constexpr int kBotY   = kRowY[4];
-    constexpr int kTotalH = kBotY - kTopY; // 115 px
+    constexpr int kTotalH = kBotY - kTopY; // 117 px
     const int kTopLeft  = ox + 88;
     const int kTopRight = ox + 296; // 208 px top width (~42 px/col)
     const int kBotLeft  = ox + 28;
@@ -1024,7 +1024,8 @@ void SecretRoster::render_native_select_slots(
         const int ry0 = kRowY[static_cast<std::size_t>(r)];
         const int ry1 = kRowY[static_cast<std::size_t>(r + 1)];
         const int cell_h = ry1 - ry0;
-        const int inner_h = std::max(1, cell_h - 3);
+        const int cell_bot = (r == 3) ? (ry1 - 2) : ry1; // Rows 0..2 end right at next row's top border!
+        const int inner_h  = std::max(1, cell_bot - (ry0 + 2));
 
         for (int c = 0; c < 5; ++c) {
             const auto& cell = kSelectGrid[static_cast<std::size_t>(r)][static_cast<std::size_t>(c)];
@@ -1083,17 +1084,16 @@ void SecretRoster::render_native_select_slots(
                 }
             }
 
-            const int mid_y  = (ry0 + ry1) / 2;
+            const int mid_y  = (ry0 + cell_bot) / 2;
             const int mid_x0 = cell_edge_x(mid_y, c);
             const int mid_x1 = cell_edge_x(mid_y, c + 1);
             const int mid_cx = (mid_x0 + mid_x1) / 2;
-            // Always fill full inner_h cleanly from bottom border to top border (zero purple gap
-            // above heads on wide portraits like Sabretooth, Storm, Zangief, Charlie, Shadow, Ryu!),
-            // letting the trapezoid clip any excess shoulder pixels cleanly like Capcom's grid.
+            // Fill 100% of the cell's exact interior height from cell_bot up to the top border
+            // (zero purple gap at bottom or top in any of the 4 rows!).
             const int dst_h = inner_h;
             const int dst_w = std::max(1, (bb_w * dst_h + bb_h / 2) / std::max(1, bb_h));
             const int dst_x0 = mid_cx - (dst_w / 2);
-            const int dst_y0 = (ry1 - 2) - dst_h; // Anchor portrait cleanly to bottom border of cell
+            const int dst_y0 = cell_bot - dst_h;
 
             for (int y = ry0; y < ry1; ++y) {
                 const int x0 = cell_edge_x(y, c);
@@ -1130,22 +1130,22 @@ void SecretRoster::render_native_select_slots(
                 }
             }
 
-            // Bold golden arcade '?' inside Random cell (Row 0 Col 2)
+            // Bold golden arcade '?' centered cleanly inside Random cell (Row 0 Col 2)
             if (cell.slot == SecretSlot::Random) {
-                draw_fb_glyph5x7(fb, width, height, mid_cx - 5, ry0 + 3, '?', 2, kPalGridUi, 10u, 7u);
+                draw_fb_glyph5x7(fb, width, height, mid_cx - 5, ry0 + (inner_h - 14) / 2 + 2, '?', 2, kPalGridUi, 10u, 7u);
             }
 
             // Official Capcom stylized 1P / 2P cursor sprites (pal 27, 48x16 bottom row only)
             // anchored cleanly at the bottom corners with zero overlap over character faces!
             if (p1_here) {
-                const int bx = cell_edge_x(ry1 - 2, c) + 2;
-                const int by = ry1 - 17;
-                blit_official_badge(kSprCursor1P, bx, by, ry0, ry1, c);
+                const int bx = cell_edge_x(cell_bot, c) + 2;
+                const int by = cell_bot - 15;
+                blit_official_badge(kSprCursor1P, bx, by, ry0, cell_bot + 2, c);
             }
             if (p2_here) {
-                const int bx = cell_edge_x(ry1 - 2, c + 1) - 48;
-                const int by = ry1 - 17;
-                blit_official_badge(kSprCursor2P, bx, by, ry0, ry1, c);
+                const int bx = cell_edge_x(cell_bot, c + 1) - 48;
+                const int by = cell_bot - 15;
+                blit_official_badge(kSprCursor2P, bx, by, ry0, cell_bot + 2, c);
             }
         }
     }
