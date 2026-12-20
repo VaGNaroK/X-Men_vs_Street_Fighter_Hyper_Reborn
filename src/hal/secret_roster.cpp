@@ -253,10 +253,6 @@ void draw_text5(
 // ============================================================================
 // Expanded 4x5 Character Select Grid (20 Slots with Dedicated Center Column)
 // ============================================================================
-constexpr u32 kRomTblHudPortraits = 0x000073F6u; // sub_00532C: 3x 16x32 portrait strips per char_id2
-constexpr u32 kHudPortTileBase    = 0x00015400u;
-constexpr u32 kRomTblPalettes     = 0x001145A8u; // sub_009F64: 3 palettes (0x60 bytes) per char_id2
-
 struct SelectGridCell {
     u16 char_id;     // 0x00..0x24 even; 0xFFFF = Random '?'
     SecretSlot slot; // None, Random, ZeroChunLi, Shadow, Akuma
@@ -303,11 +299,52 @@ constexpr std::array<u16, 18> kPlayableRandomPool = {
     return 0x0000u;
 }
 
+// Official Capcom Character Select portrait sprite specs (verified ROM table @ 0x2A355C..0x2A35EA):
+// Uses live select-screen palettes (live_pal[4..26]) and official 1P/2P cursor sprites (pal 27)!
+struct SelectPortraitSpec {
+    u32 main_code;
+    u8  nx;
+    u8  ny;
+    u8  pal;
+    u32 extra_code; // Optional lower/side strip (0 = none)
+    u8  ex_nx;
+    u8  ex_ny;
+    i8  ex_dx;      // Offset relative to main sprite in pixels
+    i8  ex_dy;
+};
+
+[[nodiscard]] SelectPortraitSpec select_portrait_for(u16 char_id) noexcept {
+    switch (char_id) {
+        case 0x000Eu: return {0x1BA7Bu, 2u, 2u, 25u, 0u,       0u, 0u,  0,  0}; // Magneto
+        case 0x000Cu: return {0x1BA15u, 2u, 2u, 24u, 0u,       0u, 0u,  0,  0}; // Juggernaut
+        case 0x0018u: return {0x1BA77u, 4u, 2u, 23u, 0u,       0u, 0u,  0,  0}; // Dhalsim
+        case 0x001Cu: return {0x1BA74u, 3u, 2u, 22u, 0u,       0u, 0u,  0,  0}; // M. Bison
+        case 0x000Au: return {0x1BA54u, 4u, 2u, 18u, 0u,       0u, 0u,  0,  0}; // Sabretooth
+        case 0x0004u: return {0x1BA58u, 4u, 2u, 19u, 0u,       0u, 0u,  0,  0}; // Storm
+        case 0x0024u: return {0x1BA5Cu, 3u, 2u, 20u, 0u,       0u, 0u,  0,  0}; // Zero Chun-Li
+        case 0x0016u: return {0x1BA5Cu, 3u, 2u, 20u, 0u,       0u, 0u,  0,  0}; // Chun-Li
+        case 0x001Au: return {0x1BA70u, 4u, 2u, 21u, 0u,       0u, 0u,  0,  0}; // Zangief
+        case 0x0008u: return {0x1BA30u, 3u, 2u,  8u, 0u,       0u, 0u,  0,  0}; // Gambit
+        case 0x0006u: return {0x1BA33u, 4u, 2u,  9u, 0u,       0u, 0u,  0,  0}; // Rogue
+        case 0x0022u: return {0x1BA37u, 3u, 2u, 10u, 0u,       0u, 0u,  0,  0}; // Cammy
+        case 0x0020u: return {0x1BA50u, 4u, 2u, 11u, 0u,       0u, 0u,  0,  0}; // Charlie / Shadow
+        case 0x0000u: return {0x1BA07u, 4u, 3u,  4u, 0u,       0u, 0u,  0,  0}; // Wolverine
+        case 0x0002u: return {0x1BA0Bu, 4u, 2u,  5u, 0x1B9CAu, 3u, 1u,  0, 32}; // Cyclops
+        case 0x001Eu: return {0x1BA7Du, 3u, 2u, 26u, 0u,       0u, 0u,  0,  0}; // Akuma
+        case 0x0012u: return {0x1BA10u, 5u, 2u,  6u, 0x1B9F7u, 3u, 1u, 16, 32}; // Ryu
+        case 0x0014u: return {0x1BA2Bu, 5u, 3u,  7u, 0u,       0u, 0u,  0,  0}; // Ken
+        default:      return {0u,       0u, 0u,  0u, 0u,       0u, 0u,  0,  0};
+    }
+}
+
+constexpr u32 kSprCursor1P = 0x1BB9Au; // 3x2 official Capcom 1P cursor badge (pal 27)
+constexpr u32 kSprCursor2P = 0x1BB9Du; // 3x2 official Capcom 2P cursor badge (pal 27)
+
 // Unused high LUT slots in live_pal[0..255]:
-//   210..228 = 19 portrait palettes (char_id2 / 2 for 0x00..0x24)
-//   229      = Shadow obsidian+glowing-eye portrait palette
-//   230      = 4x5 grid UI palette (backdrop, P1/P2 highlights, borders, '?' icon, 1P/2P badges)
-constexpr u8 kPalGridPortBase = 210u;
+//   228 = Zero Chun-Li SFA sapphire-boosted select portrait palette
+//   229 = Shadow obsidian+glowing-eye select portrait palette
+//   230 = 4x5 grid UI palette (unified purple, P1/P2 highlights, borders, '?' icon)
+constexpr u8 kPalGridZeroChun = 228u;
 constexpr u8 kPalGridShadow   = 229u;
 constexpr u8 kPalGridUi       = 230u;
 
@@ -775,66 +812,50 @@ void SecretRoster::render_native_select_slots(
 
     const int ox = (width - kCps2NativeWidth) / 2;
 
-    // 1. Populate UI palette (live_pal[kPalGridUi]): classic XMVSF trapezoid colors + P1/P2 badges + '?'
+    // 1. Populate UI palette (live_pal[kPalGridUi]): authentic unified XMVSF purple + P1/P2 glow + '?'
     constexpr std::array<Rgba8, 16> kUiColors = {{
-        Rgba8{ 68,  16, 196, 255}, // 0: Classic XMVSF deep royal purple cell fill
-        Rgba8{ 92,  32, 228, 255}, // 1: Classic XMVSF upper gradient purple
-        Rgba8{ 36, 224,  72, 255}, // 2: P1 hover vibrant arcade green
-        Rgba8{255, 224,  32, 255}, // 3: P2 hover vibrant arcade gold-yellow
-        Rgba8{ 64, 232, 255, 255}, // 4: Both P1+P2 hover electric cyan
-        Rgba8{152, 224, 255, 255}, // 5: Inner grid bevel ice-blue
-        Rgba8{240, 248, 255, 255}, // 6: Outer trapezoid bright white-blue border
+        Rgba8{ 68,  12, 208, 255}, // 0: Authentic XMVSF unified royal purple cell fill
+        Rgba8{ 84,  24, 228, 255}, // 1: Authentic XMVSF subtle upper highlight purple
+        Rgba8{240, 255, 244, 255}, // 2: P1 hover bright arcade white-mint flash (matches ref!)
+        Rgba8{255, 228,  24, 255}, // 3: P2 hover vibrant arcade gold-yellow (matches ref!)
+        Rgba8{120, 244, 255, 255}, // 4: Both P1+P2 hover electric cyan
+        Rgba8{136, 212, 255, 255}, // 5: Inner grid divider ice-blue
+        Rgba8{236, 248, 255, 255}, // 6: Outer trapezoid bright white-cyan border
         Rgba8{ 16,   8,  48, 255}, // 7: Dark shadow / outline
-        Rgba8{ 32,  96, 255, 255}, // 8: 1P badge vivid blue
-        Rgba8{232,  36, 148, 255}, // 9: 2P badge vivid magenta-pink
-        Rgba8{255, 212,  36, 255}, // 10: Random '?' golden yellow
+        Rgba8{ 32,  96, 255, 255}, // 8: P1 accent blue
+        Rgba8{232,  36, 148, 255}, // 9: P2 accent magenta
+        Rgba8{255, 208,  32, 255}, // 10: Random '?' golden yellow
         Rgba8{255, 136,  16, 255}, // 11: Random '?' orange shade
-        Rgba8{ 24,  12,  68, 255}, // 12: Shadow cell dark obsidian-violet fill
-        Rgba8{ 32,  48, 168, 255}, // 13: Zero Chun-Li cell SFA sapphire fill
-        Rgba8{144,  24,  24, 255}, // 14: Akuma cell dark crimson fill
+        Rgba8{ 42,  10, 128, 255}, // 12: Shadow cell subtle deeper purple for obsidian contrast
+        Rgba8{ 68,  12, 208, 255}, // 13: Unused
+        Rgba8{ 68,  12, 208, 255}, // 14: Unused
         Rgba8{  0,   0,   0,   0}  // 15: Transparent
     }};
     for (std::size_t c = 0u; c < 16u; ++c) {
         live_pal[static_cast<std::size_t>(kPalGridUi) * 16u + c] = kUiColors[c];
     }
 
-    // 2. Populate per-character portrait palettes directly from ROM kRomTblPalettes (live_pal[210..228])
-    for (u16 cid = 0u; cid <= 0x0024u; cid = static_cast<u16>(cid + 2u)) {
-        const u8 pal_slot = static_cast<u8>(kPalGridPortBase + (cid >> 1u));
-        const std::size_t dst_off = static_cast<std::size_t>(pal_slot) * 16u;
-        const u32 pal_base = bus.read32(kRomTblPalettes + static_cast<u32>(cid) * 2u);
-        const bool valid_rom = (pal_base != 0u && pal_base < 0x3F0000u);
-        for (u32 c = 0u; c < 16u; ++c) {
-            if (c == 15u) {
-                live_pal[dst_off + c] = Rgba8{0, 0, 0, 0};
-                continue;
-            }
-            Rgba8 col{};
-            if (valid_rom) {
-                const u16 word = bus.read16(pal_base + c * 2u);
-                col = decode_cps2_color(static_cast<u16>(0xF000u | (word & 0x0FFFu)), false);
-            } else {
-                const u8 v = static_cast<u8>(32u + c * 14u);
-                col = Rgba8{v, v, v, 255};
-            }
-            if (cid == kCharZeroChunLi && col.b > col.r + 24 && col.b > col.g) {
-                col.b = static_cast<u8>(std::min(255, static_cast<int>(col.b) + 32));
-                col.g = static_cast<u8>(std::min(255, static_cast<int>(col.g) + 18));
-            }
-            live_pal[dst_off + c] = col;
+    // 2. Zero Chun-Li portrait palette (live_pal[kPalGridZeroChun]): cloned from live Chun-Li (pal 20)
+    //    with distinct SFA royal-blue/gold pop!
+    for (u32 c = 0u; c < 16u; ++c) {
+        Rgba8 col = live_pal[20u * 16u + c];
+        if (c < 15u && col.b > col.r + 24 && col.b > col.g) {
+            col.b = static_cast<u8>(std::min(255, static_cast<int>(col.b) + 32));
+            col.g = static_cast<u8>(std::min(255, static_cast<int>(col.g) + 18));
         }
+        live_pal[static_cast<std::size_t>(kPalGridZeroChun) * 16u + c] = col;
     }
 
-    // 3. Populate Shadow portrait palette (live_pal[kPalGridShadow]): obsidian + pulsing glowing eyes!
+    // 3. Shadow portrait palette (live_pal[kPalGridShadow]): cloned from live Charlie (pal 11)
+    //    -> MSHVSF obsidian silhouette + pulsing glowing visor eyes!
     const bool eye_pulse = ((state_.anim_frame / 8u) & 1u) != 0u;
-    const std::size_t charlie_pal_off = static_cast<std::size_t>(kPalGridPortBase + (kCharCharlie >> 1u)) * 16u;
-    const std::size_t shadow_pal_off  = static_cast<std::size_t>(kPalGridShadow) * 16u;
+    const std::size_t shadow_pal_off = static_cast<std::size_t>(kPalGridShadow) * 16u;
     for (u32 c = 0u; c < 16u; ++c) {
         if (c == 15u) {
             live_pal[shadow_pal_off + c] = Rgba8{0, 0, 0, 0};
             continue;
         }
-        const Rgba8 src = live_pal[charlie_pal_off + c];
+        const Rgba8 src = live_pal[11u * 16u + c];
         const int lum = (static_cast<int>(src.r) * 77 + static_cast<int>(src.g) * 150 + static_cast<int>(src.b) * 29) >> 8;
         if (src.r >= 210u && src.g >= 210u && src.b >= 190u) {
             live_pal[shadow_pal_off + c] = eye_pulse ? Rgba8{255, 240, 72, 255} : Rgba8{255, 96, 48, 255};
@@ -855,15 +876,15 @@ void SecretRoster::render_native_select_slots(
         }
     }
 
-    // 4. Trapezoid 4x5 geometry (matches original XMVSF vertical band Y=104..212, centered in 4:3 & Widescreen)
-    constexpr int kTopY    = 104;
-    constexpr int kBotY    = 212;
-    constexpr int kTotalH  = kBotY - kTopY; // 108 px -> 4 rows of 27 px
-    constexpr int kRowH    = kTotalH / 4;   // 27 px
-    const int kTopLeft  = ox + 92;
-    const int kTopRight = ox + 292; // 200 px top width (40 px/col)
-    const int kBotLeft  = ox + 34;
-    const int kBotRight = ox + 350; // 316 px bottom width (~63 px/col)
+    // 4. Authentic 3D-perspective 4x5 trapezoid geometry (rows grow 20 -> 24 -> 28 -> 36 px!)
+    constexpr std::array<int, 5> kRowY = {104, 124, 148, 176, 212};
+    constexpr int kTopY   = kRowY[0];
+    constexpr int kBotY   = kRowY[4];
+    constexpr int kTotalH = kBotY - kTopY; // 108 px
+    const int kTopLeft  = ox + 90;
+    const int kTopRight = ox + 294; // 204 px top width (~41 px/col)
+    const int kBotLeft  = ox + 30;
+    const int kBotRight = ox + 354; // 324 px bottom width (~65 px/col)
 
     auto row_left_x = [&](int y) noexcept -> int {
         const int dy = std::clamp(y - kTopY, 0, kTotalH);
@@ -890,10 +911,68 @@ void SecretRoster::render_native_select_slots(
             static_cast<u16>((static_cast<u16>(kPalGridUi) << 8u) | cidx);
     };
 
-    // 5. Draw all 20 cells (fill + clipped native 48x32 ROM portrait + slanted borders)
+    // Helper: sample a pixel from a composite Capcom select-screen portrait (main + optional lower strip)
+    auto sample_select_portrait = [&](const SelectPortraitSpec& sp, int sx, int sy) noexcept -> u8 {
+        const int mw = static_cast<int>(sp.nx) * 16;
+        const int mh = static_cast<int>(sp.ny) * 16;
+        if (sx >= 0 && sx < mw && sy >= 0 && sy < mh) {
+            const int tx = sx >> 4;
+            const int ty = sy >> 4;
+            const u32 tcode = (sp.main_code & ~0x0Fu) +
+                              ((sp.main_code + static_cast<u32>(tx)) & 0x0Fu) +
+                              static_cast<u32>(ty) * 0x10u;
+            const u8 px = sample_obj_px(gfx_4bpp, tcode, sx & 15, sy & 15);
+            if (px != 15u) return px;
+        }
+        if (sp.extra_code != 0u) {
+            const int ex = sx - static_cast<int>(sp.ex_dx);
+            const int ey = sy - static_cast<int>(sp.ex_dy);
+            const int ew = static_cast<int>(sp.ex_nx) * 16;
+            const int eh = static_cast<int>(sp.ex_ny) * 16;
+            if (ex >= 0 && ex < ew && ey >= 0 && ey < eh) {
+                const int tx = ex >> 4;
+                const int ty = ey >> 4;
+                const u32 tcode = (sp.extra_code & ~0x0Fu) +
+                                  ((sp.extra_code + static_cast<u32>(tx)) & 0x0Fu) +
+                                  static_cast<u32>(ty) * 0x10u;
+                return sample_obj_px(gfx_4bpp, tcode, ex & 15, ey & 15);
+            }
+        }
+        return 15u;
+    };
+
+    // Helper: blit official Capcom 1P/2P cursor badge (3x2 OBJ sprite, pal 27) clipped to cell
+    auto blit_official_badge = [&](u32 spr_code, int bx, int by, int ry0, int ry1, int c) noexcept {
+        for (int ty = 0; ty < 2; ++ty) {
+            for (int tx = 0; tx < 3; ++tx) {
+                const u32 tcode = (spr_code & ~0x0Fu) +
+                                  ((spr_code + static_cast<u32>(tx)) & 0x0Fu) +
+                                  static_cast<u32>(ty) * 0x10u;
+                for (int py = 0; py < 16; ++py) {
+                    const int dy = by + ty * 16 + py;
+                    if (dy < ry0 + 2 || dy >= ry1 - 2 || dy < 0 || dy >= height) continue;
+                    const int lx = cell_edge_x(dy, c) + 2;
+                    const int rx = cell_edge_x(dy, c + 1) - 2;
+                    for (int px = 0; px < 16; ++px) {
+                        const int dx = bx + tx * 16 + px;
+                        if (dx < lx || dx >= rx || dx < 0 || dx >= width) continue;
+                        const u8 cidx = sample_obj_px(gfx_4bpp, tcode, px, py);
+                        if (cidx == 15u) continue;
+                        fb[static_cast<std::size_t>(dy) * static_cast<std::size_t>(width) + static_cast<std::size_t>(dx)] =
+                            static_cast<u16>((27u << 8u) | cidx);
+                    }
+                }
+            }
+        }
+    };
+
+    // 5. Draw all 20 cells (unified purple + auto-framed official Capcom select portraits + 3D borders)
     for (int r = 0; r < 4; ++r) {
-        const int ry0 = kTopY + r * kRowH;
-        const int ry1 = (r == 3) ? kBotY : (ry0 + kRowH);
+        const int ry0 = kRowY[static_cast<std::size_t>(r)];
+        const int ry1 = kRowY[static_cast<std::size_t>(r + 1)];
+        const int cell_h = ry1 - ry0;
+        const int inner_h = std::max(1, cell_h - 3);
+
         for (int c = 0; c < 5; ++c) {
             const auto& cell = kSelectGrid[static_cast<std::size_t>(r)][static_cast<std::size_t>(c)];
             const bool p1_here = p1_active && (state_.cursor_row[0] == static_cast<u8>(r)) && (state_.cursor_col[0] == static_cast<u8>(c));
@@ -904,40 +983,59 @@ void SecretRoster::render_native_select_slots(
             else if (p1_here)                         bg_idx = 2u;
             else if (p2_here)                         bg_idx = 3u;
             else if (cell.slot == SecretSlot::Shadow) bg_idx = 12u;
-            else if (cell.slot == SecretSlot::ZeroChunLi) bg_idx = 13u;
-            else if (cell.slot == SecretSlot::Akuma)  bg_idx = 14u;
 
-            // Resolve 3x2 ROM portrait tiles (48x32) for non-Random cells
-            std::array<u32, 3> strip_tiles{};
-            u8 port_pal = kPalGridPortBase;
+            // Compute exact non-transparent bounding box of the official Capcom select portrait
+            // so every face fills the cell cleanly from top to bottom with zero clipping or gap!
+            SelectPortraitSpec sp{};
+            u8 port_pal = 0u;
+            int bb_x0 = 0, bb_y0 = 0, bb_w = 1, bb_h = 1;
             bool has_portrait = false;
-            if (!(cell.slot == SecretSlot::Random) && cell.char_id <= 0x0024u) {
-                // Exact sub_00532C stride: char_id2 << 3 (16 bytes per character entry)
-                const u32 tbl_addr = kRomTblHudPortraits + (static_cast<u32>(cell.char_id) << 3u);
-                for (std::size_t s = 0u; s < 3u; ++s) {
-                    strip_tiles[s] = kHudPortTileBase + static_cast<u32>(bus.read16(tbl_addr + static_cast<u32>(s) * 2u));
+            if (cell.slot != SecretSlot::Random && cell.char_id <= 0x0024u) {
+                sp = select_portrait_for(cell.char_id);
+                if (sp.main_code != 0u) {
+                    port_pal = (cell.slot == SecretSlot::Shadow)
+                        ? kPalGridShadow
+                        : ((cell.slot == SecretSlot::ZeroChunLi) ? kPalGridZeroChun : sp.pal);
+                    const int max_w = std::max(static_cast<int>(sp.nx) * 16,
+                                               sp.extra_code != 0u ? (static_cast<int>(sp.ex_dx) + static_cast<int>(sp.ex_nx) * 16) : 0);
+                    const int max_h = std::max(static_cast<int>(sp.ny) * 16,
+                                               sp.extra_code != 0u ? (static_cast<int>(sp.ex_dy) + static_cast<int>(sp.ex_ny) * 16) : 0);
+                    int minx = max_w, miny = max_h, maxx = -1, maxy = -1;
+                    for (int sy = 0; sy < max_h; sy += 2) {
+                        for (int sx = 0; sx < max_w; sx += 2) {
+                            if (sample_select_portrait(sp, sx, sy) != 15u) {
+                                if (sx < minx) minx = sx;
+                                if (sx > maxx) maxx = sx;
+                                if (sy < miny) miny = sy;
+                                if (sy > maxy) maxy = sy;
+                            }
+                        }
+                    }
+                    if (maxx >= minx && maxy >= miny) {
+                        bb_x0 = std::max(0, minx - 1);
+                        bb_y0 = std::max(0, miny - 1);
+                        bb_w  = std::min(max_w - bb_x0, (maxx - bb_x0) + 2);
+                        bb_h  = std::min(max_h - bb_y0, (maxy - bb_y0) + 2);
+                        has_portrait = true;
+                    }
                 }
-                port_pal = (cell.slot == SecretSlot::Shadow)
-                    ? kPalGridShadow
-                    : static_cast<u8>(kPalGridPortBase + (cell.char_id >> 1u));
-                has_portrait = true;
             }
 
-            // Center portrait horizontally inside the cell's midpoint width
-            const int mid_y = (ry0 + ry1) / 2;
+            const int mid_y  = (ry0 + ry1) / 2;
             const int mid_x0 = cell_edge_x(mid_y, c);
             const int mid_x1 = cell_edge_x(mid_y, c + 1);
             const int mid_cx = (mid_x0 + mid_x1) / 2;
-            const int port_w = std::max(32, mid_x1 - mid_x0 - 4);
-            const int port_left = mid_cx - (port_w / 2);
-            const bool flip_h = (c >= 3); // Street Fighter side faces left toward center, matching Capcom arcade!
+            // Aspect-preserving fill: scale portrait height to fill inner_h (slight overscan on bottom row)
+            const int dst_h = inner_h;
+            const int dst_w = std::max(1, (bb_w * dst_h) / std::max(1, bb_h));
+            const int dst_x0 = mid_cx - (dst_w / 2);
 
             for (int y = ry0; y < ry1; ++y) {
                 const int x0 = cell_edge_x(y, c);
                 const int x1 = cell_edge_x(y, c + 1);
                 const bool is_top_border = (y < ry0 + 2);
                 const bool is_bot_border = (r == 3 && y >= ry1 - 2);
-                const u8 fill_c = (bg_idx == 0u && y < ry0 + 10) ? 1u : bg_idx;
+                const u8 fill_c = (bg_idx == 0u && y < ry0 + (cell_h / 3)) ? 1u : bg_idx;
 
                 for (int x = x0; x < x1; ++x) {
                     if (x < 0 || x >= width || y < 0 || y >= height) continue;
@@ -952,15 +1050,12 @@ void SecretRoster::render_native_select_slots(
                     put_ui(x, y, fill_c);
 
                     if (has_portrait) {
-                        const int rel_x = x - port_left;
-                        if (rel_x >= 0 && rel_x < port_w) {
-                            const int sx_raw = std::min(47, (rel_x * 48) / port_w);
-                            const int sx = flip_h ? (47 - sx_raw) : sx_raw;
-                            const int sy = std::min(31, ((y - (ry0 + 2)) * 31) / std::max(1, (ry1 - ry0 - 3)));
-                            const int strip = sx / 16;
-                            const u32 tcode = strip_tiles[static_cast<std::size_t>(strip)] +
-                                              static_cast<u32>((sy >= 16) ? 0x10u : 0u);
-                            const u8 px = sample_obj_px(gfx_4bpp, tcode, sx & 15, sy & 15);
+                        const int rel_x = x - dst_x0;
+                        const int rel_y = y - (ry0 + 2);
+                        if (rel_x >= 0 && rel_x < dst_w && rel_y >= 0 && rel_y < dst_h) {
+                            const int sx = bb_x0 + (rel_x * bb_w) / dst_w;
+                            const int sy = bb_y0 + (rel_y * bb_h) / dst_h;
+                            const u8 px = sample_select_portrait(sp, sx, sy);
                             if (px != 15u) {
                                 fb[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] =
                                     static_cast<u16>((static_cast<u16>(port_pal) << 8u) | px);
@@ -970,23 +1065,21 @@ void SecretRoster::render_native_select_slots(
                 }
             }
 
-            // Draw bold arcade '?' icon inside Random cell (Row 0 Col 2)
+            // Bold golden arcade '?' inside Random cell (Row 0 Col 2)
             if (cell.slot == SecretSlot::Random) {
-                draw_fb_glyph5x7(fb, width, height, mid_cx - 5, ry0 + 6, '?', 2, kPalGridUi, 10u, 7u);
+                draw_fb_glyph5x7(fb, width, height, mid_cx - 5, ry0 + 3, '?', 2, kPalGridUi, 10u, 7u);
             }
 
-            // Draw crisp 1P / 2P cursor badges inside active cell corners
+            // Official Capcom stylized 1P / 2P cursor sprites (pal 27) on active cells!
             if (p1_here) {
-                const int bx = cell_edge_x(ry1 - 9, c) + 4;
-                const int by = ry1 - 10;
-                draw_fb_glyph5x7(fb, width, height, bx,     by, '1', 1, kPalGridUi, 8u, 6u);
-                draw_fb_glyph5x7(fb, width, height, bx + 6, by, 'P', 1, kPalGridUi, 8u, 6u);
+                const int bx = cell_edge_x(ry1 - 4, c) + 2;
+                const int by = ry1 - 28;
+                blit_official_badge(kSprCursor1P, bx, by, ry0, ry1, c);
             }
             if (p2_here) {
-                const int bx = cell_edge_x(ry1 - 9, c + 1) - 16;
-                const int by = ry1 - 10;
-                draw_fb_glyph5x7(fb, width, height, bx,     by, '2', 1, kPalGridUi, 9u, 6u);
-                draw_fb_glyph5x7(fb, width, height, bx + 6, by, 'P', 1, kPalGridUi, 9u, 6u);
+                const int bx = cell_edge_x(ry1 - 4, c + 1) - 46;
+                const int by = ry1 - 28;
+                blit_official_badge(kSprCursor2P, bx, by, ry0, ry1, c);
             }
         }
     }
