@@ -1224,6 +1224,9 @@ void SecretRoster::render_native_select_slots(
     const int obj_yoffs_reg = static_cast<int>(ppu.obj_y_offset() & 0x3FFu);
     const int xoffs = 64 - obj_xoffs_reg;
     const int yoffs = 16 - obj_yoffs_reg;
+    // Exact CPS-2 Scroll 2 (portrait grid) priority: only OBJs with spr_prio > sc2_prio
+    // belong in front of the grid (excludes low-prio giant gray portrait backdrops behind Row 0!).
+    const u8 sc2_prio = static_cast<u8>((ppu.obj_priority_ctrl() >> 8u) & 7u);
 
     const std::size_t max_entries = obj.size() / 8u;
     for (std::size_t idx = 0u; idx < max_entries; ++idx) {
@@ -1234,6 +1237,9 @@ void SecretRoster::render_native_select_slots(
         const u16 aw = read_be16(obj.data() + off + 6u);
         if (yw >= 0x8000u || aw >= 0xFF00u) break;
         if (xw == 0u && yw == 0u && cw == 0u && aw == 0u) continue;
+
+        const u8  spr_prio = static_cast<u8>((xw >> 13u) & 7u);
+        if (spr_prio <= sc2_prio) continue;
 
         const u32 code = static_cast<u32>(cw) | ((static_cast<u32>(yw) & 0x6000u) << 3u);
         const u8  pal  = static_cast<u8>(aw & 0x001Fu);
