@@ -333,7 +333,7 @@ struct SelectPortraitSpec {
         case 0x0024u: return {0x1BA5Cu, 3u, 2u, 20u, {}, {},                            0,  0, 100u}; // Zero Chun-Li
         case 0x0016u: return {0x1BA5Cu, 3u, 2u, 20u, {}, {},                            0,  0, 100u}; // Chun-Li
         case 0x001Au: return {0x1BA70u, 4u, 2u, 21u, {}, {},                            0,  0, 100u}; // Zangief
-        case 0x0008u: return {0x1BA30u, 3u, 2u,  8u, {0x1B965u, 1u, 1u, -16,  16}, {},  3,  0,  84u}; // Gambit + left coat (fit full collar & staff inside Col 0)
+        case 0x0008u: return {0x1BA30u, 3u, 2u,  8u, {0x1B965u, 1u, 1u, -16,  16}, {}, -1,  0,  84u}; // Gambit + left coat (fit full collar & staff inside Col 0)
         case 0x0006u: return {0x1BA33u, 4u, 2u,  9u, {0x1B97Fu, 1u, 1u, -16,  16}, {},  0,  0, 100u}; // Rogue + left hand
         case 0x0022u: return {0x1BA37u, 3u, 2u, 10u, {}, {},                            0,  0, 100u}; // Cammy
         case 0x0020u: return {0x1BA50u, 4u, 2u, 11u, {0x1B983u, 1u, 1u,  64,  16}, {},  3,  0,  90u}; // Charlie / Shadow + right collar (full hair spike intact!)
