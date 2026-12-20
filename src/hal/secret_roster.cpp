@@ -317,29 +317,32 @@ struct SelectPortraitSpec {
     u8  pal;
     PortraitPiece ex1{};
     PortraitPiece ex2{};
+    i8  nudge_x   = 0;    // Horizontal framing tweak inside slanted trapezoid cell
+    i8  nudge_y   = 0;    // Vertical framing tweak (negative = shift face upward cleanly)
+    u8  width_pct = 100u; // Horizontal width multiplier % (100 = 1:1 aspect ratio)
 };
 
 [[nodiscard]] SelectPortraitSpec select_portrait_for(u16 char_id) noexcept {
     switch (char_id) {
-        case 0x000Eu: return {0x1BA74u, 3u, 2u, 22u, {0x1B984u, 1u, 1u, -16,  16}, {}}; // Magneto + left hand
-        case 0x000Cu: return {0x1BA77u, 4u, 2u, 23u, {}, {}};                            // Juggernaut
-        case 0x0018u: return {0x1BA15u, 2u, 2u, 24u, {0x1B98Fu, 1u, 1u,  32,   0}, {}}; // Dhalsim + right shoulder
-        case 0x001Cu: return {0x1BA7Bu, 2u, 2u, 25u, {0x1B99Fu, 1u, 1u,  32,  16}, {}}; // M. Bison + right cape
-        case 0x000Au: return {0x1BA54u, 4u, 2u, 18u, {}, {}};                            // Sabretooth
-        case 0x0004u: return {0x1BA58u, 4u, 2u, 19u, {}, {}};                            // Storm
-        case 0x0024u: return {0x1BA5Cu, 3u, 2u, 20u, {}, {}};                            // Zero Chun-Li
-        case 0x0016u: return {0x1BA5Cu, 3u, 2u, 20u, {}, {}};                            // Chun-Li
-        case 0x001Au: return {0x1BA70u, 4u, 2u, 21u, {}, {}};                            // Zangief
-        case 0x0008u: return {0x1BA30u, 3u, 2u,  8u, {0x1B965u, 1u, 1u, -16,  16}, {}}; // Gambit + left coat
-        case 0x0006u: return {0x1BA33u, 4u, 2u,  9u, {0x1B97Fu, 1u, 1u, -16,  16}, {}}; // Rogue + left hand
-        case 0x0022u: return {0x1BA37u, 3u, 2u, 10u, {}, {}};                            // Cammy
-        case 0x0020u: return {0x1BA50u, 4u, 2u, 11u, {0x1B983u, 1u, 1u,  64,  16}, {}}; // Charlie / Shadow + right collar
-        case 0x0000u: return {0x1BA07u, 4u, 3u,  4u, {0x1B928u, 1u, 1u,  64,   0}, {0x1B946u, 1u, 1u, 64, 32}}; // Wolverine
-        case 0x0002u: return {0x1BA0Bu, 4u, 2u,  5u, {0x1B9CAu, 3u, 1u,   0, -16}, {}}; // Cyclops (exact dx=0, dy=-16!)
-        case 0x001Eu: return {0x1BA7Du, 3u, 2u, 26u, {}, {}};                            // Akuma
-        case 0x0012u: return {0x1BA10u, 5u, 2u,  6u, {0x1B9F7u, 3u, 1u,  16, -16}, {}}; // Ryu (exact dx=+16, dy=-16!)
-        case 0x0014u: return {0x1BA2Bu, 5u, 3u,  7u, {}, {}};                            // Ken
-        default:      return {0u,       0u, 0u,  0u, {}, {}};
+        case 0x000Eu: return {0x1BA74u, 3u, 2u, 22u, {0x1B984u, 1u, 1u, -16,  16}, {},  2, -2, 100u}; // Magneto + left hand
+        case 0x000Cu: return {0x1BA77u, 4u, 2u, 23u, {}, {},                            0,  0, 100u}; // Juggernaut
+        case 0x0018u: return {0x1BA15u, 2u, 2u, 24u, {0x1B98Fu, 1u, 1u,  32,   0}, {},  0,  0, 100u}; // Dhalsim + right shoulder
+        case 0x001Cu: return {0x1BA7Bu, 2u, 2u, 25u, {0x1B99Fu, 1u, 1u,  32,  16}, {}, -2, -2, 100u}; // M. Bison + right cape
+        case 0x000Au: return {0x1BA54u, 4u, 2u, 18u, {}, {},                            0,  0, 100u}; // Sabretooth
+        case 0x0004u: return {0x1BA58u, 4u, 2u, 19u, {}, {},                            0,  0, 100u}; // Storm
+        case 0x0024u: return {0x1BA5Cu, 3u, 2u, 20u, {}, {},                            0,  0, 100u}; // Zero Chun-Li
+        case 0x0016u: return {0x1BA5Cu, 3u, 2u, 20u, {}, {},                            0,  0, 100u}; // Chun-Li
+        case 0x001Au: return {0x1BA70u, 4u, 2u, 21u, {}, {},                            0,  0, 100u}; // Zangief
+        case 0x0008u: return {0x1BA30u, 3u, 2u,  8u, {0x1B965u, 1u, 1u, -16,  16}, {},  5,  0, 100u}; // Gambit + left coat (nudged right so collar never clips!)
+        case 0x0006u: return {0x1BA33u, 4u, 2u,  9u, {0x1B97Fu, 1u, 1u, -16,  16}, {},  0,  0, 100u}; // Rogue + left hand
+        case 0x0022u: return {0x1BA37u, 3u, 2u, 10u, {}, {},                            0,  0, 100u}; // Cammy
+        case 0x0020u: return {0x1BA50u, 4u, 2u, 11u, {0x1B983u, 1u, 1u,  64,  16}, {}, -2, -2, 100u}; // Charlie / Shadow + right collar
+        case 0x0000u: return {0x1BA07u, 4u, 3u,  4u, {0x1B928u, 1u, 1u,  64,   0}, {0x1B946u, 1u, 1u, 64, 32}, 0, 0, 100u}; // Wolverine
+        case 0x0002u: return {0x1BA0Bu, 4u, 2u,  5u, {0x1B9CAu, 3u, 1u,   0, -16}, {},  0,  0, 100u}; // Cyclops (exact dx=0, dy=-16!)
+        case 0x001Eu: return {0x1BA7Du, 3u, 2u, 26u, {}, {},                            0,  0, 124u}; // Akuma (wider fill for bottom-center slot)
+        case 0x0012u: return {0x1BA10u, 5u, 2u,  6u, {0x1B9F7u, 3u, 1u,  16, -16}, {},  0,  0, 100u}; // Ryu (exact dx=+16, dy=-16!)
+        case 0x0014u: return {0x1BA2Bu, 5u, 3u,  7u, {}, {},                            0,  0, 100u}; // Ken
+        default:      return {0u,       0u, 0u,  0u, {}, {},                            0,  0, 100u};
     }
 }
 
@@ -1089,11 +1092,14 @@ void SecretRoster::render_native_select_slots(
             const int mid_x1 = cell_edge_x(mid_y, c + 1);
             const int mid_cx = (mid_x0 + mid_x1) / 2;
             // Fill 100% of the cell's exact interior height from cell_bot up to the top border
-            // (zero purple gap at bottom or top in any of the 4 rows!).
-            const int dst_h = inner_h;
-            const int dst_w = std::max(1, (bb_w * dst_h + bb_h / 2) / std::max(1, bb_h));
-            const int dst_x0 = mid_cx - (dst_w / 2);
-            const int dst_y0 = cell_bot - dst_h;
+            // (zero purple gap at bottom or top in any of the 4 rows!), applying per-character
+            // framing tweaks (Magneto/Bison/Charlie vertical nudge, Gambit collar shift, Akuma width).
+            const int extra_h = (sp.nudge_y < 0) ? (-static_cast<int>(sp.nudge_y) + 1) : 0;
+            const int dst_h = inner_h + extra_h;
+            const int base_w = std::max(1, (bb_w * dst_h + bb_h / 2) / std::max(1, bb_h));
+            const int dst_w = std::max(1, (base_w * static_cast<int>(sp.width_pct) + 50) / 100);
+            const int dst_x0 = mid_cx - (dst_w / 2) + static_cast<int>(sp.nudge_x);
+            const int dst_y0 = cell_bot - inner_h + static_cast<int>(sp.nudge_y);
 
             for (int y = ry0; y < ry1; ++y) {
                 const int x0 = cell_edge_x(y, c);
