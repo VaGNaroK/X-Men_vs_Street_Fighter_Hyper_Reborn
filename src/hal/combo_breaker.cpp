@@ -57,7 +57,7 @@ constexpr u32 kOffAnimNext                    = 0x0038u;
 constexpr u32 kOffAnimFlags                   = 0x003Cu;
 constexpr u32 kOffAnimTimer                   = 0x003Eu;
 constexpr u32 kOffSpritePtr                   = 0x0040u;
-constexpr u32 kOffFacing                      = 0x004Bu;
+constexpr u32 kOffSpriteFlip                  = 0x004Bu;
 constexpr u32 kOffCharId2                     = 0x0052u;
 constexpr u32 kOffAnimBank                    = 0x0060u;
 constexpr u32 kOffAnimIdx                     = 0x0061u;
@@ -68,9 +68,11 @@ constexpr u32 kOffCanBeHit                    = 0x0083u;
 constexpr u32 kOffHitstop                     = 0x0085u;
 constexpr u32 kOffActionState                 = 0x00A0u;
 constexpr u32 kOffActionSubFlag               = 0x00A2u;
+constexpr u32 kOffFacing                      = 0x00A3u; // authoritative Capcom facing (1=right, 0=left)
 constexpr u32 kOffPosture                     = 0x00A4u;
 constexpr u32 kOffSuperJumpFlag               = 0x00AAu; // Verified L_012BE6/L_00D1D8: 1 = Super Jump (enables L/R air steering + Action 0x1C)
 constexpr u32 kOffHitstun                     = 0x00D5u;
+constexpr u32 kOffSpecialId                   = 0x00D6u; // special move ID within Action 0x2A
 constexpr u32 kOffInvulnFlag                  = 0x00F6u;
 constexpr u32 kOffAirComboLock                = 0x0100u; // Verified L_012EB0: cleared on air recovery / jump
 constexpr u32 kOffAirControlState             = 0x0102u; // Verified L_00E676 vs L_012EC0: 0xFF during juggle/hit, 0x11 when controllable!
@@ -265,14 +267,17 @@ void restore_air_fall(MemoryBus& bus, u32 slot_base, u32 saved_acc_y) noexcept {
 }
 
 [[nodiscard]] bool is_opponent_in_super(const MemoryBus& bus, u32 opp_point_base, u32 opp_part_base) noexcept {
+    // Only true Hyper Combos ($259 == 0x08 Hyper, 0x0C Team Hyper, or $257 Super Flash != 0)
+    // block Combo Breaker. Regular special moves (e.g. Cyclops Gene Splice / Optic Blast,
+    // Hadouken) use $259 in 0x02..0x06 and must NOT be misclassified as Hypers!
     if (bus.read8(opp_point_base + kOffActive) != 0u) {
-        if (bus.read8(opp_point_base + kOffSpecialFlag) != 0u ||
+        if (bus.read8(opp_point_base + kOffSpecialFlag) >= 0x08u ||
             bus.read8(opp_point_base + kOffSuperFlashFlag) != 0u) {
             return true;
         }
     }
     if (bus.read8(opp_part_base + kOffActive) != 0u) {
-        if (bus.read8(opp_part_base + kOffSpecialFlag) != 0u ||
+        if (bus.read8(opp_part_base + kOffSpecialFlag) >= 0x08u ||
             bus.read8(opp_part_base + kOffSuperFlashFlag) != 0u) {
             return true;
         }
@@ -281,24 +286,57 @@ void restore_air_fall(MemoryBus& bus, u32 slot_base, u32 saved_acc_y) noexcept {
 }
 
 [[nodiscard]] bool is_taking_combo(
-    const MemoryBus& bus, u32 slot_base, u32 opp_point_base, u32 opp_part_base) noexcept {
+    const MemoryBus& bus,
+    u32 slot_base,
+    u32 opp_point_base,
+    u32 opp_part_base,
+    u8 opp_special_count) noexcept {
     // Never allow Combo Breaker during an opponent's Hyper/Super Combo (e.g. Final Atomic Buster,
     // Shinku Hadouken, Berserker Barrage X, Team Hyper) or while locked in a Throw / Command Grab!
     if (is_opponent_in_super(bus, opp_point_base, opp_part_base)) return false;
 
     const u8 action = bus.read8(slot_base + kOffActionState);
-    if (is_guard_action(action)) return false; // Blocking uses Guard Cancel Roll, not Combo Breaker!
-    if (action == 0x28u) return false;         // Throw/Grab state
+    if (action == 0x28u) return false; // Throw/Grab state
 
     const u16 ctrl = bus.read16(slot_base + kOffControl);
     // Verified L_00C4BC..L_00C4CA: $06 == 0x0004 or 0x0008 is Throw / Command Grab victim lock
     // (e.g. Zangief SPD/FAB, Rogue Kiss), while 0x0002 / 0x000C is normal hitstun/juggle.
     if (ctrl == 0x0004u || ctrl == 0x0008u) return false;
 
-    const u8 hitstun = bus.read8(slot_base + kOffHitstun);
     const u8 posture = bus.read8(slot_base + kOffPosture);
     if (posture == 6u) return false; // Already lying flat knocked down
-    return (ctrl != 0u || hitstun != 0u || action == 0x34u || action == 0x36u);
+
+    const bool spam_unlocked = (opp_special_count > ComboBreakerSystem::kProjectileSpamThreshold);
+    if (is_guard_action(action)) {
+        // Normal blocking preserves Parry & Guard Cancel Roll; only unlock Combo Breaker on guard
+        // when the opponent is spamming projectiles/specials (> 3 consecutive times).
+        return spam_unlocked;
+    }
+
+    const u8 hitstun = bus.read8(slot_base + kOffHitstun);
+    const bool in_hitstun = (ctrl != 0u || hitstun != 0u || action == 0x34u || action == 0x36u);
+    if (!in_hitstun) return false;
+
+    // Airborne juggle/hitstun (e.g. Cyclops launcher -> Shoryuken/Optic Blast infinite) is ALWAYS
+    // breakable — the defender cannot ground-parry while airborne anyway!
+    if (posture == 4u) return true;
+
+    // Grounded hitstun: close-range combos (<= kMeleeBreakRangePx) are always breakable;
+    // ranged grounded projectiles/specials preserve Parry for the first 3 casts and unlock
+    // Combo Breaker starting on the 4th consecutive cast (opp_special_count > 3).
+    if (bus.read8(opp_point_base + kOffActive) != 0u) {
+        const i32 my_x  = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
+        const i32 opp_x = static_cast<i32>(static_cast<i16>(bus.read16(opp_point_base + kOffPosX)));
+        const i32 abs_dx = (my_x >= opp_x) ? (my_x - opp_x) : (opp_x - my_x);
+        const u8 opp_act = bus.read8(opp_point_base + kOffActionState);
+        const u8 opp_sf  = bus.read8(opp_point_base + kOffSpecialFlag);
+        const bool ranged_special = (abs_dx > ComboBreakerSystem::kMeleeBreakRangePx) &&
+                                    (opp_act == 0x2Au || (opp_sf > 0u && opp_sf < 0x08u) || opp_special_count > 0u);
+        if (ranged_special && !spam_unlocked) {
+            return false;
+        }
+    }
+    return true;
 }
 
 } // namespace
@@ -401,6 +439,36 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
         if (ds.mp_recent > 0u) --ds.mp_recent;
         if (ds.mk_recent > 0u) --ds.mk_recent;
 
+        // Track consecutive opponent special/projectile casts within a rolling 180f window
+        // so > 3 repeated projectiles (e.g. Optic Blast / Hadouken spam) unlock Combo Breaker
+        // while keeping Parry primary on the first 3 grounded projectiles.
+        if (!super_freeze && bus.read8(opp_base + kOffActive) != 0u) {
+            const u16 opp_ctrl = bus.read16(opp_base + kOffControl);
+            const u8  opp_act  = bus.read8(opp_base + kOffActionState);
+            const u8  opp_sf   = bus.read8(opp_base + kOffSpecialFlag);
+            const u8  opp_sid  = bus.read8(opp_base + kOffSpecialId);
+            const bool opp_is_special = (opp_act == 0x2Au) && (opp_sf < 0x08u) &&
+                                        (bus.read8(opp_base + kOffSuperFlashFlag) == 0u);
+            if (opp_ctrl != 0u) {
+                // Opponent was hit/interrupted -> reset spam counter cleanly
+                ds.opp_special_count = 0u;
+                ds.opp_special_window = 0u;
+                ds.opp_prev_special = 0u;
+            } else {
+                if (opp_is_special && (ds.opp_prev_special == 0u || opp_sid != ds.opp_last_special_id)) {
+                    if (ds.opp_special_count < 255u) ++ds.opp_special_count;
+                    ds.opp_special_window = kSpecialRepeatWindow;
+                    ds.opp_last_special_id = opp_sid;
+                } else if (ds.opp_special_window > 0u) {
+                    --ds.opp_special_window;
+                    if (ds.opp_special_window == 0u) {
+                        ds.opp_special_count = 0u;
+                    }
+                }
+                ds.opp_prev_special = opp_is_special ? 1u : 0u;
+            }
+        }
+
         PlayerInput& inp = (p == 0) ? bus.input().p1 : bus.input().p2;
         const bool mp_now = inp.mp;
         const bool mk_now = inp.mk;
@@ -494,7 +562,7 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
         // Must be taking a normal/special combo (NOT a Super/Hyper Combo or Throw/Command Grab)
         // and have >= 1 Super stock.
         const u32 opp_part_base = kAddrPartnerBase[static_cast<std::size_t>(1 - p)];
-        if (!is_taking_combo(bus, slot_base, opp_base, opp_part_base)) continue;
+        if (!is_taking_combo(bus, slot_base, opp_base, opp_part_base, ds.opp_special_count)) continue;
         const u8 stocks = bus.read8(slot_base + kOffSuperLevel);
         if (stocks < 1u) continue;
 
@@ -516,9 +584,10 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
         const i16 opp_x = static_cast<i16>(bus.read16(opp_base + kOffPosX));
         const bool face_right = (my_x <= opp_x);
 
-        u8 facing = bus.read8(slot_base + kOffFacing);
-        facing = face_right ? static_cast<u8>(facing | 0x01u) : static_cast<u8>(facing & static_cast<u8>(~0x01u));
-        bus.write8(slot_base + kOffFacing, facing);
+        const u8 face_bit = face_right ? 1u : 0u;
+        bus.write8(slot_base + kOffFacing, face_bit);
+        const u8 flip = static_cast<u8>((bus.read8(slot_base + kOffSpriteFlip) & 0xFEu) | face_bit);
+        bus.write8(slot_base + kOffSpriteFlip, flip);
 
         ds.active      = 1u;
         ds.frame       = 1u;
@@ -527,6 +596,8 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
         ds.saved_acc_y = bus.read32(slot_base + kOffAccY);
         if (ds.saved_acc_y == 0u) ds.saved_acc_y = kFallbackGravity;
         ds.vfx_timer   = kCalloutFrames;
+        ds.opp_special_count  = 0u;
+        ds.opp_special_window = 0u;
 
         const u32 guard_bank = airborne ? kBankAirGuard : kBankGroundGuard;
         const auto g_info = resolve_rom_anim(bus, char_id2, guard_bank, airborne ? kAnimAirGuard : kAnimStandGuard);

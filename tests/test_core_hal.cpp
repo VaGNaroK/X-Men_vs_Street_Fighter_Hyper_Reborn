@@ -3932,6 +3932,47 @@ int test_combo_breaker() {
     CHECK(cb.pre_frame(bus) == 0u);
     CHECK(cb.defender(0).active == 0u);
 
+    // 3c. Anti-infinite: regular special ($259=0x04, e.g. Cyclops Gene Splice / Optic Blast)
+    //     MUST allow Combo Breaker while airborne (posture=4) so air loops cannot bypass it!
+    cb.reset();
+    setup_combo(4u, 2u, 0x28u);
+    bus.write8(0x00FF4400u + 0xA0u, 0x2Au);
+    bus.write8(0x00FF4400u + 0x259u, 0x04u); // Regular special (< 0x08 Hyper)
+    bus.input().p1.mp = true;
+    bus.input().p1.mk = true;
+    CHECK(cb.pre_frame(bus) == 1u);
+    CHECK(cb.defender(0).active == 1u);
+
+    // 3d. Ranged grounded projectiles: preserve Parry for casts 1..3, unlock Combo Breaker on 4th (>3)!
+    cb.reset();
+    setup_combo(0u, 2u, 0x28u);
+    bus.write16(0x00FF4000u + 0x0Cu, 100u);
+    bus.write16(0x00FF4400u + 0x0Cu, 320u); // Distance 220px (> kMeleeBreakRangePx=110)
+    bus.write8(0x00FF4400u + 0x259u, 0x02u);
+    for (int cast = 1; cast <= 2; ++cast) {
+        bus.write8(0x00FF4400u + 0xA0u, 0x2Au); // Opponent casts projectile
+        bus.input().p1 = {};
+        cb.pre_frame(bus);
+        bus.write8(0x00FF4400u + 0xA0u, 0x00u); // Recovery between casts
+        cb.pre_frame(bus);
+    }
+    // Cast #3 at range on ground -> blocked to preserve Parry (opp_special_count == 3 <= 3)
+    bus.write8(0x00FF4400u + 0xA0u, 0x2Au);
+    bus.input().p1.mp = true;
+    bus.input().p1.mk = true;
+    CHECK(cb.pre_frame(bus) == 0u);
+    CHECK(cb.defender(0).opp_special_count == 3u);
+    CHECK(cb.defender(0).active == 0u);
+    // Recovery then Cast #4 (> 3) -> Combo Breaker unlocks and triggers!
+    bus.write8(0x00FF4400u + 0xA0u, 0x00u);
+    bus.input().p1 = {};
+    cb.pre_frame(bus);
+    bus.write8(0x00FF4400u + 0xA0u, 0x2Au);
+    bus.input().p1.mp = true;
+    bus.input().p1.mk = true;
+    CHECK(cb.pre_frame(bus) == 1u);
+    CHECK(cb.defender(0).active == 1u);
+
     // Re-trigger once so snapshot test captures an active Combo Breaker state
     cb.reset();
     setup_combo(4u, 1u, 0x28u);

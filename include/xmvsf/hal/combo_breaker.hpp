@@ -34,6 +34,9 @@ public:
     static constexpr u8  kWallSplatFrames    = 0u;  ///< Unused (kept for ABI/spec compatibility)
     static constexpr u8  kKnockdownFrames    = 0u;  ///< Unused (opponent keeps native control & gravity like 3P pushblock)
     static constexpr u8  kMaxLaunchFrames    = 14u; ///< Cap on horizontal pushback frames
+    static constexpr u8  kProjectileSpamThreshold = 3u; ///< Allow Combo Breaker on grounded ranged projectiles after > 3 repeats
+    static constexpr u8  kSpecialRepeatWindow     = 180u; ///< 3-second rolling window for consecutive opponent specials/projectiles
+    static constexpr i32 kMeleeBreakRangePx       = 110;  ///< Close-range combos (e.g. Cyclops c.MK -> Shoryuken) always breakable
 
     enum class LaunchPhase : u8 {
         None      = 0,
@@ -61,6 +64,10 @@ public:
         u32 push_seq_addr    = 0u;
         u32 saved_acc_y      = 0u;
         u8  vfx_timer        = 0u;
+        u8  opp_special_count   = 0u; ///< Consecutive opponent specials/projectiles within kSpecialRepeatWindow
+        u8  opp_special_window  = 0u; ///< Remaining frames before opp_special_count decays to 0
+        u8  opp_prev_special    = 0u; ///< 1 if opponent was executing a special move last frame
+        u8  opp_last_special_id = 0u; ///< Last opponent $D6 special ID (detects back-to-back special cancels)
     };
 
     struct LaunchState {
