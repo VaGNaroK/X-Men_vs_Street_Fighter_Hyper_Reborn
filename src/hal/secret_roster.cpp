@@ -353,10 +353,12 @@ constexpr u32 kSprCursor2P = 0x1BB9Du; // 3x2 official Capcom 2P cursor badge (p
 // Unused high LUT slots in live_pal[0..255]:
 //   228 = Zero Chun-Li SFA sapphire-boosted select portrait palette
 //   229 = Shadow obsidian+glowing-eye select portrait palette
-//   230 = 4x5 grid UI palette (unified purple, P1/P2 highlights, borders, '?' icon)
+//   230 = 4x5 grid UI palette (P1/P2 highlights, borders, Spec 022 GoldFire '?' icon)
+//   231 = 4x5 grid cell background smooth 15-step Cosmic Sapphire gradient
 constexpr u8 kPalGridZeroChun = 228u;
 constexpr u8 kPalGridShadow   = 229u;
 constexpr u8 kPalGridUi       = 230u;
+constexpr u8 kPalGridBg       = 231u;
 
 [[nodiscard]] inline u8 sample_obj_px(std::span<const u8> gfx, u32 tile_code, int px, int py) noexcept {
     const std::size_t off = static_cast<std::size_t>(tile_code) * 128u +
@@ -910,6 +912,30 @@ void SecretRoster::render_native_select_slots(
         live_pal[static_cast<std::size_t>(kPalGridUi) * 16u + c] = col;
     }
 
+    // 1b. Populate smooth 15-step Cosmic Sapphire vertical gradient (live_pal[kPalGridBg]):
+    //     Top (#1E54C8) -> Mid (#24249E) -> Bottom (#160B52), modulated by live fade_num!
+    for (int i = 0; i < 15; ++i) {
+        int r = 0, g = 0, b = 0;
+        if (i <= 7) {
+            r = 30 + ((36 - 30) * i) / 7;
+            g = 84 + ((36 - 84) * i) / 7;
+            b = 200 + ((158 - 200) * i) / 7;
+        } else {
+            const int t = i - 7;
+            r = 36 + ((22 - 36) * t) / 7;
+            g = 36 + ((11 - 36) * t) / 7;
+            b = 158 + ((82 - 158) * t) / 7;
+        }
+        if (fade_num < 15) {
+            r = (r * fade_num) / 15;
+            g = (g * fade_num) / 15;
+            b = (b * fade_num) / 15;
+        }
+        live_pal[static_cast<std::size_t>(kPalGridBg) * 16u + static_cast<std::size_t>(i)] =
+            Rgba8{static_cast<u8>(r), static_cast<u8>(g), static_cast<u8>(b), 255u};
+    }
+    live_pal[static_cast<std::size_t>(kPalGridBg) * 16u + 15u] = Rgba8{0, 0, 0, 0};
+
     // 2. Zero Chun-Li portrait palette (live_pal[kPalGridZeroChun]): cloned from live Chun-Li (pal 20)
     //    with distinct SFA royal-blue/gold pop!
     for (u32 c = 0u; c < 16u; ++c) {
@@ -1050,7 +1076,6 @@ void SecretRoster::render_native_select_slots(
     for (int r = 0; r < 4; ++r) {
         const int ry0 = kRowY[static_cast<std::size_t>(r)];
         const int ry1 = kRowY[static_cast<std::size_t>(r + 1)];
-        const int cell_h = ry1 - ry0;
         const int cell_bot = (r == 3) ? (ry1 - 2) : ry1; // Rows 0..2 end right at next row's top border!
         const int inner_h  = std::max(1, cell_bot - (ry0 + 2));
 
@@ -1130,7 +1155,14 @@ void SecretRoster::render_native_select_slots(
                 const int x1 = cell_edge_x(y, c + 1);
                 const bool is_top_border = (y < ry0 + 2);
                 const bool is_bot_border = (r == 3 && y >= ry1 - 2);
-                const u8 fill_c = (bg_idx == 0u && y < ry0 + (cell_h / 3)) ? 1u : bg_idx;
+                const int gy_clamped = std::clamp(y - (ry0 + 2), 0, std::max(1, inner_h - 1));
+                u8 grad_idx = static_cast<u8>((gy_clamped * 14) / std::max(1, inner_h - 1));
+                if (cell.slot == SecretSlot::Shadow) {
+                    grad_idx = std::min<u8>(14u, static_cast<u8>(grad_idx + 3u));
+                }
+                const u16 bg_px = (p1_here || p2_here)
+                    ? static_cast<u16>((static_cast<u16>(kPalGridUi) << 8u) | bg_idx)
+                    : static_cast<u16>((static_cast<u16>(kPalGridBg) << 8u) | grad_idx);
 
                 for (int x = x0; x < x1; ++x) {
                     if (x < 0 || x >= width || y < 0 || y >= height) continue;
@@ -1142,7 +1174,7 @@ void SecretRoster::render_native_select_slots(
                         put_ui(x, y, outer ? 6u : 5u);
                         continue;
                     }
-                    put_ui(x, y, fill_c);
+                    fb[static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + static_cast<std::size_t>(x)] = bg_px;
 
                     if (has_portrait) {
                         const int rel_x = x - dst_x0;
