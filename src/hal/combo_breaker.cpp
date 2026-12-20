@@ -358,8 +358,8 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
         const i32 step_x = std::max<i32>(3, 15 - static_cast<i32>(ls.timer));
         i32 next_x = cur_x + static_cast<i32>(ls.dir_x) * step_x;
 
-        i32 min_sep_x = std::max(0x0038, def_x - kMaxPlayerSepX);
-        i32 max_sep_x = std::min(0x05C8, def_x + kMaxPlayerSepX);
+        i32 min_sep_x = std::max(-0x0400, def_x - kMaxPlayerSepX);
+        i32 max_sep_x = std::min( 0x0600, def_x + kMaxPlayerSepX);
         const u8 cam_layer = bus.read8(slot_base + ram::kOffCamLayer);
         const u32 cam_base = ram::camera_base_for_layer(cam_layer);
         const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_base + ram::kOffCamX)));
@@ -367,7 +367,7 @@ u8 ComboBreakerSystem::pre_frame(MemoryBus& bus) noexcept {
         // (verified parry_system.cpp / ppu_renderer.cpp: obj_xoffs = 64 -> symmetric 24px wall margins!)
         const i32 obj_xoffs = static_cast<i32>(bus.ppu().obj_x_offset() & 0x3FFu);
         const i32 screen_origin_x = (obj_xoffs >= 0 && obj_xoffs <= 128) ? obj_xoffs : 64;
-        if (cam_x >= 0 && cam_x <= 0x0500) {
+        if (cam_x >= -0x0400 && cam_x <= 0x0600) {
             min_sep_x = std::max(min_sep_x, cam_x + screen_origin_x + 24);
             max_sep_x = std::min(max_sep_x, cam_x + screen_origin_x + 360);
         }

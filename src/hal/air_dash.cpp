@@ -126,10 +126,10 @@ void step_horizontal_air_dash_pos(MemoryBus& bus, int p, const AirDashSystem::Pl
     const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
     i32 next_x = cur_x + static_cast<i32>(ps.dir_x) * step_mag;
 
-    // Respect stage bounds, opponent separation, AND Capcom's native camera wall envelope
-    // (sub_00EC88 clamps PosX to [cam_x + 0x55, cam_x + 0x1AB], so exceeding it causes a snap/teleport).
-    i32 min_x = 0x0028;
-    i32 max_x = 0x05D8;
+    // Respect stage bounds (signed i16 world_x can be negative on left half of stages!),
+    // opponent separation, AND Capcom's native camera wall envelope (sub_00EC88).
+    i32 min_x = -0x0400;
+    i32 max_x =  0x0600;
     if (bus.read8(opp_base + kOffActive) != 0u) {
         const i32 opp_x = static_cast<i32>(static_cast<i16>(bus.read16(opp_base + kOffPosX)));
         min_x = std::max(min_x, opp_x - kMaxPlayerSepX);

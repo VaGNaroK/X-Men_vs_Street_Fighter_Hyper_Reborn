@@ -232,8 +232,10 @@ void RollSystem::apply_roll_frame_to_bus(
     const i32 cur_x = static_cast<i32>(ps.roll_x);
     i32 next_x = cur_x + step;
 
-    i32 min_x = 0x0028;
-    i32 max_x = 0x05D8;
+    // CPS-2 XMVSF stages use signed i16 world_x centered around 0 (can be negative on the left half
+    // of a stage, e.g. -200..+600!). Never clamp against a positive floor like 0x0028!
+    i32 min_x = -0x0400;
+    i32 max_x =  0x0600;
     if (bus.read8(opp_base + kOffActive) != 0u) {
         const i32 opp_x = static_cast<i32>(static_cast<i16>(bus.read16(opp_base + kOffPosX)));
         min_x = std::max(min_x, opp_x - kMaxPlayerSepX);

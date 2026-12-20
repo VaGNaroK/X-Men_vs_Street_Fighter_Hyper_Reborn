@@ -258,8 +258,9 @@ constexpr std::array<TeamHyperMoveSpec, 19> kTeamHyperMoveTable = {{
     constexpr i32 kScreenWidth   = static_cast<i32>(kCps2NativeWidth);
     constexpr i32 kMargin        = 24;
     const i32 cam   = camera_x_for_layer(bus, bus.read8(point_base + 0x0030u));
-    const i32 min_x = std::max<i32>(cam + kSpriteOriginX + kMargin, 0x0040);
-    const i32 max_x = std::min<i32>(cam + kSpriteOriginX + kScreenWidth - kMargin, 0x05C0);
+    // Signed i16 world_x can be negative on the left half of XMVSF stages!
+    const i32 min_x = std::max<i32>(cam + kSpriteOriginX + kMargin, -0x0400);
+    const i32 max_x = std::min<i32>(cam + kSpriteOriginX + kScreenWidth - kMargin, 0x0600);
     const i32 off   = static_cast<i32>(x_offset);
     const i32 base  = static_cast<i32>(point_x);
     i32 want = base - dir * off;
@@ -1242,7 +1243,7 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                     // Drop-in glide toward ground_y
                     const i16 cur_x = static_cast<i16>(bus.read16(partner_base + kOffPosX));
                     const u16 cur_y = bus.read16(partner_base + kOffPosY);
-                    const i32 nx = std::clamp<i32>(static_cast<i32>(cur_x) + dir * 3, 0x0040, 0x05C0);
+                    const i32 nx = std::clamp<i32>(static_cast<i32>(cur_x) + dir * 3, -0x0400, 0x0600);
                     const u16 ny = (ground_y > cur_y)
                         ? static_cast<u16>(std::min<u32>(ground_y, static_cast<u32>(cur_y) + 5u))
                         : ground_y;
@@ -1262,7 +1263,7 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
 
                 const i16 cur_x = static_cast<i16>(bus.read16(partner_base + kOffPosX));
                 const u16 cur_y = bus.read16(partner_base + kOffPosY);
-                const i32 nx = std::clamp<i32>(static_cast<i32>(cur_x) - dir * 8, 0x0010, 0x05F0);
+                const i32 nx = std::clamp<i32>(static_cast<i32>(cur_x) - dir * 8, -0x0400, 0x0600);
                 const u16 step_up = (tm.assist_timer < kAssistExitFrames)
                     ? static_cast<u16>(kAssistExitFrames - tm.assist_timer)
                     : 4u;
