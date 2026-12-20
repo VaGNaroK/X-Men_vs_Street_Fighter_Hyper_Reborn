@@ -37,17 +37,20 @@ constexpr u32 kOffControl                     = 0x0006u; // word (0 = own contro
 constexpr u32 kOffSubState                    = 0x0008u; // word ($08: action substate)
 constexpr u32 kOffSubSubState                 = 0x000Au; // word ($0A: action sub-substate)
 constexpr u32 kOffPosX                        = 0x000Cu; // word (i16 world X)
+constexpr u32 kOffPosXFrac                    = 0x000Eu; // word
 constexpr u32 kOffPosY                        = 0x0010u; // word (i16 world Y)
 constexpr u32 kOffVelX                        = 0x0014u; // long (16.16)
 constexpr u32 kOffAccX                        = 0x0018u; // long (16.16)
 constexpr u32 kOffVelY                        = 0x001Cu; // long (16.16)
 constexpr u32 kOffAccY                        = 0x0020u; // long (16.16)
+constexpr u32 kOffCamLayer                    = 0x0030u; // byte: camera layer offset into 0x01E7EC
 constexpr u32 kOffAnimCur                     = 0x0034u; // long ($34: current anim frame ptr)
 constexpr u32 kOffAnimNext                    = 0x0038u; // long ($38: next anim frame ptr)
 constexpr u32 kOffAnimFlags                   = 0x003Cu; // word ($3C: frame flags)
 constexpr u32 kOffAnimTimer                   = 0x003Eu; // word ($3E: frames remaining on current keyframe)
 constexpr u32 kOffSpritePtr                   = 0x0040u; // long ($40: sprite pointer)
 constexpr u32 kOffSpriteFlip                  = 0x004Bu; // byte: bit0 = 1 facing right (mirrors $A3)
+constexpr u32 kOffHitstopWord                 = 0x004Eu; // word ($4E: hitstop counter)
 constexpr u32 kOffCharId2                     = 0x0052u; // word (0x00..0x24 even)
 constexpr u32 kOffAnimBank                    = 0x0060u; // byte ($60: current anim bank — checked by Storm/Magneto cape!)
 constexpr u32 kOffAnimIdx                     = 0x0061u; // byte ($61: current anim index)
@@ -188,6 +191,8 @@ void RollSystem::apply_roll_frame_to_bus(
     bus.write8(slot_base + kOffAnimIdx,
                ps.is_forward != 0u ? static_cast<u8>(kAnimRollForward) : static_cast<u8>(kAnimRollBack));
     bus.write8(slot_base + kOffHitstun, 0u);
+    bus.write8(slot_base + kOffHitstop, 0u);
+    bus.write16(slot_base + kOffHitstopWord, 0u);
     bus.write32(slot_base + kOffVelX, 0u);
     bus.write32(slot_base + kOffAccX, 0u);
     bus.write32(slot_base + kOffVelY, 0u);
@@ -213,29 +218,47 @@ void RollSystem::apply_roll_frame_to_bus(
         bus.write32(slot_base + kOffHurtBox23, ps.saved_hurt_78);
     }
 
-    const bool cross_through = (ps.frame >= 1u && ps.frame <= kCrossThroughEnd);
+    // Keep cross-through active across the entire roll (1..kTotalFrames) so Capcom's pushbox
+    // solver (sub_0104D0) never snaps/teleports the fighter abruptly mid-recovery.
+    const bool cross_through = (ps.frame >= 1u && ps.frame <= kTotalFrames);
     bus.write16(slot_base + kOffPushBox, cross_through ? 0u : 4u);
     bus.write8(slot_base + kOffNoPushTimer, cross_through ? 2u : 0u);
 
-    // 4. Advance horizontal world position with smooth KOF deceleration & safe camera/stage clamping
+    // 4. Advance horizontal world position from our authoritative ps.roll_x (immune to M68k
+    //    snap/teleport spikes inside step_frame!) with smooth KOF deceleration & safe clamping.
     const std::size_t step_idx = static_cast<std::size_t>(
         std::clamp<int>(static_cast<int>(ps.frame) - 1, 0, static_cast<int>(kTotalFrames) - 1));
     const i32 step = kRollStepPx[step_idx] * static_cast<i32>(ps.dir_x);
-    const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
+    const i32 cur_x = static_cast<i32>(ps.roll_x);
     i32 next_x = cur_x + step;
 
-    // Clamp to max opponent separation so the CPS-2 camera tracks both fighters smoothly,
-    // and let Capcom's own camera panning + stage-wall clamping handle screen scrolling!
+    i32 min_x = 0x0028;
+    i32 max_x = 0x05D8;
     if (bus.read8(opp_base + kOffActive) != 0u) {
         const i32 opp_x = static_cast<i32>(static_cast<i16>(bus.read16(opp_base + kOffPosX)));
-        next_x = std::clamp(next_x, opp_x - kMaxPlayerSepX, opp_x + kMaxPlayerSepX);
+        min_x = std::max(min_x, opp_x - kMaxPlayerSepX);
+        max_x = std::min(max_x, opp_x + kMaxPlayerSepX);
     }
-
-    // Broad CPS-2 stage world safety bounds (same envelope as Mvc2TeamSystem; true stage walls
-    // are enforced natively by M68k inside step_frame(), allowing camera scroll behind opponent!).
-    next_x = std::clamp(next_x, 0x0028, 0x05D8);
+    const u8 cam_layer = bus.read8(slot_base + kOffCamLayer);
+    if (cam_layer != 0u) {
+        const u32 cam_ptr = bus.read32(0x01E7ECu + static_cast<u32>(cam_layer));
+        if (cam_ptr >= 0xFF0000u && cam_ptr < 0x01000000u) {
+            const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr)));
+            if (cur_x >= cam_x + 0x0040 && cur_x <= cam_x + 0x01C0) {
+                min_x = std::max(min_x, cam_x + 0x0055);
+                max_x = std::min(max_x, cam_x + 0x01AB);
+            }
+        }
+    }
+    if (min_x <= max_x) {
+        next_x = std::clamp(next_x, min_x, max_x);
+    }
+    // Never snap backwards opposite to the roll direction
+    if (ps.dir_x > 0 && next_x < cur_x) next_x = cur_x;
+    if (ps.dir_x < 0 && next_x > cur_x) next_x = cur_x;
 
     bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
+    bus.write16(slot_base + kOffPosXFrac, 0u);
 
     // 5. Two-stage authentic Capcom animation (crouch -> roll -> stand up seamlessly):
     //    Stage 1 (frames 1..3)  : Crouch-down transition (Bank 0x0A, D1=0x08)
@@ -374,6 +397,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                     continue;
                 }
                 apply_roll_frame_to_bus(bus, slot_base, opp_base, ps);
+                ps.roll_x = static_cast<i16>(bus.read16(slot_base + kOffPosX));
             }
             continue;
         }
@@ -425,7 +449,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
 
         const u8 action = bus.read8(slot_base + kOffActionState);
 
-        const bool in_guard = is_guard_action(action);
+        const bool in_guard = is_guard_action(action) || (ctrl == 4u);
         bool launch = false;
         bool guard_cancel = false;
 
@@ -473,6 +497,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         ps.is_forward      = holding_back ? 0u : 1u;
         ps.dir_x           = holding_back ? (facing_right ? -1 : 1) : (facing_right ? 1 : -1);
         ps.is_guard_cancel = guard_cancel ? 1u : 0u;
+        ps.roll_x          = static_cast<i16>(bus.read16(slot_base + kOffPosX));
 
         // Resolve authentic ROM animations for this fighter (Bank 0x0A crouch -> Bank 0x24 tech roll)
         const auto crouch_info  = resolve_rom_anim(bus, char_id2, kBankCrouch, kAnimCrouchDown);
@@ -503,6 +528,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         inp.up = false; inp.down = false; inp.left = false; inp.right = false;
 
         apply_roll_frame_to_bus(bus, slot_base, opp_base, ps);
+        ps.roll_x = static_cast<i16>(bus.read16(slot_base + kOffPosX));
     }
 }
 
@@ -517,6 +543,13 @@ void RollSystem::post_frame(MemoryBus& bus) noexcept {
         const u32 slot_base = kAddrPointBase[static_cast<std::size_t>(p)];
         if (bus.read8(slot_base + kOffActive) == 0u) continue;
 
+        // Enforce authoritative Roll world X after M68k step so no residual M68k push/snap
+        // can ever teleport the rolling fighter across the screen!
+        bus.write16(slot_base + kOffPosX, static_cast<u16>(ps.roll_x));
+        bus.write16(slot_base + kOffPosXFrac, 0u);
+        bus.write8(slot_base + kOffHitstop, 0u);
+        bus.write16(slot_base + kOffHitstopWord, 0u);
+
         // Re-assert invulnerability ($74..$7B hurtboxes = 0 per sub_010FB4, $106 > 0) and cross-through after M68k step
         const bool invuln = (ps.frame >= 1u && ps.frame <= kInvulnEnd);
         bus.write8(slot_base + kOffCanBeHit, invuln ? 0x00u : 0x80u);
@@ -526,7 +559,7 @@ void RollSystem::post_frame(MemoryBus& bus) noexcept {
             bus.write32(slot_base + kOffHurtBox01, 0u);
             bus.write32(slot_base + kOffHurtBox23, 0u);
         }
-        if (ps.frame >= 1u && ps.frame <= kCrossThroughEnd) {
+        if (ps.frame >= 1u && ps.frame <= kTotalFrames) {
             bus.write16(slot_base + kOffPushBox, 0u);
             bus.write8(slot_base + kOffNoPushTimer, 2u);
         }

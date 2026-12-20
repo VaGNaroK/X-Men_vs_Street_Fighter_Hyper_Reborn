@@ -45,6 +45,7 @@ public:
         u8  lp_recent       = 0u; ///< Tolerance timer for LP pressed slightly before MP
         u8  mp_recent       = 0u; ///< Tolerance timer for MP pressed slightly before LP
         u8  swallow_lp_mp   = 0u; ///< 1 to swallow LP/MP until both are released (zero stray punches)
+        i16 roll_x          = 0;  ///< Authoritative world X tracked by RollSystem (prevents M68k teleport/snap)
         u16 roll_kf_count   = 0u; ///< Number of keyframes in selected 0x24 roll sequence
         u16 crouch_kf_count = 0u; ///< Number of keyframes in 0x0A/0x08 crouch sequence
         u32 roll_seq_addr   = 0u; ///< ROM address of Bank 0x24 tech-roll sequence
