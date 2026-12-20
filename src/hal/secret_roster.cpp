@@ -299,41 +299,47 @@ constexpr std::array<u16, 18> kPlayableRandomPool = {
     return 0x0000u;
 }
 
-// Official Capcom Character Select portrait sprite specs (verified ROM table @ 0x2A355C..0x2A35EA):
+// Official Capcom Character Select portrait sprite specs (100% verified from ROM table
+// @ 0x2A355C..0x2A35EA and exact relative (dx, dy) table @ 0x2BD510..0x2BD577):
 // Uses live select-screen palettes (live_pal[4..26]) and official 1P/2P cursor sprites (pal 27)!
+struct PortraitPiece {
+    u32 code = 0u;
+    u8  nx   = 0u;
+    u8  ny   = 0u;
+    i8  dx   = 0;
+    i8  dy   = 0;
+};
+
 struct SelectPortraitSpec {
     u32 main_code;
     u8  nx;
     u8  ny;
     u8  pal;
-    u32 extra_code; // Optional lower/side strip (0 = none)
-    u8  ex_nx;
-    u8  ex_ny;
-    i8  ex_dx;      // Offset relative to main sprite in pixels
-    i8  ex_dy;
+    PortraitPiece ex1{};
+    PortraitPiece ex2{};
 };
 
 [[nodiscard]] SelectPortraitSpec select_portrait_for(u16 char_id) noexcept {
     switch (char_id) {
-        case 0x000Eu: return {0x1BA74u, 3u, 2u, 22u, 0u,       0u, 0u,  0,   0}; // Magneto
-        case 0x000Cu: return {0x1BA77u, 4u, 2u, 23u, 0u,       0u, 0u,  0,   0}; // Juggernaut
-        case 0x0018u: return {0x1BA15u, 2u, 2u, 24u, 0u,       0u, 0u,  0,   0}; // Dhalsim
-        case 0x001Cu: return {0x1BA7Bu, 2u, 2u, 25u, 0u,       0u, 0u,  0,   0}; // M. Bison
-        case 0x000Au: return {0x1BA54u, 4u, 2u, 18u, 0u,       0u, 0u,  0,   0}; // Sabretooth
-        case 0x0004u: return {0x1BA58u, 4u, 2u, 19u, 0u,       0u, 0u,  0,   0}; // Storm
-        case 0x0024u: return {0x1BA5Cu, 3u, 2u, 20u, 0u,       0u, 0u,  0,   0}; // Zero Chun-Li
-        case 0x0016u: return {0x1BA5Cu, 3u, 2u, 20u, 0u,       0u, 0u,  0,   0}; // Chun-Li
-        case 0x001Au: return {0x1BA70u, 4u, 2u, 21u, 0u,       0u, 0u,  0,   0}; // Zangief
-        case 0x0008u: return {0x1BA30u, 3u, 2u,  8u, 0u,       0u, 0u,  0,   0}; // Gambit
-        case 0x0006u: return {0x1BA33u, 4u, 2u,  9u, 0u,       0u, 0u,  0,   0}; // Rogue
-        case 0x0022u: return {0x1BA37u, 3u, 2u, 10u, 0u,       0u, 0u,  0,   0}; // Cammy
-        case 0x0020u: return {0x1BA50u, 4u, 2u, 11u, 0u,       0u, 0u,  0,   0}; // Charlie / Shadow
-        case 0x0000u: return {0x1BA07u, 4u, 3u,  4u, 0u,       0u, 0u,  0,   0}; // Wolverine
-        case 0x0002u: return {0x1BA0Bu, 4u, 2u,  5u, 0x1B9CAu, 3u, 1u,  8, -16}; // Cyclops (top head strip at -16!)
-        case 0x001Eu: return {0x1BA7Du, 3u, 2u, 26u, 0u,       0u, 0u,  0,   0}; // Akuma
-        case 0x0012u: return {0x1BA10u, 5u, 2u,  6u, 0x1B9F7u, 3u, 1u, 16, -16}; // Ryu (top head strip at -16!)
-        case 0x0014u: return {0x1BA2Bu, 5u, 3u,  7u, 0u,       0u, 0u,  0,   0}; // Ken
-        default:      return {0u,       0u, 0u,  0u, 0u,       0u, 0u,  0,   0};
+        case 0x000Eu: return {0x1BA74u, 3u, 2u, 22u, {0x1B984u, 1u, 1u, -16,  16}, {}}; // Magneto + left hand
+        case 0x000Cu: return {0x1BA77u, 4u, 2u, 23u, {}, {}};                            // Juggernaut
+        case 0x0018u: return {0x1BA15u, 2u, 2u, 24u, {0x1B98Fu, 1u, 1u,  32,   0}, {}}; // Dhalsim + right shoulder
+        case 0x001Cu: return {0x1BA7Bu, 2u, 2u, 25u, {0x1B99Fu, 1u, 1u,  32,  16}, {}}; // M. Bison + right cape
+        case 0x000Au: return {0x1BA54u, 4u, 2u, 18u, {}, {}};                            // Sabretooth
+        case 0x0004u: return {0x1BA58u, 4u, 2u, 19u, {}, {}};                            // Storm
+        case 0x0024u: return {0x1BA5Cu, 3u, 2u, 20u, {}, {}};                            // Zero Chun-Li
+        case 0x0016u: return {0x1BA5Cu, 3u, 2u, 20u, {}, {}};                            // Chun-Li
+        case 0x001Au: return {0x1BA70u, 4u, 2u, 21u, {}, {}};                            // Zangief
+        case 0x0008u: return {0x1BA30u, 3u, 2u,  8u, {0x1B965u, 1u, 1u, -16,  16}, {}}; // Gambit + left coat
+        case 0x0006u: return {0x1BA33u, 4u, 2u,  9u, {0x1B97Fu, 1u, 1u, -16,  16}, {}}; // Rogue + left hand
+        case 0x0022u: return {0x1BA37u, 3u, 2u, 10u, {}, {}};                            // Cammy
+        case 0x0020u: return {0x1BA50u, 4u, 2u, 11u, {0x1B983u, 1u, 1u,  64,  16}, {}}; // Charlie / Shadow + right collar
+        case 0x0000u: return {0x1BA07u, 4u, 3u,  4u, {0x1B928u, 1u, 1u,  64,   0}, {0x1B946u, 1u, 1u, 64, 32}}; // Wolverine
+        case 0x0002u: return {0x1BA0Bu, 4u, 2u,  5u, {0x1B9CAu, 3u, 1u,   0, -16}, {}}; // Cyclops (exact dx=0, dy=-16!)
+        case 0x001Eu: return {0x1BA7Du, 3u, 2u, 26u, {}, {}};                            // Akuma
+        case 0x0012u: return {0x1BA10u, 5u, 2u,  6u, {0x1B9F7u, 3u, 1u,  16, -16}, {}}; // Ryu (exact dx=+16, dy=-16!)
+        case 0x0014u: return {0x1BA2Bu, 5u, 3u,  7u, {}, {}};                            // Ken
+        default:      return {0u,       0u, 0u,  0u, {}, {}};
     }
 }
 
@@ -422,8 +428,11 @@ void SecretRoster::pre_frame(MemoryBus& bus) noexcept {
 
     const u16 sub_phase  = bus.read16(kAddrSelectSubPhase);
     const u16 loop_phase = bus.read16(kAddrSelectLoop);
-    const bool in_select = (mode == 0x0004u && sub_phase == 0x0002u && loop_phase == 0x0000u);
-    state_.in_char_select = in_select ? 1u : 0u;
+    // Cover both fade-in (sub_phase == 0) and active pick (sub_phase == 2) so the 4x5 grid
+    // appears from Frame 0 with zero flash of the original 4x4 grid!
+    const bool show_select = (mode == 0x0004u && (sub_phase == 0x0000u || sub_phase == 0x0002u) && loop_phase == 0x0000u);
+    const bool in_select   = (mode == 0x0004u && sub_phase == 0x0002u && loop_phase == 0x0000u);
+    state_.in_char_select = show_select ? 1u : 0u;
     state_.on_akuma_mask = 0u;
 
     if (!in_select) {
@@ -569,7 +578,16 @@ void SecretRoster::pre_frame(MemoryBus& bus) noexcept {
 void SecretRoster::post_frame(MemoryBus& bus) noexcept {
     if (!enabled_) return;
 
-    const u16 mode = bus.read16(kAddrGameMode);
+    const u16 mode       = bus.read16(kAddrGameMode);
+    const u16 sub_phase  = bus.read16(kAddrSelectSubPhase);
+    const u16 loop_phase = bus.read16(kAddrSelectLoop);
+    // Refresh visibility immediately after M68k step_frame() so the very first frame of
+    // Character Select renders the 4x5 grid with zero 1-frame flash of the original 4x4 grid!
+    if (mode == 0x0004u && (sub_phase == 0x0000u || sub_phase == 0x0002u) && loop_phase == 0x0000u) {
+        state_.in_char_select = 1u;
+    } else if (mode != 0x0004u || loop_phase != 0x0000u) {
+        state_.in_char_select = 0u;
+    }
 
     // 1. Character Select lock-in detection (did player just confirm a secret slot?)
     if (state_.in_char_select != 0u) {
@@ -812,7 +830,31 @@ void SecretRoster::render_native_select_slots(
 
     const int ox = (width - kCps2NativeWidth) / 2;
 
+    // Sample live CPS-2 fade brightness from select-screen portrait palette 4 (Wolverine)
+    // so our 4x5 grid fades in seamlessly on Frame 0 (zero pop-in over black transition!).
+    int fade_num = 0;
+    const auto vram = bus.vram();
+    const u32 pal_base = bus.ppu().palette_vram_offset();
+    for (u32 c = 0u; c < 15u; ++c) {
+        const Rgba8& col = live_pal[4u * 16u + c];
+        if (col.r != 0u || col.g != 0u || col.b != 0u) {
+            const u32 voff = pal_base + (4u * 16u + c) * 2u;
+            if (voff + 1u < vram.size()) {
+                const u16 raw = static_cast<u16>((static_cast<u16>(vram[voff]) << 8u) | vram[voff + 1u]);
+                const int bri = static_cast<int>((raw >> 12u) & 0x0Fu);
+                if (bri > fade_num) fade_num = bri;
+            } else {
+                fade_num = 15;
+            }
+        }
+    }
+    if (fade_num == 0) {
+        // Select screen palettes are still completely faded out / not yet loaded
+        return;
+    }
+
     // 1. Populate UI palette (live_pal[kPalGridUi]): authentic unified XMVSF purple + P1/P2 glow + '?'
+    //    modulated by live CPS-2 fade brightness (0..15) so fade-in is 100% seamless!
     constexpr std::array<Rgba8, 16> kUiColors = {{
         Rgba8{ 68,  12, 208, 255}, // 0: Authentic XMVSF unified royal purple cell fill
         Rgba8{ 84,  24, 228, 255}, // 1: Authentic XMVSF subtle upper highlight purple
@@ -832,7 +874,13 @@ void SecretRoster::render_native_select_slots(
         Rgba8{  0,   0,   0,   0}  // 15: Transparent
     }};
     for (std::size_t c = 0u; c < 16u; ++c) {
-        live_pal[static_cast<std::size_t>(kPalGridUi) * 16u + c] = kUiColors[c];
+        Rgba8 col = kUiColors[c];
+        if (c < 15u && fade_num < 15) {
+            col.r = static_cast<u8>((static_cast<int>(col.r) * fade_num) / 15);
+            col.g = static_cast<u8>((static_cast<int>(col.g) * fade_num) / 15);
+            col.b = static_cast<u8>((static_cast<int>(col.b) * fade_num) / 15);
+        }
+        live_pal[static_cast<std::size_t>(kPalGridUi) * 16u + c] = col;
     }
 
     // 2. Zero Chun-Li portrait palette (live_pal[kPalGridZeroChun]): cloned from live Chun-Li (pal 20)
@@ -876,11 +924,11 @@ void SecretRoster::render_native_select_slots(
         }
     }
 
-    // 4. Authentic 3D-perspective 4x5 trapezoid geometry (covers 100% of original 4x4 grid Y=103..216!)
-    constexpr std::array<int, 5> kRowY = {103, 123, 148, 177, 216};
+    // 4. Authentic 3D-perspective 4x5 trapezoid geometry (covers 100% of original 4x4 grid Y=101..216!)
+    constexpr std::array<int, 5> kRowY = {101, 123, 148, 178, 216};
     constexpr int kTopY   = kRowY[0];
     constexpr int kBotY   = kRowY[4];
-    constexpr int kTotalH = kBotY - kTopY; // 113 px
+    constexpr int kTotalH = kBotY - kTopY; // 115 px
     const int kTopLeft  = ox + 88;
     const int kTopRight = ox + 296; // 208 px top width (~42 px/col)
     const int kBotLeft  = ox + 28;
@@ -911,7 +959,24 @@ void SecretRoster::render_native_select_slots(
             static_cast<u16>((static_cast<u16>(kPalGridUi) << 8u) | cidx);
     };
 
-    // Helper: sample a pixel from a composite Capcom select-screen portrait (main + optional lower strip)
+    // Helper: sample a pixel from a composite Capcom select-screen portrait (main + up to 2 extra pieces)
+    auto sample_piece = [&](const PortraitPiece& pc, int sx, int sy) noexcept -> u8 {
+        if (pc.code == 0u) return 15u;
+        const int ex = sx - static_cast<int>(pc.dx);
+        const int ey = sy - static_cast<int>(pc.dy);
+        const int ew = static_cast<int>(pc.nx) * 16;
+        const int eh = static_cast<int>(pc.ny) * 16;
+        if (ex >= 0 && ex < ew && ey >= 0 && ey < eh) {
+            const int tx = ex >> 4;
+            const int ty = ey >> 4;
+            const u32 tcode = (pc.code & ~0x0Fu) +
+                              ((pc.code + static_cast<u32>(tx)) & 0x0Fu) +
+                              static_cast<u32>(ty) * 0x10u;
+            return sample_obj_px(gfx_4bpp, tcode, ex & 15, ey & 15);
+        }
+        return 15u;
+    };
+
     auto sample_select_portrait = [&](const SelectPortraitSpec& sp, int sx, int sy) noexcept -> u8 {
         const int mw = static_cast<int>(sp.nx) * 16;
         const int mh = static_cast<int>(sp.ny) * 16;
@@ -924,43 +989,31 @@ void SecretRoster::render_native_select_slots(
             const u8 px = sample_obj_px(gfx_4bpp, tcode, sx & 15, sy & 15);
             if (px != 15u) return px;
         }
-        if (sp.extra_code != 0u) {
-            const int ex = sx - static_cast<int>(sp.ex_dx);
-            const int ey = sy - static_cast<int>(sp.ex_dy);
-            const int ew = static_cast<int>(sp.ex_nx) * 16;
-            const int eh = static_cast<int>(sp.ex_ny) * 16;
-            if (ex >= 0 && ex < ew && ey >= 0 && ey < eh) {
-                const int tx = ex >> 4;
-                const int ty = ey >> 4;
-                const u32 tcode = (sp.extra_code & ~0x0Fu) +
-                                  ((sp.extra_code + static_cast<u32>(tx)) & 0x0Fu) +
-                                  static_cast<u32>(ty) * 0x10u;
-                return sample_obj_px(gfx_4bpp, tcode, ex & 15, ey & 15);
-            }
-        }
-        return 15u;
+        const u8 p1 = sample_piece(sp.ex1, sx, sy);
+        if (p1 != 15u) return p1;
+        return sample_piece(sp.ex2, sx, sy);
     };
 
-    // Helper: blit official Capcom 1P/2P cursor badge (3x2 OBJ sprite, pal 27) clipped to cell
+    // Helper: blit ONLY the bottom row (ty=1, 48x16) of official Capcom 1P/2P cursor sprites
+    // (0x1BBAA..0x1BBAC / 0x1BBAD..0x1BBAF, pal 27) — excludes ty=0 cyan corner bracket!
     auto blit_official_badge = [&](u32 spr_code, int bx, int by, int ry0, int ry1, int c) noexcept {
-        for (int ty = 0; ty < 2; ++ty) {
-            for (int tx = 0; tx < 3; ++tx) {
-                const u32 tcode = (spr_code & ~0x0Fu) +
-                                  ((spr_code + static_cast<u32>(tx)) & 0x0Fu) +
-                                  static_cast<u32>(ty) * 0x10u;
-                for (int py = 0; py < 16; ++py) {
-                    const int dy = by + ty * 16 + py;
-                    if (dy < ry0 + 2 || dy >= ry1 - 2 || dy < 0 || dy >= height) continue;
-                    const int lx = cell_edge_x(dy, c) + 2;
-                    const int rx = cell_edge_x(dy, c + 1) - 2;
-                    for (int px = 0; px < 16; ++px) {
-                        const int dx = bx + tx * 16 + px;
-                        if (dx < lx || dx >= rx || dx < 0 || dx >= width) continue;
-                        const u8 cidx = sample_obj_px(gfx_4bpp, tcode, px, py);
-                        if (cidx == 15u) continue;
-                        fb[static_cast<std::size_t>(dy) * static_cast<std::size_t>(width) + static_cast<std::size_t>(dx)] =
-                            static_cast<u16>((27u << 8u) | cidx);
-                    }
+        constexpr int ty = 1;
+        for (int tx = 0; tx < 3; ++tx) {
+            const u32 tcode = (spr_code & ~0x0Fu) +
+                              ((spr_code + static_cast<u32>(tx)) & 0x0Fu) +
+                              static_cast<u32>(ty) * 0x10u;
+            for (int py = 0; py < 16; ++py) {
+                const int dy = by + py;
+                if (dy < ry0 + 2 || dy >= ry1 - 2 || dy < 0 || dy >= height) continue;
+                const int lx = cell_edge_x(dy, c) + 2;
+                const int rx = cell_edge_x(dy, c + 1) - 2;
+                for (int px = 0; px < 16; ++px) {
+                    const int dx = bx + tx * 16 + px;
+                    if (dx < lx || dx >= rx || dx < 0 || dx >= width) continue;
+                    const u8 cidx = sample_obj_px(gfx_4bpp, tcode, px, py);
+                    if (cidx == 15u) continue;
+                    fb[static_cast<std::size_t>(dy) * static_cast<std::size_t>(width) + static_cast<std::size_t>(dx)] =
+                        static_cast<u16>((27u << 8u) | cidx);
                 }
             }
         }
@@ -996,14 +1049,22 @@ void SecretRoster::render_native_select_slots(
                     port_pal = (cell.slot == SecretSlot::Shadow)
                         ? kPalGridShadow
                         : ((cell.slot == SecretSlot::ZeroChunLi) ? kPalGridZeroChun : sp.pal);
-                    const int min_sy = (sp.extra_code != 0u && sp.ex_dy < 0) ? static_cast<int>(sp.ex_dy) : 0;
-                    const int max_w = std::max(static_cast<int>(sp.nx) * 16,
-                                               sp.extra_code != 0u ? (static_cast<int>(sp.ex_dx) + static_cast<int>(sp.ex_nx) * 16) : 0);
-                    const int max_h = std::max(static_cast<int>(sp.ny) * 16,
-                                               sp.extra_code != 0u ? (static_cast<int>(sp.ex_dy) + static_cast<int>(sp.ex_ny) * 16) : 0);
-                    int minx = max_w, miny = max_h, maxx = -1, maxy = min_sy - 1;
-                    for (int sy = min_sy; sy < max_h; sy += 2) {
-                        for (int sx = 0; sx < max_w; sx += 2) {
+                    int min_sx = 0, min_sy = 0;
+                    int max_sx = static_cast<int>(sp.nx) * 16;
+                    int max_sy = static_cast<int>(sp.ny) * 16;
+                    auto expand_bounds = [&](const PortraitPiece& pc) noexcept {
+                        if (pc.code == 0u) return;
+                        min_sx = std::min(min_sx, static_cast<int>(pc.dx));
+                        min_sy = std::min(min_sy, static_cast<int>(pc.dy));
+                        max_sx = std::max(max_sx, static_cast<int>(pc.dx) + static_cast<int>(pc.nx) * 16);
+                        max_sy = std::max(max_sy, static_cast<int>(pc.dy) + static_cast<int>(pc.ny) * 16);
+                    };
+                    expand_bounds(sp.ex1);
+                    expand_bounds(sp.ex2);
+
+                    int minx = max_sx, miny = max_sy, maxx = min_sx - 1, maxy = min_sy - 1;
+                    for (int sy = min_sy; sy < max_sy; ++sy) {
+                        for (int sx = min_sx; sx < max_sx; ++sx) {
                             if (sample_select_portrait(sp, sx, sy) != 15u) {
                                 if (sx < minx) minx = sx;
                                 if (sx > maxx) maxx = sx;
@@ -1013,10 +1074,10 @@ void SecretRoster::render_native_select_slots(
                         }
                     }
                     if (maxx >= minx && maxy >= miny) {
-                        bb_x0 = std::max(0, minx - 1);
-                        bb_y0 = std::max(min_sy, miny - 1);
-                        bb_w  = std::min(max_w - bb_x0, (maxx - bb_x0) + 2);
-                        bb_h  = std::min(max_h - bb_y0, (maxy - bb_y0) + 2);
+                        bb_x0 = minx;
+                        bb_y0 = miny;
+                        bb_w  = (maxx - minx) + 1;
+                        bb_h  = (maxy - miny) + 1;
                         has_portrait = true;
                     }
                 }
@@ -1026,10 +1087,15 @@ void SecretRoster::render_native_select_slots(
             const int mid_x0 = cell_edge_x(mid_y, c);
             const int mid_x1 = cell_edge_x(mid_y, c + 1);
             const int mid_cx = (mid_x0 + mid_x1) / 2;
-            // Native 1:1 Capcom sprite proportions (only scale up slightly if portrait is shorter
-            // than the cell, like Akuma's 32px portrait in the 36px bottom row, never shrink faces!)
-            const int dst_h = std::max(bb_h, inner_h);
-            const int dst_w = (dst_h == bb_h) ? bb_w : std::max(1, (bb_w * dst_h) / std::max(1, bb_h));
+            const int inner_w = std::max(1, (mid_x1 - mid_x0) - 4);
+            // Aspect-preserving exact fit inside the trapezoid cell: fills full height cleanly
+            // without clipping heads or shoulders (and clamps width if extra-wide in top row).
+            int dst_h = inner_h;
+            int dst_w = std::max(1, (bb_w * dst_h + bb_h / 2) / std::max(1, bb_h));
+            if (dst_w > inner_w + 6) {
+                dst_w = inner_w + 6;
+                dst_h = std::max(1, (bb_h * dst_w + bb_w / 2) / std::max(1, bb_w));
+            }
             const int dst_x0 = mid_cx - (dst_w / 2);
             const int dst_y0 = (ry1 - 2) - dst_h; // Anchor portrait cleanly to bottom border of cell
 
@@ -1073,15 +1139,16 @@ void SecretRoster::render_native_select_slots(
                 draw_fb_glyph5x7(fb, width, height, mid_cx - 5, ry0 + 3, '?', 2, kPalGridUi, 10u, 7u);
             }
 
-            // Official Capcom stylized 1P / 2P cursor sprites (pal 27) anchored cleanly at bottom corners!
+            // Official Capcom stylized 1P / 2P cursor sprites (pal 27, 48x16 bottom row only)
+            // anchored cleanly at the bottom corners with zero overlap over character faces!
             if (p1_here) {
                 const int bx = cell_edge_x(ry1 - 2, c) + 2;
-                const int by = ry1 - 32;
+                const int by = ry1 - 17;
                 blit_official_badge(kSprCursor1P, bx, by, ry0, ry1, c);
             }
             if (p2_here) {
                 const int bx = cell_edge_x(ry1 - 2, c + 1) - 48;
-                const int by = ry1 - 32;
+                const int by = ry1 - 17;
                 blit_official_badge(kSprCursor2P, bx, by, ry0, ry1, c);
             }
         }
