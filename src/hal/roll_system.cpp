@@ -75,6 +75,7 @@ constexpr u32 kOffInvulnTimer                 = 0x0106u; // byte: Capcom native 
 constexpr u32 kOffTechWindow                  = 0x0134u; // byte: Capcom native Ground Tech Roll window (0x78=open, 0xFF=armed per 013898)
 constexpr u32 kOffHealth                      = 0x0210u; // word: current fighter HP (0 = KO)
 constexpr u32 kOffSuperLevel                  = 0x0214u; // byte (0..3 Super stocks)
+constexpr u32 kOffGroundY                     = 0x0254u; // word: stage ground Y coordinate
 
 constexpr i32 kMaxPlayerSepX                  = 310;     // Keep within CPS-2 camera separation envelope
 
@@ -448,6 +449,16 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         if (!pair_triggered) continue;
 
         if (!is_grounded_posture(posture)) continue;
+
+        // Never cancel an active Throw / Command Grab (e.g. Wolverine mounted head-claw throw
+        // where player mashes punches while $A0=0x28 or mounted above ground_y!).
+        if (bus.read8(opp_base + kOffActive) != 0u) {
+            const u16 opp_ctrl = bus.read16(opp_base + kOffControl);
+            if (opp_ctrl == 0x0008u || opp_ctrl == 0x0004u) continue;
+        }
+        const i16 pos_y    = static_cast<i16>(bus.read16(slot_base + kOffPosY));
+        const i16 ground_y = static_cast<i16>(bus.read16(slot_base + kOffGroundY));
+        if (ground_y > 0 && pos_y + 4 < ground_y) continue;
 
         const u8 action = bus.read8(slot_base + kOffActionState);
 

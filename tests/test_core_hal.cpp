@@ -3764,6 +3764,29 @@ int test_kof_roll_dodge() {
     bus.input().p1.mp = true;
     roll.pre_frame(bus);
     CHECK(roll.player(0).active == 0u);
+    // 10b. Must NOT cancel an active Throw / Command Grab (e.g. Wolverine mounted head-claw throw):
+    //      both when opponent is locked in grab ($06 == 0x0008) AND when attacker is mounted above ground_y!
+    roll.reset();
+    setup_fighters();
+    bus.write8(0x00FF4000u + 0xA0u, 0x28u);   // Attacker in grab/attack state
+    bus.write16(0x00FF4400u + 0x06u, 0x0008u); // Opponent locked in Throw/Grab
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
+
+    roll.reset();
+    setup_fighters();
+    bus.write16(0x00FF4400u + 0x06u, 0u);
+    bus.write16(0x00FF4000u + 0x10u, 400u);   // Mounted above ground (pos_y < ground_y)
+    bus.write16(0x00FF4000u + 0x254u, 472u);  // ground_y = 472
+    bus.input().p1.lp = true;
+    bus.input().p1.mp = true;
+    roll.pre_frame(bus);
+    CHECK(roll.player(0).active == 0u);
+    bus.write16(0x00FF4000u + 0x254u, 0u);
+    roll.reset();
+
     setup_fighters();
     bus.input().p1.lp = true;
     bus.input().p1.mp = true;
