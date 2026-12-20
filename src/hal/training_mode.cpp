@@ -308,6 +308,13 @@ void TrainingSystem::toggle_dummy_playback(bool loop) noexcept {
 }
 
 void TrainingSystem::apply_dummy_pre(MemoryBus& bus) noexcept {
+    if (mode_ == TrainingMode::Off || dummy_state_ == DummyState::Idle) return;
+    const u16 game_mode   = bus.read16(kAddrGameMode);
+    const u8  round_state = bus.read8(kAddrRoundState);
+    const u8  in_game     = bus.read8(kAddrInGame);
+    if (game_mode != 0x0008u || round_state != 0x08u || in_game != 1u) return;
+
+    dummy_applied_this_frame_ = true;
     if (dummy_state_ == DummyState::Recording) {
         if (dummy_len_ < kDummyMaxFrames) {
             const PlayerInput rec = bus.input().p1;
@@ -564,7 +571,10 @@ void TrainingSystem::pre_frame(MemoryBus& bus) noexcept {
     }
 
     state_.in_battle = 1u;
-    apply_dummy_pre(bus);
+    if (!dummy_applied_this_frame_) {
+        apply_dummy_pre(bus);
+    }
+    dummy_applied_this_frame_ = false;
     if (show_input_history_ && dummy_state_ != DummyState::Recording) {
         record_input_history(bus.input().p1);
     }

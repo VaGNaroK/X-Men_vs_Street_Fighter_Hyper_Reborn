@@ -136,6 +136,10 @@ public:
     [[nodiscard]] DummyState dummy_state() const noexcept { return dummy_state_; }
     [[nodiscard]] std::size_t dummy_recorded_frames() const noexcept { return dummy_len_; }
 
+    /// Apply P2 dummy macro recording/playback BEFORE Mvc2Team/AirDash/Roll/Parry pre_frame
+    /// so recorded LB/LT shortcuts (Dash, Super Jump, Tag, Team Hyper) work identically on P2!
+    void apply_dummy_pre(MemoryBus& bus) noexcept;
+
     [[nodiscard]] u16 p2_combo_damage() const noexcept { return state_.p2_combo_dmg; }
     [[nodiscard]] u16 p2_last_hit_damage() const noexcept { return state_.p2_last_hit_dmg; }
 
@@ -144,13 +148,13 @@ public:
 
 private:
     void record_input_history(const PlayerInput& p1) noexcept;
-    void apply_dummy_pre(MemoryBus& bus) noexcept;
     void update_frame_data(const MemoryBus& bus) noexcept;
     void collect_collision_boxes(const MemoryBus& bus) noexcept;
 
     TrainingMode mode_ = TrainingMode::Off;
     Snapshot state_{};
     Mvc2TeamSystem* teams_ = nullptr; ///< Optional 3v3 binding (host config, not rollback state)
+    bool dummy_applied_this_frame_ = false;
     bool show_input_history_ = true;
     bool show_frame_data_ = true;
     bool show_hitboxes_ = false;

@@ -1021,6 +1021,9 @@ int main(int argc, char** argv) {
                         const auto t_step0 = std::chrono::steady_clock::now();
                         const u16 raw_p1 = net::pack_player_input(bus.input().p1);
                         const u16 raw_p2 = net::pack_player_input(bus.input().p2);
+                        // Apply Training P2 dummy record/loop BEFORE Mvc2Team/AirDash/Roll/Parry
+                        // so LB/LT shortcuts (Dash, Super Jump, Tag, Team Hyper) work in P2 macro loop!
+                        training_sys.apply_dummy_pre(bus);
                         secret_roster.pre_frame(bus);
                         mvc2_team.pre_frame(bus);
                         runner.ctx().mvc2_assist_shield_mask = mvc2_team.active_assist_mask();

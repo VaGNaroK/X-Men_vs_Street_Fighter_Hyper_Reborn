@@ -47,7 +47,7 @@ constexpr u32 kOffAnimNext                    = 0x0038u; // long ($38: next anim
 constexpr u32 kOffAnimFlags                   = 0x003Cu; // word ($3C: frame flags)
 constexpr u32 kOffAnimTimer                   = 0x003Eu; // word ($3E: frames remaining on current keyframe)
 constexpr u32 kOffSpritePtr                   = 0x0040u; // long ($40: sprite pointer)
-constexpr u32 kOffFacing                      = 0x004Bu; // byte: bit0 = 1 facing right
+constexpr u32 kOffSpriteFlip                  = 0x004Bu; // byte: bit0 = 1 facing right (mirrors $A3)
 constexpr u32 kOffCharId2                     = 0x0052u; // word (0x00..0x24 even)
 constexpr u32 kOffAnimBank                    = 0x0060u; // byte ($60: current anim bank — checked by Storm/Magneto cape!)
 constexpr u32 kOffAnimIdx                     = 0x0061u; // byte ($61: current anim index)
@@ -63,6 +63,7 @@ constexpr u32 kOffCanBeHit                    = 0x0083u; // byte (0x00 = invinci
 constexpr u32 kOffHitstop                     = 0x0085u; // byte
 constexpr u32 kOffActionState                 = 0x00A0u; // byte (00=idle, 02=walk, 0C=crouch, 24/26=guard)
 constexpr u32 kOffActionSubFlag               = 0x00A2u; // byte (0xFF=idle, 0=walk fwd, 1=walk back — sub_01291E)
+constexpr u32 kOffFacing                      = 0x00A3u; // byte: authoritative Capcom facing (1=right, 0=left)
 constexpr u32 kOffPosture                     = 0x00A4u; // byte (0=stand, 2=crouch, 4=air, 6=down)
 constexpr u32 kOffHitstun                     = 0x00D5u; // byte
 constexpr u32 kOffInvulnFlag                  = 0x00F6u; // word (1 during tech roll in sub_012CAA)
@@ -83,7 +84,9 @@ constexpr std::array<i32, RollSystem::kTotalFrames> kRollStepPx = {
 };
 
 [[nodiscard]] bool is_facing_right(const MemoryBus& bus, u32 slot_base) noexcept {
-    return (bus.read8(slot_base + kOffFacing) & 1u) != 0u;
+    const u8 a3 = bus.read8(slot_base + kOffFacing);
+    const u8 b4 = bus.read8(slot_base + kOffSpriteFlip);
+    return ((a3 != 0u ? a3 : b4) & 1u) != 0u;
 }
 
 [[nodiscard]] bool is_grounded_posture(u8 posture) noexcept {
@@ -144,8 +147,11 @@ void stamp_anim_keyframe(
     const u32 spr_ptr    = bus.read32(frame_addr + 4u);
     if (spr_ptr < 0x00010000u || spr_ptr >= kRomLimit) return;
 
-    // ONLY update $3E (hold timer so sub_001AC2 never advances $34/$38), $40 (sprite ptr),
-    // and $66 = 0 (clears Storm/Magneto detached standing-cape flag $66=0x0100 during roll!).
+    // Pin $34/$38 to this exact roll keyframe AND hold $3E=0x10 so even if M68k advances
+    // the animation pointer during step_frame(), it stays on the roll keyframe instead of
+    // snapping back to standing Idle! Also clear $66 (Storm/Magneto detached cape).
+    bus.write32(slot_base + kOffAnimCur, frame_addr);
+    bus.write32(slot_base + kOffAnimNext, frame_addr);
     bus.write16(slot_base + kOffAnimTimer, 0x0010u);
     bus.write32(slot_base + kOffSpritePtr, spr_ptr);
     bus.write16(slot_base + kOffAnimMeta1, 0x0000u);
@@ -164,14 +170,20 @@ bool RollSystem::is_roll_eligible_char(u16 char_id2) noexcept {
 
 void RollSystem::apply_roll_frame_to_bus(
     MemoryBus& bus, u32 slot_base, u32 opp_base, const PlayerState& ps) const noexcept {
-    // 1. Keep fighter grounded in controlled Idle action (0x00) with zero native velocity
-    //    (avoiding Action 0x22 which spawns Storm's tech-roll wind-swirl every frame!).
+    // 1. Keep fighter grounded in controlled Idle action (0x00) with $08=2 (post-init loop,
+    //    never $08=0 which re-runs sub_01291E -> sub_010380 Standing Idle and overwrites the
+    //    roll sprite!) and consistent $A4=0 posture so M68k never triggers crouch->stand reset.
     bus.write16(slot_base + kOffControl, 0u);
-    bus.write16(slot_base + kOffSubState, 0u);
+    bus.write16(slot_base + kOffSubState, 2u);
     bus.write16(slot_base + kOffSubSubState, 0u);
     bus.write8(slot_base + kOffActionState, 0x00u);
     bus.write8(slot_base + kOffActionSubFlag, 0xFFu);
-    bus.write8(slot_base + kOffPosture, 2u);
+    bus.write8(slot_base + kOffPosture, 0u);
+    // Keep facing ($A3) and sprite flip ($4B) locked to the launch orientation during roll so
+    // crossing through the opponent never triggers a mid-roll Turn-Around sprite overwrite.
+    const u8 roll_face = (ps.is_forward != 0u) ? ((ps.dir_x > 0) ? 1u : 0u) : ((ps.dir_x > 0) ? 0u : 1u);
+    bus.write8(slot_base + kOffFacing, roll_face);
+    bus.write8(slot_base + kOffSpriteFlip, static_cast<u8>((bus.read8(slot_base + kOffSpriteFlip) & 0xFEu) | roll_face));
     bus.write8(slot_base + kOffAnimBank, static_cast<u8>(kBankTechRoll));
     bus.write8(slot_base + kOffAnimIdx,
                ps.is_forward != 0u ? static_cast<u8>(kAnimRollForward) : static_cast<u8>(kAnimRollBack));
@@ -351,10 +363,12 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                         const i16 my_x  = static_cast<i16>(bus.read16(slot_base + kOffPosX));
                         const i16 opp_x = static_cast<i16>(bus.read16(opp_base + kOffPosX));
                         if (my_x != opp_x) {
-                            u8 facing = bus.read8(slot_base + kOffFacing);
-                            if (my_x < opp_x) facing = static_cast<u8>(facing | 0x01u);
-                            else              facing = static_cast<u8>(facing & static_cast<u8>(~0x01u));
-                            bus.write8(slot_base + kOffFacing, facing);
+                            const u8 face_bit = (my_x < opp_x) ? 1u : 0u;
+                            // Synchronize BOTH Capcom's authoritative facing ($A3) AND sprite flip ($4B)
+                            // so Air Dash, Assist spawn, and native moves never see inverted facing!
+                            bus.write8(slot_base + kOffFacing, face_bit);
+                            const u8 flip = static_cast<u8>((bus.read8(slot_base + kOffSpriteFlip) & 0xFEu) | face_bit);
+                            bus.write8(slot_base + kOffSpriteFlip, flip);
                         }
                     }
                     continue;

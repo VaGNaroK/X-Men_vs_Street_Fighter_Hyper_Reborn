@@ -21,6 +21,7 @@ constexpr u32 kAddrBattleHudOn  = 0x00FFFA9Cu; // word != 0 when battle HUD is a
 
 constexpr u32 kOffActive        = 0x0000u; // byte
 constexpr u32 kOffPosX          = 0x000Cu; // word
+constexpr u32 kOffPosXFrac      = 0x000Eu; // word
 constexpr u32 kOffPosY          = 0x0010u; // word (CPS-2 screen-like Y: smaller = higher, larger = ground!)
 
 // Authentic Capcom ground-dash white/ice-blue flash streaks (horizontal F/B air dashes only)
@@ -29,9 +30,11 @@ constexpr u32 kOffVelX          = 0x0014u; // long (16.16 fixed-point)
 constexpr u32 kOffAccX          = 0x0018u; // long (16.16 fixed-point)
 constexpr u32 kOffVelY          = 0x001Cu; // long (16.16 fixed-point: NEGATIVE = UP, POSITIVE = DOWN!)
 constexpr u32 kOffAccY          = 0x0020u; // long (16.16 fixed-point: POSITIVE = downward gravity, e.g. +0xC000!)
-constexpr u32 kOffFacing        = 0x004Bu; // byte: bit0 = 1 facing right, bit1 = vertical flip (runtime-verified 961004)
+constexpr u32 kOffCamLayer      = 0x0030u; // byte: camera layer offset into 0x01E7EC table (sub_00EC88)
+constexpr u32 kOffSpriteFlip    = 0x004Bu; // byte: bit0 = 1 facing right (mirrors $A3)
 constexpr u32 kOffCharId2       = 0x0052u; // word (0x00..0x24 even)
 constexpr u32 kOffActionState   = 0x00A0u; // byte (0x2A=special/hyper, 0x1E=air recovery)
+constexpr u32 kOffFacing        = 0x00A3u; // byte: authoritative Capcom facing (1=right, 0=left)
 constexpr u32 kOffAirState      = 0x00A4u; // byte (0=ground, 2=crouch, 4/6=airborne)
 constexpr u32 kOffHurtState     = 0x0006u; // word: control (0 = own control, 4=guard, 6=hitstun/knockdown, 8=thrown)
 constexpr u32 kOffGroundY       = 0x0254u; // word fighter ground Y (00F08C: MOVE.W $254(A6), D0)
@@ -65,7 +68,10 @@ constexpr u32 kFallbackGravity  = 0x0000C000u;// Authentic Capcom +0.75 px/frame
 }
 
 [[nodiscard]] bool is_facing_right(const MemoryBus& bus, u32 slot_base) noexcept {
-    return (bus.read8(slot_base + kOffFacing) & 1u) != 0u;
+    const u8 a3 = bus.read8(slot_base + kOffFacing);
+    const u8 b4 = bus.read8(slot_base + kOffSpriteFlip);
+    // Prefer Capcom's authoritative $A3 facing; fall back to $4B if $A3 is uninitialized in unit tests.
+    return ((a3 != 0u ? a3 : b4) & 1u) != 0u;
 }
 
 void restore_gravity(MemoryBus& bus, u32 slot_base, AirDashSystem::PlayerState& ps) noexcept {
@@ -120,8 +126,8 @@ void step_horizontal_air_dash_pos(MemoryBus& bus, int p, const AirDashSystem::Pl
     const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
     i32 next_x = cur_x + static_cast<i32>(ps.dir_x) * step_mag;
 
-    // Respect stage bounds & opponent separation (let M68k handle native camera panning & stage walls,
-    // just like RollSystem — never clamp against cam_x which can lag during Super Jump and teleport backwards!)
+    // Respect stage bounds, opponent separation, AND Capcom's native camera wall envelope
+    // (sub_00EC88 clamps PosX to [cam_x + 0x55, cam_x + 0x1AB], so exceeding it causes a snap/teleport).
     i32 min_x = 0x0028;
     i32 max_x = 0x05D8;
     if (bus.read8(opp_base + kOffActive) != 0u) {
@@ -129,12 +135,27 @@ void step_horizontal_air_dash_pos(MemoryBus& bus, int p, const AirDashSystem::Pl
         min_x = std::max(min_x, opp_x - kMaxPlayerSepX);
         max_x = std::min(max_x, opp_x + kMaxPlayerSepX);
     }
+    const u8 cam_layer = bus.read8(slot_base + kOffCamLayer);
+    if (cam_layer != 0u) {
+        const u32 cam_ptr = bus.read32(0x01E7ECu + static_cast<u32>(cam_layer));
+        if (cam_ptr >= 0xFF0000u && cam_ptr < 0x01000000u) {
+            const i32 cam_x = static_cast<i32>(static_cast<i16>(bus.read16(cam_ptr)));
+            // Only enforce camera screen wall when fighter is already inside the live camera band
+            if (cur_x >= cam_x + 0x0040 && cur_x <= cam_x + 0x01C0) {
+                min_x = std::max(min_x, cam_x + 0x0055);
+                max_x = std::min(max_x, cam_x + 0x01AB);
+            }
+        }
+    }
 
-    next_x = std::clamp(next_x, min_x, max_x);
+    if (min_x <= max_x) {
+        next_x = std::clamp(next_x, min_x, max_x);
+    }
     // Guarantee we NEVER teleport opposite to the dash direction even if already beyond a soft bound
     if (ps.dir_x > 0 && next_x < cur_x) next_x = cur_x;
     if (ps.dir_x < 0 && next_x > cur_x) next_x = cur_x;
     bus.write16(slot_base + kOffPosX, static_cast<u16>(static_cast<i16>(next_x)));
+    bus.write16(slot_base + kOffPosXFrac, 0u);
 }
 
 } // namespace

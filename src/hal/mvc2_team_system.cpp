@@ -2,6 +2,7 @@
 #include "xmvsf/debug/machine_trace.hpp"
 #include "xmvsf/hal/arcade_text.hpp"
 #include "xmvsf/hal/ppu_regs.hpp"
+#include "xmvsf/hal/xmvsf_ram_map.hpp"
 
 #include <algorithm>
 #include <array>
@@ -234,9 +235,15 @@ constexpr std::array<TeamHyperMoveSpec, 19> kTeamHyperMoveTable = {{
 /// the PC table at `0x01E7EC` and reads its X word). CPS-2 sprite mapping is
 /// `screen_x = world_x - camera_x - 64`, so the visible window is `[camera_x + 64, camera_x + 448)`.
 [[nodiscard]] i32 camera_x_for_layer(const MemoryBus& bus, u8 layer) noexcept {
-    const u32 ptr = bus.read32(0x01E7ECu + static_cast<u32>(layer));
-    if (ptr < 0xFF0000u || ptr >= 0x01000000u) return 0;
-    return static_cast<i32>(static_cast<i16>(bus.read16(ptr)));
+    if (layer != 0u) {
+        const u32 ptr = bus.read32(0x01E7ECu + static_cast<u32>(layer));
+        if (ptr >= 0xFF0000u && ptr < 0x01000000u) {
+            return static_cast<i32>(static_cast<i16>(bus.read16(ptr)));
+        }
+    }
+    // Fallback to primary stage camera X (0xFF51C0 + 0x0C) rather than 0, which would
+    // falsely clamp assist spawns far behind the Point when fighting on the right half of a stage!
+    return static_cast<i32>(static_cast<i16>(bus.read16(ram::kStageCameraBase[0] + ram::kOffCamX)));
 }
 
 /// Places a summoned fighter `x_offset` px behind its Point without leaving the live viewport.
@@ -970,7 +977,15 @@ void Mvc2TeamSystem::begin_assist_call(MemoryBus& bus, int team_idx, u8 target_m
     const i16 point_x  = static_cast<i16>(bus.read16(point_base + kOffPosX));
     u16 ground_y       = bus.read16(point_base + kOffGroundY);
     if (ground_y == 0u) ground_y = bus.read16(point_base + kOffPosY);
-    const u8 facing    = bus.read8(point_base + kOffFacing);
+    // Derive reliable facing toward opponent when active so a stale $A3 never spawns the
+    // assist far behind or sliding away from the combo target.
+    u8 facing = static_cast<u8>(bus.read8(point_base + kOffFacing) & 1u);
+    if (bus.read8(opp_base + kOffActive) != 0u) {
+        const i16 opp_x = static_cast<i16>(bus.read16(opp_base + kOffPosX));
+        if (point_x != opp_x) {
+            facing = (point_x < opp_x) ? 1u : 0u;
+        }
+    }
     const i32 dir      = (facing != 0u) ? 1 : -1;
     const u16 spawn_x  = spawn_x_near_point(bus, point_base, point_x, dir, 48u);
     const u16 spawn_y  = (ground_y > 30u) ? static_cast<u16>(ground_y - 30u) : ground_y;
