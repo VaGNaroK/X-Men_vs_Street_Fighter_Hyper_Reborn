@@ -2777,7 +2777,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                         capture_partner_standing(p, c0, c_partner, pick3_snap_[pi]);
                     }
                     const bool f3_claws = (c_partner == 0x0000u && c0 != 0x0000u);
-                    draw_standing_snap(p, pick2_snap_[pi], (p == 0 ? -12 : +12), -26, pal_partner, f3_claws, true);
+                    draw_standing_snap(p, pick2_snap_[pi], (p == 0 ? +22 : -22), -28, pal_partner, f3_claws, true);
                 } else if (tm.pick3_stage == 3u) {
                     // All 3 picked (Capcom restored Pick #2 to HW slot): composite Pick #3 in front!
                     draw_standing_snap(p, pick3_snap_[pi], (p == 0 ? +10 : -10), +4, pal_partner, false, false);

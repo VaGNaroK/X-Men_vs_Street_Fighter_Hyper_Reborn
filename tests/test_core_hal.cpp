@@ -2788,20 +2788,20 @@ int test_native_3v3_hud() {
         std::vector<u16> fb_sel(384u * 224u, 0x000Fu);
         team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_sel, live_pal);
 
-        // Stage 2 (picking Pick #3 = Storm 0x04): Pick #2 recomposites at (40-12, 100-26) = (28, 74) with pal 232!
+        // Stage 2 (picking Pick #3 = Storm 0x04): Pick #2 recomposites at (40+22, 100-28) = (62, 72) with pal 232!
         // Foreground Pick #3 pixel (pal 14) and Select Grid pixel (pal 230) must NOT be overwritten!
         bus.write16(0xFF4800u + 0x52u, 0x0004u); // Hovering Storm for Pick #3
         s3.teams[0].pick3_stage = 2u;
         team.restore(s3);
         fb_sel.assign(384u * 224u, 0x000Fu);
-        fb_sel[76u * 384u + 30u] = static_cast<u16>((14u << 8u) | 3u);  // Pick #3 foreground pixel
-        fb_sel[76u * 384u + 31u] = static_cast<u16>((230u << 8u) | 2u); // Select Grid UI pixel
+        fb_sel[74u * 384u + 64u] = static_cast<u16>((14u << 8u) | 3u);  // Pick #3 foreground pixel
+        fb_sel[74u * 384u + 65u] = static_cast<u16>((230u << 8u) | 2u); // Select Grid UI pixel
         team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_sel, live_pal);
 
-        CHECK(fb_sel[76u * 384u + 29u] == static_cast<u16>((232u << 8u) | 5u)); // Saved Pick #2 drawn!
+        CHECK(fb_sel[74u * 384u + 63u] == static_cast<u16>((232u << 8u) | 5u)); // Saved Pick #2 drawn!
         CHECK(live_pal[232u * 16u + 5u].r == 180u && live_pal[232u * 16u + 5u].b == 240u); // Custom color preserved!
-        CHECK(fb_sel[76u * 384u + 30u] == static_cast<u16>((14u << 8u) | 3u));  // Pick #3 stays in front!
-        CHECK(fb_sel[76u * 384u + 31u] == static_cast<u16>((230u << 8u) | 2u)); // Select Grid stays protected!
+        CHECK(fb_sel[74u * 384u + 64u] == static_cast<u16>((14u << 8u) | 3u));  // Pick #3 stays in front!
+        CHECK(fb_sel[74u * 384u + 65u] == static_cast<u16>((230u << 8u) | 2u)); // Select Grid stays protected!
         // Card #3 (cx0 = 2 + 2*38 = 78, y = 2..23) renders live hovered Storm portrait (pal 242, cidx 5)!
         CHECK(fb_sel[12u * 384u + 96u] == static_cast<u16>((242u << 8u) | 5u));
     }
