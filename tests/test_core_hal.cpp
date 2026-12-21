@@ -4176,14 +4176,19 @@ int test_custom_palette() {
     CHECK(cp.color_for(0, 0x0002u) == 1u);
     CHECK(bus.input().p1.lk && !bus.input().p1.lp);
 
-    // 3. Palette override in Battle (mode=8): transforms Wolverine's C3 costume, keeps black outline
+    // 3. Palette override in Battle (mode=8): transforms Wolverine's C3 clothing ([2..5]/[7..10]),
+    //    keeps outline ([0]) and skin ([11..14]) 100% bit-exact untouched!
     bus.write16(0xFF5104u, 0x0008u);
     std::array<hal::Rgba8, hal::kCps2PaletteColors> live_pal{};
-    live_pal[12u * 16u + 0u] = hal::Rgba8{0, 0, 0, 255};      // Outline
-    live_pal[12u * 16u + 1u] = hal::Rgba8{240, 220, 24, 255}; // Yellow suit
+    live_pal[12u * 16u + 0u]  = hal::Rgba8{0, 0, 0, 255};       // Outline (untouched)
+    live_pal[12u * 16u + 3u]  = hal::Rgba8{238, 238, 0, 255};   // Yellow suit (primary cloth)
+    live_pal[12u * 16u + 8u]  = hal::Rgba8{0, 68, 187, 255};    // Blue boots (secondary cloth)
+    live_pal[12u * 16u + 11u] = hal::Rgba8{255, 204, 136, 255}; // Skin highlight (untouched!)
     cp.apply_palette_overrides(bus, live_pal);
     CHECK(live_pal[12u * 16u + 0u].r == 0u && live_pal[12u * 16u + 0u].b == 0u);
-    CHECK(live_pal[12u * 16u + 1u].g < 200u); // Remapped from yellow toward classic Brown/Tan!
+    CHECK(live_pal[12u * 16u + 3u].g < 220u);  // Yellow suit -> Warm Tan
+    CHECK(live_pal[12u * 16u + 8u].r > live_pal[12u * 16u + 8u].b); // Blue boots -> Chocolate Brown!
+    CHECK(live_pal[12u * 16u + 11u].r == 255u && live_pal[12u * 16u + 11u].g == 204u && live_pal[12u * 16u + 11u].b == 136u);
 
     // White hit-flash frame must NOT be overwritten
     for (std::size_t c = 0u; c < 15u; ++c) {
