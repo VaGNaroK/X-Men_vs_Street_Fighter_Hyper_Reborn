@@ -5,6 +5,31 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.10] — 2026-12-20
+
+### Adicionado
+- **Grid 4×5 Expandido no Character Select (20 Slots, Clean-Room CPS-2 Nativo) (`include/xmvsf/hal/secret_roster.hpp`, `src/hal/secret_roster.cpp`):**
+  - Coluna central dedicada no trapézio 3D com **`?` Random** (em tipografia arcade **Spec 022 GoldFire**), **Zero Chun-Li (`0x24`)**, **Shadow** (paleta obsidiana com visor brilhante) e **Akuma (`0x1E`)** — totalmente navegável em 4 direções, 100% determinístico no GGPO Rollback.
+  - Renderização 100% nativa no framebuffer indexado CPS-2 usando os próprios sprites oficiais de seleção da ROM (`0x2A355C` + offsets exatos `0x2BD510`), fade-in sincronizado no Frame 0 (zero flash da grade 4×4 original), fundo em **gradiente suave Cosmic Sapphire de 15 tons (`kPalGridBg = 231`)**, selos oficiais `1P`/`2P` limpos (`ty = 1`) e recomposição de primeiro plano respeitando a prioridade real de hardware CPS-2 (`spr_prio > sc2_prio`, mantendo mãos, pernas e nomes dos lutadores na frente da grade).
+- **Sistema de Cores Personalizadas nos 6 Botões (`Spec 023`) (`include/xmvsf/hal/custom_palette.hpp`, `src/hal/custom_palette.cpp`, `specs/023-custom-character-colors/spec.md`):**
+  - Expande as 2 cores nativas para **6 cores independentes por personagem** em 2v2 e 3v3: `LP` (Arcade P1), `MP` (Arcade P2), `HP` (**BROWN**), `LK` (**NOIR**), `MK` (**VIOLET**) e `HK` (**SILVER**).
+  - **Preview ao vivo** no Character Select com `LB`/`LT` (`Q`/`E` no teclado P1) exibindo selo `C1..C6` em **Spec 022**.
+  - **Máscaras exatas de 15 bits de roupa (`kCharClothMasks`)** para todos os 18 lutadores jogáveis (verificadas na tabela CPS-2 `0x1145A8`), garantindo **100% da pele, olhos, dentes, garras, cabelo e contornos originais intocados**, além de curva de contraste com realce especular em temas escuros (`NOIR`), preservação de flashes de impacto/Super/Shadow/Parry, suporte opcional a paletas editáveis em `extracted/palettes/custom_colors.ini`, toggle `6-BTN COLORS` no Menu de Pausa e serialização completa em `FullMachineState` (GGPO Rollback).
+
+### Melhorado
+- **Cobertura Nativa C++20 ampliada para `7.342` funções (`294.646` instruções, `2.442` jump tables):**
+  - `+141` novas funções nativas recompiladas a partir das seeds coletadas em testes (`6.903` seeds únicas), mantendo **100.00% de execução nativa com 0 fallbacks** em sessões contínuas.
+
+### Corrigido
+- **Air Dash Cancel estilo Magneto/Storm & Pushbox Aérea (`src/hal/air_dash.cpp`):**
+  - Adicionada pushbox aérea (`|dy| < 56 px`, separação mínima `40 px`) durante o Air Dash horizontal para impedir que o lutador atravesse o tronco do oponente em combos aéreos (`j.LP → j.LK → j.MK → Dash`), preservando cross-ups legítimos por cima da cabeça.
+  - Cancelamento imediato de golpes aéreos (`0x24`/`0x26`) para salto neutro (`0x06`/`0x1C`) com limpeza da trava de Magic Series (`$A7`), flags de ataque (`$64`), hitstop (`$85`) e lockout (`$147`), permitindo encaixar `j.LP → j.LK → j.MP → j.HP` logo após o Air Dash.
+- **Esquiva Roll (`LP+MP`) em agarrões e ao levantar (`src/hal/roll_system.cpp`):**
+  - Impedido o cancelamento acidental de agarrões/montarias ativas (ex.: agarrão na cabeça do Wolverine) via checagem de `opp_ctrl == 0x0008 / 0x0004` e altura do chão.
+  - Corrigida a orientação ao levantar do roll (frames `16..26`), encarando o oponente imediatamente sem ficar de costas.
+
+---
+
 ## [v0.2.0-alpha.9] — 2026-12-20
 
 ### Adicionado
