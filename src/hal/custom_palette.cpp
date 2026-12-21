@@ -229,6 +229,18 @@ void hsv_to_rgb(float h, float s, float v, float& r, float& g, float& b) noexcep
     r += m; g += m; b += m;
 }
 
+// Preserve crisp Capcom specular highlights & cloth folds on dark/black themes:
+// when val_scale < 0.65, keep dark shadows deep matte black while letting bright
+// highlights (v > 0.68) pop cleanly as light charcoal/slate instead of flattening!
+[[nodiscard]] inline float apply_theme_value(float v, float val_scale) noexcept {
+    float nv = v * val_scale;
+    if (val_scale < 0.65f) {
+        const float hi = std::max(0.0f, (v - 0.68f) / 0.32f);
+        nv = (v * v) * (val_scale * 0.90f) + 0.09f + hi * 0.22f;
+    }
+    return std::clamp(nv, 0.09f, 1.0f);
+}
+
 [[nodiscard]] Rgba8 remap_pixel_for_theme(Rgba8 src, const ThemeSpec& th) noexcept {
     const float r = static_cast<float>(src.r) / 255.0f;
     const float g = static_cast<float>(src.g) / 255.0f;
@@ -236,37 +248,35 @@ void hsv_to_rgb(float h, float s, float v, float& r, float& g, float& b) noexcep
     float h = 0.0f, s = 0.0f, v = 0.0f;
     rgb_to_hsv(r, g, b, h, s, v);
 
-    // 1. Preserve pitch-black outlines & pure white eye/claw glints
+    // 1. Preserve pitch-black outlines & pure white eye/claw/teeth glints
     if (v < 0.14f) return src;
     if (!th.recolor_neutral && s < 0.14f && v > 0.78f) return src;
 
-    // 2. Preserve crimson red accents (Wolverine's belt, Ryu's headband, Cyclops's visor, Akuma's hair)
+    // 2. Preserve crimson red accents (Wolverine's belt, Ryu's headband/gloves, Cyclops's visor, Akuma's hair)
     const bool is_red_accent = ((h >= 342.0f || h <= 14.0f) && s >= 0.62f && v >= 0.35f);
     if (th.keep_red_accent && is_red_accent) return src;
 
-    // 3. Clean wide skin ramp detection (covers full highlight -> midtone -> dark arm/face shadow!)
-    const bool is_skin = (h >= 8.0f && h <= 40.0f && s >= 0.18f && s <= 0.86f && v >= 0.20f && v <= 0.98f);
-    if (is_skin) {
-        if (!th.dark_skin) return src;
-        s = std::clamp(s * 0.72f, 0.0f, 1.0f);
-        v = std::clamp(v * 0.82f, 0.0f, 1.0f);
-        float nr = 0.0f, ng = 0.0f, nb = 0.0f;
-        hsv_to_rgb(h, s, v, nr, ng, nb);
-        return Rgba8{
-            static_cast<u8>(std::clamp(static_cast<int>(nr * 255.0f + 0.5f), 0, 255)),
-            static_cast<u8>(std::clamp(static_cast<int>(ng * 255.0f + 0.5f), 0, 255)),
-            static_cast<u8>(std::clamp(static_cast<int>(nb * 255.0f + 0.5f), 0, 255)),
-            255u
-        };
+    // 3. Strict Skin Protection (NEVER recolor skin highlights, midtones, or shadows!):
+    //    - Pale warm peach highlights (e.g. Ryu's shoulders/face/feet) have low s (0.06..0.18)
+    //      but always have r > b + 12 and warm hue [8..38], whereas white/gray gis (Ryu/Storm/Akuma)
+    //      are neutral/cool (r <= b + 10)!
+    //    - Midtone & shadow skin ramps have h in [8..38], s in [0.18..0.82], v in [0.20..0.98].
+    const int rb_diff = static_cast<int>(src.r) - static_cast<int>(src.b);
+    const bool is_pale_skin_hi = (h >= 8.0f && h <= 38.0f && s >= 0.06f && s < 0.18f && rb_diff >= 12 && v >= 0.55f);
+    const bool is_skin_body    = (h >= 8.0f && h <= 38.0f && s >= 0.18f && s <= 0.82f && rb_diff >= 16 && v >= 0.20f && v <= 0.98f);
+    if (is_pale_skin_hi || is_skin_body) {
+        return src;
     }
 
-    // 4. Neutral grays/whites (e.g. Ryu's white gi, Storm's white suit, Akuma's dark gi)
-    if (s < 0.16f) {
+    // 4. Neutral/cool grays & whites (e.g. Ryu's white gi, Storm's white suit, Akuma's dark gi)
+    //    Note: Capcom shades white gis with cool blue-gray (h in [180..255], s up to 0.24)!
+    const bool is_cool_white_gi = (s < 0.24f && rb_diff <= 10);
+    if (is_cool_white_gi) {
         if (!th.recolor_neutral) return src;
         const RegionTarget& rt = th.primary;
         const float nh = (rt.hue_deg >= 0.0f) ? rt.hue_deg : h;
         const float ns = std::clamp(rt.sat_scale * 0.65f, 0.0f, 0.95f);
-        const float nv = std::clamp(v * rt.val_scale, 0.10f, 1.0f);
+        const float nv = apply_theme_value(v, rt.val_scale);
         float nr = 0.0f, ng = 0.0f, nb = 0.0f;
         hsv_to_rgb(nh, ns, nv, nr, ng, nb);
         return Rgba8{
@@ -291,15 +301,7 @@ void hsv_to_rgb(float h, float s, float v, float& r, float& g, float& b) noexcep
         nh = h + diff * 0.92f;
     }
     const float ns = std::clamp(s * rt.sat_scale, 0.0f, 1.0f);
-    // Preserve crisp Capcom specular highlights on dark/black themes (e.g. boots, gloves, armor):
-    // apply a contrast curve when val_scale < 0.65 so dark shadows stay deep matte black while
-    // bright highlights (v > 0.75) pop cleanly as light charcoal/slate instead of flattening out!
-    float nv = v * rt.val_scale;
-    if (rt.val_scale < 0.65f) {
-        const float hi = std::max(0.0f, (v - 0.68f) / 0.32f); // 0..1 on bright specular ramp
-        nv = (v * v) * (rt.val_scale * 0.90f) + 0.09f + hi * 0.22f;
-    }
-    nv = std::clamp(nv, 0.09f, 1.0f);
+    const float nv = apply_theme_value(v, rt.val_scale);
     float nr = 0.0f, ng = 0.0f, nb = 0.0f;
     hsv_to_rgb(nh, ns, nv, nr, ng, nb);
     return Rgba8{
