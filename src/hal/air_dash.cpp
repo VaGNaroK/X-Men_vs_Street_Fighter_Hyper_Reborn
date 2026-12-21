@@ -33,9 +33,16 @@ constexpr u32 kOffAccY          = 0x0020u; // long (16.16 fixed-point: POSITIVE 
 constexpr u32 kOffCamLayer      = 0x0030u; // byte: camera layer offset into 0x01E7EC table (sub_00EC88)
 constexpr u32 kOffSpriteFlip    = 0x004Bu; // byte: bit0 = 1 facing right (mirrors $A3)
 constexpr u32 kOffCharId2       = 0x0052u; // word (0x00..0x24 even)
-constexpr u32 kOffActionState   = 0x00A0u; // byte (0x2A=special/hyper, 0x1E=air recovery)
+constexpr u32 kOffActionState   = 0x00A0u; // byte (0x06=jump, 0x1C=super-jump, 0x24/0x26=air normal, 0x2A=special/hyper)
+constexpr u32 kOffPrevAction    = 0x00A1u; // byte: previous action state
 constexpr u32 kOffFacing        = 0x00A3u; // byte: authoritative Capcom facing (1=right, 0=left)
 constexpr u32 kOffAirState      = 0x00A4u; // byte (0=ground, 2=crouch, 4/6=airborne)
+constexpr u32 kOffSuperJumpFlag = 0x00AAu; // byte: != 0 during Super Jump (012784)
+constexpr u32 kOffSubState      = 0x0008u; // word: action sub-state (0x02 = airborne active/neutral)
+constexpr u32 kOffAtkFlags      = 0x0064u; // byte: active attack/hitbox flags (0139AE)
+constexpr u32 kOffHitLatch      = 0x0084u; // byte: attack contact/cancel latch (0139B8)
+constexpr u32 kOffAirChainFlag  = 0x00F1u; // byte: air normal chain counter (012D6C)
+constexpr u32 kOffRecoveryFlag  = 0x013Au; // byte: attack recovery flag (012D40)
 constexpr u32 kOffHurtState     = 0x0006u; // word: control (0 = own control, 4=guard, 6=hitstun/knockdown, 8=thrown)
 constexpr u32 kOffGroundY       = 0x0254u; // word fighter ground Y (00F08C: MOVE.W $254(A6), D0)
 
@@ -338,6 +345,19 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 ps.vfx_y         = bus.read16(slot_base + kOffPosY);
                 ps.vfx_dir_x     = trig_x;
                 ps.vfx_dir_y     = trig_y;
+                // MvC2 Air-Dash-Cancel: if triggered during an air normal (e.g. j.LP -> j.LK -> j.MP -> Dash),
+                // immediately cancel the air normal's recovery back to neutral Jump (0x06) / Super Jump (0x1C)
+                // and reset the air-chain latch so j.LP (or any air normal) chains immediately after the dash!
+                if (action == 0x24u || action == 0x26u) {
+                    const u8 neutral_air = (bus.read8(slot_base + kOffSuperJumpFlag) != 0u) ? 0x1Cu : 0x06u;
+                    bus.write8(slot_base + kOffPrevAction, action);
+                    bus.write8(slot_base + kOffActionState, neutral_air);
+                    bus.write16(slot_base + kOffSubState, 0x0002u);
+                    bus.write8(slot_base + kOffAtkFlags, 0u);
+                    bus.write8(slot_base + kOffHitLatch, 0u);
+                    bus.write8(slot_base + kOffAirChainFlag, 0u);
+                    bus.write8(slot_base + kOffRecoveryFlag, 0u);
+                }
                 // Swallow punch inputs on the launch frame when triggered via LB/3P/PP so the
                 // fighter performs a pure air dash without throwing an accidental j.HP!
                 if (rising_dash_btn) {
