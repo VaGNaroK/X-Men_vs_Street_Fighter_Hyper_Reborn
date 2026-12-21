@@ -58,140 +58,141 @@ struct ThemeSpec {
     bool         dark_skin;       // Slight dark/metallic skin tint (Evil Ryu / Death / Mech Zangief)
 };
 
-// 4 curated dual-region themes (C3, C4, C5, C6) per character (all 19 slots 0x00..0x24)
+// Unified 4 signature Hyper Reborn palettes (C3=BROWN, C4=NOIR, C5=VIOLET, C6=SILVER)
+// tailored per fighter's primary/secondary costume regions with 100% clean skin & specular highlights!
 constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlots> kCharThemes = {{
-    // 0x00: Wolverine (P1 = Yellow suit + Blue boots/gloves/briefs + Red belt)
+    // 0x00: Wolverine (Yellow suit + Blue boots/gloves/mask + Red belt)
     {{
-        {"BROWN",    { 38.0f, 0.82f, 0.96f}, { 22.0f, 0.72f, 0.44f}, true,  false, false}, // C3 (HP): Classic John Byrne Brown & Tan!
-        {"NOIR",     { 38.0f, 0.82f, 0.96f}, {220.0f, 0.14f, 0.34f}, true,  false, false}, // C4 (LK): Tan & Matte Black w/ crisp slate highlights!
-        {"VIOLET",   { 38.0f, 0.82f, 0.96f}, {278.0f, 0.88f, 0.56f}, true,  false, false}, // C5 (MK): Tan & Royal Purple boots/gloves/mask!
-        {"SILVER",   { 38.0f, 0.82f, 0.96f}, {215.0f, 0.12f, 0.88f}, true,  false, false}, // C6 (HK): Tan & Metallic Silver-Gray boots/gloves/mask!
+        {"BROWN",  { 38.0f, 0.82f, 0.96f}, { 22.0f, 0.72f, 0.44f}, true,  false, false},
+        {"NOIR",   { 38.0f, 0.82f, 0.96f}, {220.0f, 0.14f, 0.34f}, true,  false, false},
+        {"VIOLET", { 38.0f, 0.82f, 0.96f}, {278.0f, 0.88f, 0.56f}, true,  false, false},
+        {"SILVER", { 38.0f, 0.82f, 0.96f}, {215.0f, 0.12f, 0.88f}, true,  false, false},
     }},
-    // 0x02: Cyclops (P1 = Blue suit + Yellow trunks/boots/visor)
+    // 0x02: Cyclops (Blue bodysuit + Yellow trunks/boots/visor)
     {{
-        {"X-FACTOR", {212.0f, 0.88f, 0.92f}, {210.0f, 0.10f, 1.14f}, true,  false, false}, // C3: Classic White/Blue X-Factor
-        {"PHOENIX",  { 44.0f, 1.15f, 1.02f}, {235.0f, 0.24f, 0.28f}, true,  false, false}, // C4: Dark Suit & Gold Trim
-        {"CRIMSON",  { 46.0f, 1.15f, 1.02f}, {356.0f, 1.12f, 0.90f}, true,  false, false}, // C5: Ruby Red & Gold
-        {"EMERALD",  { 48.0f, 1.10f, 1.00f}, {145.0f, 1.05f, 0.92f}, true,  false, false}, // C6: Emerald & Gold
+        {"BROWN",  { 38.0f, 0.85f, 0.98f}, { 22.0f, 0.72f, 0.46f}, true,  false, false},
+        {"NOIR",   { 38.0f, 0.85f, 0.98f}, {220.0f, 0.14f, 0.34f}, true,  false, false},
+        {"VIOLET", { 38.0f, 0.85f, 0.98f}, {278.0f, 0.88f, 0.58f}, true,  false, false},
+        {"SILVER", { 38.0f, 0.85f, 0.98f}, {215.0f, 0.12f, 0.88f}, true,  false, false},
     }},
-    // 0x04: Storm (P1 = White/Silver suit + Gold trim)
+    // 0x04: Storm (White/Silver suit + Gold trim)
     {{
-        {"CLASSIC",  { 45.0f, 1.15f, 1.02f}, {235.0f, 0.24f, 0.30f}, false, true,  false}, // C3: Classic Black Suit & Gold
-        {"GOLD",     { 44.0f, 1.15f, 1.02f}, { 40.0f, 0.95f, 0.96f}, false, true,  false}, // C4: Golden Goddess
-        {"CRIMSON",  { 46.0f, 1.10f, 1.00f}, {354.0f, 1.05f, 0.84f}, false, true,  false}, // C5: Blood Moon Crimson
-        {"SAPPHIRE", { 46.0f, 1.10f, 1.00f}, {208.0f, 1.08f, 0.94f}, false, true,  false}, // C6: Electric Sapphire
+        {"BROWN",  { 22.0f, 0.72f, 0.48f}, { 22.0f, 0.72f, 0.48f}, false, true,  false},
+        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}, false, true,  false},
+        {"VIOLET", {278.0f, 0.88f, 0.58f}, {278.0f, 0.88f, 0.58f}, false, true,  false},
+        {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}, false, true,  false},
     }},
-    // 0x06: Rogue (P1 = Yellow suit + Green gloves/boots/headband + Brown jacket)
+    // 0x06: Rogue (Yellow suit + Green boots/gloves/headband)
     {{
-        {"X-TREME",  {355.0f, 1.12f, 0.92f}, {230.0f, 0.22f, 0.32f}, false, false, false}, // C3: Crimson & Black
-        {"SAPPHIRE", {205.0f, 0.16f, 1.06f}, {210.0f, 1.10f, 0.94f}, false, false, false}, // C4: Ice White & Blue
-        {"VIOLET",   { 46.0f, 1.05f, 0.98f}, {278.0f, 1.08f, 0.88f}, false, false, false}, // C5: Royal Violet & Gold
-        {"STEALTH",  {220.0f, 0.18f, 0.72f}, {235.0f, 0.24f, 0.28f}, false, false, false}, // C6: Stealth Silver & Black
+        {"BROWN",  { 38.0f, 0.82f, 0.96f}, { 22.0f, 0.72f, 0.46f}, false, false, false},
+        {"NOIR",   { 38.0f, 0.82f, 0.96f}, {220.0f, 0.14f, 0.34f}, false, false, false},
+        {"VIOLET", { 38.0f, 0.82f, 0.96f}, {278.0f, 0.88f, 0.58f}, false, false, false},
+        {"SILVER", { 38.0f, 0.82f, 0.96f}, {215.0f, 0.12f, 0.88f}, false, false, false},
     }},
-    // 0x08: Gambit (P1 = Brown coat + Magenta/Blue armor)
+    // 0x08: Gambit (Brown coat + Magenta/Blue armor)
     {{
-        {"SILVER",   {210.0f, 0.16f, 0.98f}, {212.0f, 1.05f, 0.92f}, false, false, false}, // C3: Silver Coat & Blue
-        {"CRIMSON",  {230.0f, 0.22f, 0.34f}, {354.0f, 1.14f, 0.94f}, false, false, false}, // C4: Black Coat & Red Ace
-        {"DEATH",    {235.0f, 0.18f, 0.30f}, {210.0f, 0.20f, 0.68f}, false, true,  true }, // C5: Horseman of Death
-        {"EMERALD",  { 32.0f, 0.75f, 0.78f}, {142.0f, 1.08f, 0.92f}, false, false, false}, // C6: Emerald Cajun
+        {"BROWN",  { 38.0f, 0.82f, 0.92f}, { 22.0f, 0.72f, 0.46f}, false, false, false},
+        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}, false, false, false},
+        {"VIOLET", {278.0f, 0.85f, 0.56f}, {278.0f, 0.88f, 0.58f}, false, false, false},
+        {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}, false, false, false},
     }},
-    // 0x0A: Sabretooth (P1 = Yellow/Orange suit + Brown stripes + White fur)
+    // 0x0A: Sabretooth (Yellow/Orange suit + Brown stripes + White fur)
     {{
-        {"SNOW",     {205.0f, 0.14f, 1.06f}, {215.0f, 0.22f, 0.50f}, false, false, false}, // C3: Arctic White & Slate
-        {"BLOOD",    {  2.0f, 1.15f, 0.90f}, {230.0f, 0.22f, 0.30f}, false, false, false}, // C4: Crimson & Black
-        {"SHADOW",   {245.0f, 0.34f, 0.44f}, {260.0f, 0.42f, 0.28f}, false, false, false}, // C5: Night Stalker
-        {"EMERALD",  {138.0f, 1.02f, 0.90f}, { 36.0f, 0.85f, 0.56f}, false, false, false}, // C6: Wild Jungle
+        {"BROWN",  { 22.0f, 0.72f, 0.48f}, { 22.0f, 0.72f, 0.44f}, false, false, false},
+        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}, false, false, false},
+        {"VIOLET", {278.0f, 0.88f, 0.58f}, {278.0f, 0.88f, 0.56f}, false, false, false},
+        {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}, false, false, false},
     }},
-    // 0x0C: Juggernaut (P1 = Brown/Crimson armor)
+    // 0x0C: Juggernaut (Brown/Crimson armor)
     {{
-        {"STEEL",    {210.0f, 0.16f, 0.90f}, {215.0f, 0.22f, 0.62f}, false, true,  false}, // C3: Colossus Steel
-        {"GOLD",     { 44.0f, 1.16f, 1.02f}, { 28.0f, 0.95f, 0.72f}, false, false, false}, // C4: Kuurth Gold
-        {"OBSIDIAN", {245.0f, 0.32f, 0.38f}, {356.0f, 1.10f, 0.82f}, true,  false, false}, // C5: Cyttorak Obsidian
-        {"EMERALD",  {136.0f, 1.06f, 0.88f}, {148.0f, 0.90f, 0.56f}, false, false, false}, // C6: Gamma Titan
+        {"BROWN",  { 26.0f, 0.78f, 0.56f}, { 22.0f, 0.72f, 0.44f}, false, false, false},
+        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}, true,  false, false},
+        {"VIOLET", {278.0f, 0.88f, 0.58f}, {278.0f, 0.88f, 0.56f}, false, false, false},
+        {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}, false, true,  false},
     }},
-    // 0x0E: Magneto (P1 = Red armor + Purple cape/helmet)
+    // 0x0E: Magneto (Red armor + Purple cape/helmet)
     {{
-        {"BLACK",    {235.0f, 0.18f, 0.34f}, {215.0f, 0.16f, 0.62f}, false, true,  false}, // C3: Marvel NOW Black & Silver
-        {"WHITE",    {205.0f, 0.10f, 1.12f}, {210.0f, 0.18f, 0.84f}, false, true,  false}, // C4: Krakoa White
-        {"ROYAL",    {212.0f, 1.12f, 0.96f}, { 44.0f, 1.14f, 1.00f}, false, false, false}, // C5: Sapphire & Gold
-        {"GOLD",     { 46.0f, 1.18f, 1.02f}, {354.0f, 1.12f, 0.86f}, false, false, false}, // C6: Imperial Gold & Crimson
+        {"BROWN",  { 38.0f, 0.82f, 0.94f}, { 22.0f, 0.72f, 0.46f}, false, false, false},
+        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}, false, false, false},
+        {"VIOLET", {278.0f, 0.88f, 0.58f}, {278.0f, 0.88f, 0.58f}, false, false, false},
+        {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}, false, true,  false},
     }},
     // 0x10: Apocalypse (unused)
     {{
-        {"SILVER",   {210.0f, 0.20f, 0.94f}, {220.0f, 0.22f, 0.56f}, false, true,  false},
-        {"GOLD",     { 45.0f, 1.15f, 1.00f}, { 25.0f, 0.90f, 0.66f}, false, false, false},
-        {"CRIMSON",  {  2.0f, 1.15f, 0.92f}, {235.0f, 0.24f, 0.34f}, false, false, false},
-        {"OBSIDIAN", {250.0f, 0.32f, 0.44f}, {210.0f, 0.20f, 0.72f}, false, false, false},
+        {"BROWN",  { 22.0f, 0.72f, 0.48f}, { 22.0f, 0.72f, 0.44f}, false, false, false},
+        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}, false, false, false},
+        {"VIOLET", {278.0f, 0.88f, 0.58f}, {278.0f, 0.88f, 0.56f}, false, false, false},
+        {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}, false, true,  false},
     }},
-    // 0x12: Ryu (P1 = White Gi + Red headband/gloves)
+    // 0x12: Ryu (White Gi + Red headband/gloves)
     {{
-        {"EVIL",     {250.0f, 0.28f, 0.38f}, {250.0f, 0.28f, 0.38f}, true,  true,  true }, // C3: Evil Ryu Charcoal Gi + Red Band!
-        {"SF3 BLUE", {210.0f, 0.78f, 0.94f}, {210.0f, 0.78f, 0.94f}, true,  true,  false}, // C4: Cyan/Blue Gi + Red Band
-        {"CRIMSON",  {355.0f, 0.92f, 0.88f}, {355.0f, 0.92f, 0.88f}, false, true,  false}, // C5: Crimson Gi
-        {"GOLD",     { 46.0f, 0.88f, 1.00f}, { 46.0f, 0.88f, 1.00f}, true,  true,  false}, // C6: Golden Gi + Red Band
+        {"BROWN",  { 24.0f, 0.68f, 0.58f}, { 22.0f, 0.72f, 0.46f}, true,  true,  false},
+        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}, true,  true,  false},
+        {"VIOLET", {278.0f, 0.82f, 0.62f}, {278.0f, 0.88f, 0.58f}, true,  true,  false},
+        {"SILVER", {215.0f, 0.12f, 0.84f}, {215.0f, 0.12f, 0.84f}, true,  true,  false},
     }},
-    // 0x14: Ken (P1 = Red Gi + Blonde hair)
+    // 0x14: Ken (Red Gi + Blonde hair)
     {{
-        {"BLACK",    {235.0f, 0.18f, 0.34f}, {235.0f, 0.18f, 0.34f}, false, false, false}, // C3: Violent/Black Gi
-        {"WHITE",    {205.0f, 0.08f, 1.12f}, {205.0f, 0.08f, 1.12f}, false, false, false}, // C4: Classic White Gi
-        {"SAPPHIRE", {215.0f, 1.10f, 0.94f}, {215.0f, 1.10f, 0.94f}, false, false, false}, // C5: Electric Blue Gi
-        {"EMERALD",  {142.0f, 1.06f, 0.92f}, {142.0f, 1.06f, 0.92f}, false, false, false}, // C6: Emerald Gi
+        {"BROWN",  { 22.0f, 0.74f, 0.52f}, { 22.0f, 0.72f, 0.46f}, false, false, false},
+        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}, false, false, false},
+        {"VIOLET", {278.0f, 0.88f, 0.58f}, {278.0f, 0.88f, 0.58f}, false, false, false},
+        {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}, false, false, false},
     }},
-    // 0x16: Chun-Li (P1 = Blue dress + Gold trim + White boots)
+    // 0x16: Chun-Li (Blue dress + Gold trim + White boots)
     {{
-        {"CRIMSON",  { 44.0f, 1.10f, 1.00f}, {354.0f, 1.14f, 0.94f}, false, false, false}, // C3: Crimson Dress & Gold Trim
-        {"GOLD",     { 46.0f, 1.12f, 1.02f}, { 42.0f, 1.14f, 1.00f}, false, false, false}, // C4: Imperial Gold
-        {"SHADOW",   { 44.0f, 1.05f, 0.98f}, {245.0f, 0.28f, 0.34f}, false, false, false}, // C5: Shadow Lady Black & Gold
-        {"EMERALD",  { 44.0f, 1.10f, 1.00f}, {148.0f, 1.08f, 0.94f}, false, false, false}, // C6: Jade Empress & Gold
+        {"BROWN",  { 38.0f, 0.85f, 0.98f}, { 22.0f, 0.72f, 0.46f}, false, false, false},
+        {"NOIR",   { 38.0f, 0.85f, 0.98f}, {220.0f, 0.14f, 0.34f}, false, false, false},
+        {"VIOLET", { 38.0f, 0.85f, 0.98f}, {278.0f, 0.88f, 0.58f}, false, false, false},
+        {"SILVER", { 38.0f, 0.85f, 0.98f}, {215.0f, 0.12f, 0.88f}, false, false, false},
     }},
-    // 0x18: Dhalsim
+    // 0x18: Dhalsim (Yellow/Red shorts + bracelets)
     {{
-        {"BLUE",     {212.0f, 1.10f, 0.94f}, {212.0f, 1.10f, 0.94f}, false, false, false}, // C3: Mystic Blue
-        {"GOLD",     { 46.0f, 1.16f, 1.02f}, { 46.0f, 1.16f, 1.02f}, false, false, false}, // C4: Golden Yoga
-        {"VIOLET",   {278.0f, 1.08f, 0.92f}, {278.0f, 1.08f, 0.92f}, false, false, false}, // C5: Astral Violet
-        {"OBSIDIAN", {240.0f, 0.26f, 0.48f}, {240.0f, 0.26f, 0.48f}, false, false, true }, // C6: Dark Ash
+        {"BROWN",  { 22.0f, 0.72f, 0.48f}, { 22.0f, 0.72f, 0.46f}, false, false, false},
+        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}, false, false, false},
+        {"VIOLET", {278.0f, 0.88f, 0.58f}, {278.0f, 0.88f, 0.58f}, false, false, false},
+        {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}, false, false, false},
     }},
-    // 0x1A: Zangief (P1 = Red trunks/boots + Gold belt)
+    // 0x1A: Zangief (Red trunks/boots + Gold belt)
     {{
-        {"MECH",     {210.0f, 0.16f, 0.84f}, {215.0f, 0.20f, 0.60f}, true,  true,  true }, // C3: Mech Zangief Steel!
-        {"GOLD",     { 44.0f, 1.16f, 1.02f}, { 44.0f, 1.16f, 1.02f}, false, false, false}, // C4: Golden Cyclone
-        {"SAPPHIRE", {214.0f, 1.10f, 0.94f}, {214.0f, 1.10f, 0.94f}, false, false, false}, // C5: Blue Bear
-        {"EMERALD",  {142.0f, 1.06f, 0.92f}, {142.0f, 1.06f, 0.92f}, false, false, false}, // C6: Emerald Muscle
+        {"BROWN",  { 22.0f, 0.72f, 0.48f}, { 22.0f, 0.72f, 0.46f}, false, false, false},
+        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}, false, false, false},
+        {"VIOLET", {278.0f, 0.88f, 0.58f}, {278.0f, 0.88f, 0.58f}, false, false, false},
+        {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}, false, false, false},
     }},
-    // 0x1C: M. Bison (P1 = Red uniform + Silver/Blue armor)
+    // 0x1C: M. Bison (Red uniform + Silver/Blue armor)
     {{
-        {"WHITE",    {205.0f, 0.10f, 1.12f}, { 44.0f, 1.12f, 1.00f}, false, true,  false}, // C3: Dictator White & Gold
-        {"OBSIDIAN", {245.0f, 0.26f, 0.34f}, {275.0f, 0.85f, 0.72f}, false, false, false}, // C4: Psycho Black & Violet
-        {"SAPPHIRE", {218.0f, 1.12f, 0.94f}, { 44.0f, 1.12f, 1.00f}, false, false, false}, // C5: Shadaloo Blue & Gold
-        {"EMERALD",  {144.0f, 1.08f, 0.92f}, { 44.0f, 1.08f, 0.98f}, false, false, false}, // C6: Venom Green & Gold
+        {"BROWN",  { 22.0f, 0.74f, 0.50f}, { 38.0f, 0.82f, 0.94f}, false, false, false},
+        {"NOIR",   {220.0f, 0.14f, 0.34f}, {215.0f, 0.14f, 0.78f}, false, false, false},
+        {"VIOLET", {278.0f, 0.88f, 0.58f}, {278.0f, 0.75f, 0.72f}, false, false, false},
+        {"SILVER", {215.0f, 0.12f, 0.88f}, {220.0f, 0.14f, 0.44f}, false, false, false},
     }},
-    // 0x1E: Akuma (P1 = Charcoal Gi + Red hair)
+    // 0x1E: Akuma (Charcoal Gi + Red hair)
     {{
-        {"SHIN",     {258.0f, 0.88f, 0.86f}, {258.0f, 0.88f, 0.86f}, true,  true,  false}, // C3: Shin Akuma Purple Gi + Red Hair!
-        {"WHITE",    {205.0f, 0.10f, 1.12f}, {205.0f, 0.10f, 1.12f}, true,  true,  false}, // C4: White Gi + Red Hair
-        {"CRIMSON",  {355.0f, 1.12f, 0.88f}, {355.0f, 1.12f, 0.88f}, true,  true,  false}, // C5: Satsui Crimson Gi
-        {"GOLD",     { 44.0f, 1.12f, 1.00f}, { 44.0f, 1.12f, 1.00f}, true,  true,  false}, // C6: Oni Gold Gi
+        {"BROWN",  { 22.0f, 0.72f, 0.52f}, { 22.0f, 0.72f, 0.48f}, true,  true,  false},
+        {"NOIR",   {220.0f, 0.14f, 0.32f}, {220.0f, 0.14f, 0.32f}, true,  true,  false},
+        {"VIOLET", {278.0f, 0.88f, 0.58f}, {278.0f, 0.88f, 0.58f}, true,  true,  false},
+        {"SILVER", {215.0f, 0.12f, 0.86f}, {215.0f, 0.12f, 0.86f}, true,  true,  false},
     }},
-    // 0x20: Charlie (P1 = Yellow vest + Green pants)
+    // 0x20: Charlie (Yellow vest + Green pants)
     {{
-        {"STEALTH",  {225.0f, 0.20f, 0.36f}, {220.0f, 0.18f, 0.56f}, false, false, false}, // C3: Spec-Ops Black
-        {"CRIMSON",  {354.0f, 1.12f, 0.94f}, {230.0f, 0.22f, 0.34f}, false, false, false}, // C4: Red Vest & Black Pants
-        {"SAPPHIRE", {212.0f, 1.10f, 0.96f}, {225.0f, 0.65f, 0.64f}, false, false, false}, // C5: Air Force Blue
-        {"WHITE",    {205.0f, 0.12f, 1.10f}, {215.0f, 0.22f, 0.56f}, false, true,  false}, // C6: Arctic Commando
+        {"BROWN",  { 38.0f, 0.82f, 0.96f}, { 22.0f, 0.72f, 0.46f}, false, false, false},
+        {"NOIR",   { 38.0f, 0.82f, 0.96f}, {220.0f, 0.14f, 0.34f}, false, false, false},
+        {"VIOLET", { 38.0f, 0.82f, 0.96f}, {278.0f, 0.88f, 0.58f}, false, false, false},
+        {"SILVER", { 38.0f, 0.82f, 0.96f}, {215.0f, 0.12f, 0.88f}, false, false, false},
     }},
-    // 0x22: Cammy (P1 = Blue/Green leotard + Red beret)
+    // 0x22: Cammy (Blue/Green leotard + Red beret)
     {{
-        {"KILLER",   { 44.0f, 1.05f, 0.98f}, {214.0f, 1.10f, 0.94f}, true,  false, false}, // C3: Shadaloo Killer Bee Blue
-        {"CRIMSON",  { 44.0f, 1.05f, 0.98f}, {354.0f, 1.12f, 0.92f}, true,  false, false}, // C4: Crimson Delta
-        {"STEALTH",  {210.0f, 0.18f, 0.72f}, {240.0f, 0.22f, 0.32f}, true,  false, false}, // C5: Night Ops Black
-        {"GOLD",     { 46.0f, 1.12f, 1.00f}, { 44.0f, 1.12f, 0.98f}, true,  false, false}, // C6: Golden Wasp
+        {"BROWN",  { 38.0f, 0.82f, 0.96f}, { 22.0f, 0.72f, 0.46f}, true,  false, false},
+        {"NOIR",   { 38.0f, 0.82f, 0.96f}, {220.0f, 0.14f, 0.34f}, true,  false, false},
+        {"VIOLET", { 38.0f, 0.82f, 0.96f}, {278.0f, 0.88f, 0.58f}, true,  false, false},
+        {"SILVER", { 38.0f, 0.82f, 0.96f}, {215.0f, 0.12f, 0.88f}, true,  false, false},
     }},
-    // 0x24: Zero Chun-Li (P1 = Blue jumpsuit + Yellow trim)
+    // 0x24: Zero Chun-Li (Blue jumpsuit + Yellow trim)
     {{
-        {"CRIMSON",  { 44.0f, 1.10f, 1.00f}, {354.0f, 1.14f, 0.94f}, false, false, false}, // C3: Alpha Red & Gold
-        {"WHITE",    { 44.0f, 1.10f, 1.00f}, {205.0f, 0.10f, 1.12f}, false, true,  false}, // C4: Alpha White & Gold
-        {"GOLD",     { 46.0f, 1.14f, 1.02f}, { 42.0f, 1.12f, 0.98f}, false, false, false}, // C5: Alpha Gold
-        {"OBSIDIAN", { 44.0f, 1.08f, 0.98f}, {245.0f, 0.26f, 0.34f}, false, false, false}, // C6: Alpha Shadow & Gold
+        {"BROWN",  { 38.0f, 0.85f, 0.98f}, { 22.0f, 0.72f, 0.46f}, false, false, false},
+        {"NOIR",   { 38.0f, 0.85f, 0.98f}, {220.0f, 0.14f, 0.34f}, false, false, false},
+        {"VIOLET", { 38.0f, 0.85f, 0.98f}, {278.0f, 0.88f, 0.58f}, false, false, false},
+        {"SILVER", { 38.0f, 0.85f, 0.98f}, {215.0f, 0.12f, 0.88f}, false, false, false},
     }},
 }};
 
