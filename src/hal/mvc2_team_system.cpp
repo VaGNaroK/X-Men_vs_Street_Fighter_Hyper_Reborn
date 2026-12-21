@@ -544,6 +544,8 @@ const char* Mvc2TeamSystem::char_short_name(u16 char_id2, bool is_shadow) noexce
 
 void Mvc2TeamSystem::reset() noexcept {
     state_ = Snapshot{};
+    pick2_snap_ = {};
+    pick3_snap_ = {};
 }
 
 int Mvc2TeamSystem::living_count(int t) const noexcept {
@@ -1814,6 +1816,8 @@ void Mvc2TeamSystem::handle_char_select_pre(MemoryBus& bus) noexcept {
             for (auto& m : tm.members) {
                 m = TeamMember{};
             }
+            pick2_snap_[static_cast<std::size_t>(p)] = SelectStandingSnap{};
+            pick3_snap_[static_cast<std::size_t>(p)] = SelectStandingSnap{};
         }
         tm.prev_picking_first = picking_first ? 1u : 0u;
 
@@ -2407,7 +2411,7 @@ void Mvc2TeamSystem::render_overlay_rgba(
                 for (int slot = 0; slot < 3; ++slot) {
                     const bool filled = (slot == 0 && tm.pick3_stage >= 1u) ||
                                         (slot == 1 && tm.pick3_stage >= 1u) ||
-                                        (slot == 2 && tm.pick3_stage >= 3u);
+                                        (slot == 2 && tm.pick3_stage >= 2u);
                     const int cx0 = strip_x0 + slot * kCardStep;
                     const char num_str[2] = {static_cast<char>('1' + slot), '\0'};
                     const bool active_pick3 = (slot == 2 && tm.pick3_stage == 2u);
@@ -2611,6 +2615,176 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     // colliding with the central 16-character grid or SecretRoster (pal 248..251).
     // ------------------------------------------------------------------------
     if (state_.in_char_select != 0u) {
+        // --------------------------------------------------------------------
+        // 3-Fighter Standing Echelon Preview (P1 Left / P2 Right):
+        // Capcom's 2v2 Character Select only renders 2 standing fighters (Pal 12 + Pal 13/14
+        // for P1; Pal 15 + Pal 16/17 for P2). We snapshot Pick #2's native OBJ sprites +
+        // live palette (including Custom Colors & Shadow) at pick3_stage == 1, and Pick #3's
+        // during pick3_stage == 2, then composite the missing 3rd standing fighter cleanly
+        // into unused high live_pal slots 232..235 without ever occluding the 4x5 Select Grid!
+        // --------------------------------------------------------------------
+        {
+            constexpr u8 kPalSavedStandingBase = 232u; // 232..233 = P1, 234..235 = P2
+            const auto obj = bus.active_obj_ram();
+            const auto& ppu = bus.ppu();
+            const int obj_xoffs_reg = static_cast<int>(ppu.obj_x_offset() & 0x3FFu);
+            const int obj_yoffs_reg = static_cast<int>(ppu.obj_y_offset() & 0x3FFu);
+            const int xoffs = 64 - obj_xoffs_reg;
+            const int yoffs = 16 - obj_yoffs_reg;
+            const int origin_x = 256 - (width / 2);
+            const int origin_y = 16;
+
+            auto read_obj_be16 = [&](std::size_t off) noexcept -> u16 {
+                return static_cast<u16>((static_cast<u16>(obj[off]) << 8u) | obj[off + 1u]);
+            };
+
+            std::size_t last_obj = 0u;
+            const std::size_t max_obj = obj.size() / 8u;
+            for (std::size_t i = 0u; i < max_obj; ++i) {
+                const u16 yw = read_obj_be16(i * 8u + 2u);
+                const u16 aw = read_obj_be16(i * 8u + 6u);
+                if (yw >= 0x8000u || aw >= 0xFF00u) break;
+                last_obj = i + 1u;
+            }
+
+            auto capture_partner_standing = [&](int p, u16 c0, u16 target_cid, SelectStandingSnap& dst) noexcept {
+                const u8 pal_base = static_cast<u8>((p == 0 ? 12u : 15u) + ((c0 == 0x0000u) ? 2u : 1u));
+                const bool has_claws_pal = (target_cid == 0x0000u && c0 != 0x0000u);
+                SelectStandingSnap tmp{};
+                tmp.char_id = target_cid;
+                for (std::size_t i = 0u; i < last_obj && tmp.sprite_count < tmp.sprites.size(); ++i) {
+                    const std::size_t off = i * 8u;
+                    const u16 xw = read_obj_be16(off + 0u);
+                    const u16 yw = read_obj_be16(off + 2u);
+                    const u16 cw = read_obj_be16(off + 4u);
+                    const u16 aw = read_obj_be16(off + 6u);
+                    if (xw == 0u && yw == 0u && cw == 0u && aw == 0u) continue;
+                    const u8 pal = static_cast<u8>(aw & 0x001Fu);
+                    if (pal != pal_base && !(has_claws_pal && pal == static_cast<u8>(pal_base + 1u))) continue;
+
+                    int bx = static_cast<int>(xw & 0x3FFu);
+                    int by = static_cast<int>(yw & 0x3FFu);
+                    if ((aw & 0x0080u) != 0u) {
+                        bx += obj_xoffs_reg;
+                        by += obj_yoffs_reg;
+                    }
+                    bx = (bx + xoffs) & 0x3FF;
+                    by = (by + yoffs) & 0x3FF;
+                    if (bx >= 0x300) bx -= 0x400;
+                    if (by >= 0x300) by -= 0x400;
+                    const int sx = bx - origin_x;
+                    const int sy = by - origin_y;
+                    // Side guard so we only capture this player's standing sprite
+                    if (p == 0 && sx > ox + 210) continue;
+                    if (p == 1 && sx < ox + 174) continue;
+
+                    auto& sp = tmp.sprites[tmp.sprite_count++];
+                    sp.x = static_cast<i16>(sx);
+                    sp.y = static_cast<i16>(sy);
+                    sp.code = static_cast<u32>(cw) | ((static_cast<u32>(yw) & 0x6000u) << 3u);
+                    sp.nx = static_cast<u8>(((aw >> 8u) & 0x0Fu) + 1u);
+                    sp.ny = static_cast<u8>(((aw >> 12u) & 0x0Fu) + 1u);
+                    sp.flip_x = ((aw & 0x0020u) != 0u) ? 1u : 0u;
+                    sp.flip_y = ((aw & 0x0040u) != 0u) ? 1u : 0u;
+                    sp.pal_rel = (pal == pal_base) ? 0u : 1u;
+                }
+                if (tmp.sprite_count > 0u) {
+                    for (u32 c = 0u; c < 16u; ++c) {
+                        tmp.pals[0][c] = live_pal[static_cast<std::size_t>(pal_base) * 16u + c];
+                        tmp.pals[1][c] = live_pal[static_cast<std::size_t>(pal_base + 1u) * 16u + c];
+                    }
+                    tmp.valid = true;
+                    dst = tmp;
+                }
+            };
+
+            auto is_protected_select_pixel = [&](u16 existing_packed, int y, u8 front_pal, bool front_has_claws, bool behind_front) noexcept -> bool {
+                const u8 ep = static_cast<u8>((existing_packed >> 8u) & 0xFFu);
+                const u8 ec = static_cast<u8>(existing_packed & 0x0Fu);
+                if (ec == 15u) return false;
+                // Never overwrite the 4x5 Select Grid portraits/UI (pal 4..11, 18..27, 228..231)
+                if ((ep >= 4u && ep <= 11u) || (ep >= 18u && ep <= 27u) || (ep >= 228u && ep <= 231u)) return true;
+                // Never overwrite bottom fighter nameplates
+                if (y >= 206 && ep <= 3u) return true;
+                // When drawing Pick #2 behind live Pick #3, let Pick #3's foreground pixels win!
+                if (behind_front && (ep == front_pal || (front_has_claws && ep == static_cast<u8>(front_pal + 1u)))) {
+                    return true;
+                }
+                return false;
+            };
+
+            auto draw_standing_snap = [&](int p, const SelectStandingSnap& snap, int dx_off, int dy_off,
+                                          u8 front_pal, bool front_has_claws, bool behind_front) noexcept {
+                if (!snap.valid || snap.sprite_count == 0u) return;
+                const u8 dst_pal0 = static_cast<u8>(kPalSavedStandingBase + static_cast<u8>(p * 2));
+                for (u32 c = 0u; c < 16u; ++c) {
+                    live_pal[static_cast<std::size_t>(dst_pal0) * 16u + c]      = snap.pals[0][c];
+                    live_pal[static_cast<std::size_t>(dst_pal0 + 1u) * 16u + c] = snap.pals[1][c];
+                }
+                // Iterate forward so later sprites in the captured list win over earlier ones (matching CPS-2 OBJ order)
+                for (u8 si = 0u; si < snap.sprite_count; ++si) {
+                    const auto& sp = snap.sprites[si];
+                    const u8 pal_out = static_cast<u8>(dst_pal0 + sp.pal_rel);
+                    for (int ty = 0; ty < static_cast<int>(sp.ny); ++ty) {
+                        const int sy = static_cast<int>(sp.y) + dy_off + ty * 16;
+                        if (sy >= height || sy + 16 <= 0) continue;
+                        const int trow = sp.flip_y ? (static_cast<int>(sp.ny) - 1 - ty) : ty;
+                        for (int tx = 0; tx < static_cast<int>(sp.nx); ++tx) {
+                            const int sx = static_cast<int>(sp.x) + dx_off + tx * 16;
+                            if (sx >= width || sx + 16 <= 0) continue;
+                            const int tcol = sp.flip_x ? (static_cast<int>(sp.nx) - 1 - tx) : tx;
+                            const u32 tcode = (sp.code & ~0x0Fu) + ((sp.code + static_cast<u32>(tcol)) & 0x0Fu) +
+                                              static_cast<u32>(trow) * 0x10u;
+                            for (int py = 0; py < 16; ++py) {
+                                const int dy = sy + py;
+                                if (dy < 24 || dy >= height) continue; // Keep top 3-card strip clear
+                                const int src_y = sp.flip_y ? (15 - py) : py;
+                                const std::size_t row_off = static_cast<std::size_t>(dy) * static_cast<std::size_t>(width);
+                                for (int px = 0; px < 16; ++px) {
+                                    const int dx = sx + px;
+                                    if (dx < 0 || dx >= width) continue;
+                                    const int src_x = sp.flip_x ? (15 - px) : px;
+                                    const u8 cidx = sample_tile_px(tcode, src_x, src_y);
+                                    if (cidx == 15u) continue;
+                                    const std::size_t pidx = row_off + static_cast<std::size_t>(dx);
+                                    if (is_protected_select_pixel(fb[pidx], dy, front_pal, front_has_claws, behind_front)) {
+                                        continue;
+                                    }
+                                    fb[pidx] = static_cast<u16>((static_cast<u16>(pal_out) << 8u) | cidx);
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+
+            for (int p = 0; p < 2; ++p) {
+                const u8 pbit = static_cast<u8>(1u << p);
+                if ((active_players & pbit) == 0u) continue;
+                const std::size_t pi = static_cast<std::size_t>(p);
+                const auto& tm = state_.teams[pi];
+                const u16 c0 = bus.read16(kAddrPointBase[pi] + kOffCharId2);
+                const u16 c_partner = bus.read16(kAddrPartnerBase[pi] + kOffCharId2);
+                const u8 pal_partner = static_cast<u8>((p == 0 ? 12u : 15u) + ((c0 == 0x0000u) ? 2u : 1u));
+
+                if (tm.pick3_stage == 1u) {
+                    // Pick #2 just confirmed -> capture its live standing pose & custom color!
+                    capture_partner_standing(p, c0, tm.members[1].char_id, pick2_snap_[pi]);
+                } else if (tm.pick3_stage == 2u) {
+                    // Actively picking Pick #3: capture live Pick #3 continuously for stage 3,
+                    // and composite saved Pick #2 in mid-echelon behind Pick #3 & the 4x5 grid!
+                    if (c_partner <= 0x0024u && (c_partner & 1u) == 0u) {
+                        capture_partner_standing(p, c0, c_partner, pick3_snap_[pi]);
+                    }
+                    const bool f3_claws = (c_partner == 0x0000u && c0 != 0x0000u);
+                    draw_standing_snap(p, pick2_snap_[pi], (p == 0 ? -12 : +12), -26, pal_partner, f3_claws, true);
+                } else if (tm.pick3_stage == 3u) {
+                    // All 3 picked (Capcom restored Pick #2 to HW slot): composite Pick #3 in front!
+                    draw_standing_snap(p, pick3_snap_[pi], (p == 0 ? +10 : -10), +4, pal_partner, false, false);
+                }
+            }
+        }
+
         constexpr u8 kPalSelectFrame = 246u;
         constexpr std::array<Rgba8, 8> kSelectFramePal = {{
             Rgba8{ 17, 102, 255, 255}, // 0: Capcom royal-blue portrait backdrop
@@ -2671,6 +2845,14 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                     if (tm.pick3_stage >= 3u) {
                         filled = true;
                         slot_mem = tm.members[2];
+                    } else if (tm.pick3_stage == 2u) {
+                        // Live portrait preview of the currently hovered 3rd fighter inside Card #3!
+                        const u16 hov3 = bus.read16(kAddrPartnerBase[static_cast<std::size_t>(p)] + kOffCharId2);
+                        if (hov3 <= 0x0024u && (hov3 & 1u) == 0u) {
+                            filled = true;
+                            slot_mem.char_id = hov3;
+                            slot_mem.alt_color = bus.read8(kAddrPartnerBase[static_cast<std::size_t>(p)] + kOffAltColor);
+                        }
                     }
                 }
 

@@ -2753,6 +2753,58 @@ int test_native_3v3_hud() {
         CHECK(fb_cutin[60u * 384u + 314u] == static_cast<u16>((246u << 8u) | 5u)); // A2 (pal 246, Back)
         CHECK(live_pal[249u * 16u + 3u].r > 220u && live_pal[249u * 16u + 3u].g > 120u && live_pal[249u * 16u + 3u].b < 20u); // Fiery orange bar!
     }
+
+    // 7. 3v3 Character Select: Pick #2 standing sprite capture (pal 14 when Pick #1 = Wolverine)
+    //    + mid-echelon recomposite during Pick #3 (pal 232) + live Card #3 portrait preview!
+    {
+        bus.load_program_rom(rom, rom);
+        bus.write8(0xFF5101u, 0x01u);            // P1 active
+        bus.write16(0xFF4000u + 0x52u, 0x0000u); // P1 Pick #1 = Wolverine -> Partner uses OBJ pal 14!
+        bus.write16(0xFF4800u + 0x52u, 0x0002u); // P1 Pick #2 = Cyclops
+        bus.write8(0xFF5180u + 0x03u, 1u);       // locked_count = 1
+
+        // Place a synthetic Pick #2 standing sprite in OBJ RAM (pal 14, screen x=40, y=100 -> bx=104, by=116)
+        // With obj_xoffs=0, obj_yoffs=0 -> xoffs=64, yoffs=16, origin_x=64, origin_y=16 -> screen (x,y) = (xw&3FF, yw&3FF)
+        auto write_obj = [&](u32 idx, u16 xw, u16 yw, u16 cw, u16 aw) {
+            const u32 addr = 0x700000u + idx * 8u;
+            bus.write16(addr + 0u, xw);
+            bus.write16(addr + 2u, yw);
+            bus.write16(addr + 4u, cw);
+            bus.write16(addr + 6u, aw);
+        };
+        write_obj(0u, 40u, 100u, 0x0001u, 0x000Eu); // 1x1 tile at (40,100), pal 14 (0x0E)
+        write_obj(1u, 0u, 0x8000u, 0u, 0xFF00u);   // CPS-2 OBJ sentinel
+
+        live_pal[14u * 16u + 5u] = hal::Rgba8{180, 90, 240, 255}; // Custom Violet color on Pick #2!
+
+        // Stage 1 (Pick #2 confirmed): capture Pick #2 standing sprite & live custom palette
+        auto s3 = team.capture();
+        s3.in_battle = 0u;
+        s3.in_char_select = 1u;
+        s3.teams[0].pick3_stage = 1u;
+        s3.teams[0].members[0].char_id = 0x0000u;
+        s3.teams[0].members[1].char_id = 0x0002u;
+        team.restore(s3);
+        std::vector<u16> fb_sel(384u * 224u, 0x000Fu);
+        team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_sel, live_pal);
+
+        // Stage 2 (picking Pick #3 = Storm 0x04): Pick #2 recomposites at (40-12, 100-26) = (28, 74) with pal 232!
+        // Foreground Pick #3 pixel (pal 14) and Select Grid pixel (pal 230) must NOT be overwritten!
+        bus.write16(0xFF4800u + 0x52u, 0x0004u); // Hovering Storm for Pick #3
+        s3.teams[0].pick3_stage = 2u;
+        team.restore(s3);
+        fb_sel.assign(384u * 224u, 0x000Fu);
+        fb_sel[76u * 384u + 30u] = static_cast<u16>((14u << 8u) | 3u);  // Pick #3 foreground pixel
+        fb_sel[76u * 384u + 31u] = static_cast<u16>((230u << 8u) | 2u); // Select Grid UI pixel
+        team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_sel, live_pal);
+
+        CHECK(fb_sel[76u * 384u + 29u] == static_cast<u16>((232u << 8u) | 5u)); // Saved Pick #2 drawn!
+        CHECK(live_pal[232u * 16u + 5u].r == 180u && live_pal[232u * 16u + 5u].b == 240u); // Custom color preserved!
+        CHECK(fb_sel[76u * 384u + 30u] == static_cast<u16>((14u << 8u) | 3u));  // Pick #3 stays in front!
+        CHECK(fb_sel[76u * 384u + 31u] == static_cast<u16>((230u << 8u) | 2u)); // Select Grid stays protected!
+        // Card #3 (cx0 = 2 + 2*38 = 78, y = 2..23) renders live hovered Storm portrait (pal 242, cidx 5)!
+        CHECK(fb_sel[12u * 384u + 96u] == static_cast<u16>((242u << 8u) | 5u));
+    }
     return 0;
 }
 

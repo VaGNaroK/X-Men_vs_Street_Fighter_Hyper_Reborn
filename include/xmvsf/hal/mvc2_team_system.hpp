@@ -215,8 +215,31 @@ private:
         MemoryBus& bus, int team_idx, u8 member_idx,
         u32 slot_base, u16 x_offset, u32 cram_dest) noexcept;
 
+    // Cosmetic-only Character Select standing-sprite cache (P1/P2 Pick #2 & Pick #3)
+    // so all 3 selected fighters remain visible simultaneously on the left/right panels
+    // in 3v3 mode. Never affects simulation or GGPO Rollback determinism.
+    struct SelectStandingSprite {
+        i16 x = 0;
+        i16 y = 0;
+        u32 code = 0u;
+        u8  nx = 1u;
+        u8  ny = 1u;
+        u8  flip_x = 0u;
+        u8  flip_y = 0u;
+        u8  pal_rel = 0u; // 0 = body palette, 1 = secondary palette (Wolverine claws)
+    };
+    struct SelectStandingSnap {
+        bool valid = false;
+        u16  char_id = 0xFFFFu;
+        u8   sprite_count = 0u;
+        std::array<SelectStandingSprite, 32> sprites{};
+        std::array<std::array<Rgba8, 16>, 2> pals{};
+    };
+
     TeamMode mode_ = TeamMode::Arcade2v2;
     Snapshot state_{};
+    mutable std::array<SelectStandingSnap, 2> pick2_snap_{};
+    mutable std::array<SelectStandingSnap, 2> pick3_snap_{};
 };
 
 /// Happy Birthday (FR-005) collision matrix bridge.
