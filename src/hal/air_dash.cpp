@@ -37,12 +37,15 @@ constexpr u32 kOffActionState   = 0x00A0u; // byte (0x06=jump, 0x1C=super-jump, 
 constexpr u32 kOffPrevAction    = 0x00A1u; // byte: previous action state
 constexpr u32 kOffFacing        = 0x00A3u; // byte: authoritative Capcom facing (1=right, 0=left)
 constexpr u32 kOffAirState      = 0x00A4u; // byte (0=ground, 2=crouch, 4/6=airborne)
+constexpr u32 kOffChainLevel    = 0x00A7u; // byte: Magic Series chain level (013058: CMP.B $A7(A6), D0)
 constexpr u32 kOffSuperJumpFlag = 0x00AAu; // byte: != 0 during Super Jump (012784)
 constexpr u32 kOffSubState      = 0x0008u; // word: action sub-state (0x02 = airborne active/neutral)
-constexpr u32 kOffAtkFlags      = 0x0064u; // byte: active attack/hitbox flags (0139AE)
+constexpr u32 kOffAtkFlags      = 0x0064u; // byte: active attack/hitbox flags (013032: BEQ -> accept any button!)
 constexpr u32 kOffHitLatch      = 0x0084u; // byte: attack contact/cancel latch (0139B8)
+constexpr u32 kOffHitstop       = 0x0085u; // byte: hitstop freeze timer
 constexpr u32 kOffAirChainFlag  = 0x00F1u; // byte: air normal chain counter (012D6C)
 constexpr u32 kOffRecoveryFlag  = 0x013Au; // byte: attack recovery flag (012D40)
+constexpr u32 kOffAtkLockout    = 0x0147u; // byte: attack lockout flag (012F88: TST.B $147(A6))
 constexpr u32 kOffHurtState     = 0x0006u; // word: control (0 = own control, 4=guard, 6=hitstun/knockdown, 8=thrown)
 constexpr u32 kOffGroundY       = 0x0254u; // word fighter ground Y (00F08C: MOVE.W $254(A6), D0)
 
@@ -281,13 +284,23 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 apply_burst_velocity(bus, slot_base, ps);
                 step_horizontal_air_dash_pos(bus, p, ps);
             } else if (ps.elapsed >= kCancelMinFrame && rising_atk != 0u) {
-                // Cancel cleanly into air normal/special, retaining smooth horizontal momentum & restoring gravity!
+                // Cancel cleanly into ANY air normal/special (including j.LP!), resetting Capcom's
+                // Magic Series chain level ($A7), attack flags ($64), and lockout ($147) so
+                // sub_012F88 immediately accepts j.LP -> j.LK -> j.MP -> j.HP just like Magneto/Storm!
                 const i32 carry = (ps.dir_x != 0) ? (ps.dir_x * kExitCarryVelX) : 0;
                 bus.write32(slot_base + kOffVelX, static_cast<u32>(carry));
+                bus.write8(slot_base + kOffAtkFlags, 0u);
+                bus.write8(slot_base + kOffChainLevel, 0u);
+                bus.write8(slot_base + kOffHitLatch, 0u);
+                bus.write8(slot_base + kOffAtkLockout, 0u);
                 restore_gravity(bus, slot_base, ps);
                 ps.active_frames = 0u;
                 ps.elapsed = 0u;
             } else {
+                // Keep attack/chain flags clear during the dash so sub_012F88 never blocks follow-up j.LP!
+                bus.write8(slot_base + kOffAtkFlags, 0u);
+                bus.write8(slot_base + kOffChainLevel, 0u);
+                bus.write8(slot_base + kOffAtkLockout, 0u);
                 // Advance true horizontal air-dash PosX before M68k step (immune to jump/super-jump VelX clamp!)
                 apply_burst_velocity(bus, slot_base, ps);
                 step_horizontal_air_dash_pos(bus, p, ps);
@@ -345,18 +358,22 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 ps.vfx_y         = bus.read16(slot_base + kOffPosY);
                 ps.vfx_dir_x     = trig_x;
                 ps.vfx_dir_y     = trig_y;
-                // MvC2 Air-Dash-Cancel: if triggered during an air normal (e.g. j.LP -> j.LK -> j.MP -> Dash),
-                // immediately cancel the air normal's recovery back to neutral Jump (0x06) / Super Jump (0x1C)
-                // and reset the air-chain latch so j.LP (or any air normal) chains immediately after the dash!
+                // MvC2 / Magneto / Storm Air-Dash-Cancel: if triggered during an air normal
+                // (e.g. j.LP -> j.LK -> j.MP -> Dash), immediately cancel back to neutral Jump (0x06)
+                // or Super Jump (0x1C) and clear Magic Series chain level ($A7), attack flags ($64),
+                // hitstop ($85), and lockout ($147) so j.LP chains immediately after the dash!
                 if (action == 0x24u || action == 0x26u) {
                     const u8 neutral_air = (bus.read8(slot_base + kOffSuperJumpFlag) != 0u) ? 0x1Cu : 0x06u;
                     bus.write8(slot_base + kOffPrevAction, action);
                     bus.write8(slot_base + kOffActionState, neutral_air);
                     bus.write16(slot_base + kOffSubState, 0x0002u);
                     bus.write8(slot_base + kOffAtkFlags, 0u);
+                    bus.write8(slot_base + kOffChainLevel, 0u);
                     bus.write8(slot_base + kOffHitLatch, 0u);
+                    bus.write8(slot_base + kOffHitstop, 0u);
                     bus.write8(slot_base + kOffAirChainFlag, 0u);
                     bus.write8(slot_base + kOffRecoveryFlag, 0u);
+                    bus.write8(slot_base + kOffAtkLockout, 0u);
                 }
                 // Swallow punch inputs on the launch frame when triggered via LB/3P/PP so the
                 // fighter performs a pure air dash without throwing an accidental j.HP!
