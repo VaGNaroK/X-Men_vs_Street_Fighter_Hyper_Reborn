@@ -4166,10 +4166,29 @@ int test_custom_palette() {
     CHECK(cp.color_for(0, 0x0000u) == 2u);
     CHECK(bus.input().p1.lp && !bus.input().p1.lk);
 
-    // 2. Direct 6-button selection on Pick 2 (Cyclops 0x02): MP -> C2 (native P2 via LK)
+    // 2. Live LB/LT preview on Pick 2 (Cyclops 0x02, after Wolverine 0x00 on Pick 1):
+    //    Capcom places Pick 2 at OBJ pal 14 when Pick 1 is Wolverine (04B7A2..04B7AE), NOT pal 18 (Sabretooth grid portrait)!
     bus.write8(0xFF5180u + 0x03u, 1u); // Pick 2
     bus.write16(0xFF4800u + 0x52u, 0x0002u); // Cyclops
     bus.input().p1 = {};
+    cp.pre_frame(bus);
+    // Press LB (Assist1): C1 -> C6 (SILVER)
+    bus.input().p1.assist1 = true;
+    cp.pre_frame(bus);
+    CHECK(cp.needs_overlay());
+    {
+        std::array<hal::Rgba8, hal::kCps2PaletteColors> sel_pal{};
+        sel_pal[14u * 16u + 2u] = hal::Rgba8{0, 68, 221, 255};   // Cyclops bodysuit on Pal 14 (Pick 1 = Wolverine)
+        sel_pal[18u * 16u + 2u] = hal::Rgba8{204, 153, 51, 255}; // Sabretooth grid portrait on Pal 18 (MUST stay untouched!)
+        cp.apply_palette_overrides(bus, sel_pal);
+        CHECK(sel_pal[14u * 16u + 2u].r > 120u); // Transformed to Silver!
+        CHECK(sel_pal[18u * 16u + 2u].r == 204u && sel_pal[18u * 16u + 2u].g == 153u && sel_pal[18u * 16u + 2u].b == 51u);
+    }
+    bus.input().p1 = {};
+    // Change hover briefly so direct 6-button pick test starts fresh (preview_active = 0)
+    bus.write16(0xFF4800u + 0x52u, 0x0012u);
+    cp.pre_frame(bus);
+    bus.write16(0xFF4800u + 0x52u, 0x0002u);
     cp.pre_frame(bus);
     bus.input().p1.mp = true;
     cp.pre_frame(bus);

@@ -814,9 +814,23 @@ void SecretRoster::apply_palette_overrides(
             const bool vs_lead_shadow  = (loop_phase >= 2u && state_.team_shadow[pi] != 0u &&
                                           bus.read16(kAddrFighterBase[pi] + kOffCharId2) == kCharCharlie);
             if (hovering_shadow || flashing_shadow || vs_lead_shadow) {
-                apply_shadow_fighter_slot(pi); // Point slot preview
-                if (bus.read16(kAddrFighterBase[pi + 2u] + kOffCharId2) == kCharCharlie) {
-                    apply_shadow_fighter_slot(pi + 2u); // Partner slot preview
+                if (loop_phase == 0u) {
+                    const u16 c0 = bus.read16(kAddrFighterBase[pi] + kOffCharId2);
+                    const u8 locked_count = bus.read8(kAddrCursorBase[pi] + 0x03u);
+                    if (locked_count == 0u) {
+                        write_shadow_pal16(kFighterObjPalStart[pi], kShadowBodyRgb12);
+                    } else {
+                        if (c0 == kCharCharlie && state_.team_shadow[pi] != 0u) {
+                            write_shadow_pal16(kFighterObjPalStart[pi], kShadowBodyRgb12);
+                        }
+                        const u32 pal1 = kFighterObjPalStart[pi] + ((c0 == 0x0000u) ? 2u : 1u);
+                        write_shadow_pal16(pal1, kShadowBodyRgb12);
+                    }
+                } else {
+                    apply_shadow_fighter_slot(pi); // Point slot preview
+                    if (bus.read16(kAddrFighterBase[pi + 2u] + kOffCharId2) == kCharCharlie) {
+                        apply_shadow_fighter_slot(pi + 2u); // Partner slot preview
+                    }
                 }
             }
         }

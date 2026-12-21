@@ -532,11 +532,10 @@ void CustomPaletteSystem::apply_palette_overrides(
     const auto vram = bus.vram();
     const u32 pal_base = bus.ppu().palette_vram_offset();
 
-    auto apply_color_to_slot = [&](std::size_t fslot, u16 char_id, u8 color_idx) noexcept {
+    auto apply_color_to_pal = [&](u32 body_pal, u16 char_id, u8 color_idx) noexcept {
         if (color_idx < 2u || color_idx >= kColorCount) return; // C1/C2 are native Capcom palettes!
         const std::size_t cslot = char_id_to_slot(char_id);
         const std::size_t extra_idx = static_cast<std::size_t>(color_idx - 2u); // 0..3 -> C3..C6
-        const u32 body_pal = kFighterObjPalStart[fslot];
         const std::size_t color_base = static_cast<std::size_t>(body_pal) * 16u;
         if (color_base + 16u > live_pal.size()) return;
 
@@ -585,23 +584,29 @@ void CustomPaletteSystem::apply_palette_overrides(
             const u16 c1 = bus.read16(kAddrFighterBase[pi + 2u] + kOffCharId2);
 
             if (loop_phase == 0u) {
+                // Hardware-verified Character Select OBJ palette layout (recomp_part_30.cpp 04B77A..04B7B2):
+                //   P1: Fighter 1 = pal 12 (0x914180), Fighter 2 = pal 13 (or pal 14 if Fighter 1 is Wolverine 0x0000!)
+                //   P2: Fighter 1 = pal 15 (0x9141E0), Fighter 2 = pal 16 (or pal 17 if Fighter 1 is Wolverine 0x0000!)
+                // Palettes 18..26 belong to the Select Grid portraits (Sabretooth=18, Zangief=21) and MUST NOT be touched!
+                const u32 pal0 = kFighterObjPalStart[pi];
+                const u32 pal1 = pal0 + ((c0 == 0x0000u) ? 2u : 1u);
                 const u8 locked_count = bus.read8(kAddrCursorBase[pi] + 0x03u);
                 if (locked_count == 0u) {
                     const u8 col0 = (state_.preview_active[pi] != 0u)
                         ? state_.preview_color[pi]
                         : state_.team_char_color[pi][char_id_to_slot(c0)];
-                    apply_color_to_slot(pi, c0, col0);
+                    apply_color_to_pal(pal0, c0, col0);
                 } else {
-                    apply_color_to_slot(pi, c0, state_.team_char_color[pi][char_id_to_slot(c0)]);
+                    apply_color_to_pal(pal0, c0, state_.team_char_color[pi][char_id_to_slot(c0)]);
                     const u8 col1 = (state_.preview_active[pi] != 0u)
                         ? state_.preview_color[pi]
                         : state_.team_char_color[pi][char_id_to_slot(c1)];
-                    apply_color_to_slot(pi + 2u, c1, col1);
+                    apply_color_to_pal(pal1, c1, col1);
                 }
             } else {
-                // VS transition: apply locked colors to both slots
-                apply_color_to_slot(pi, c0, state_.team_char_color[pi][char_id_to_slot(c0)]);
-                apply_color_to_slot(pi + 2u, c1, state_.team_char_color[pi][char_id_to_slot(c1)]);
+                // VS transition: Capcom loads Battle palette slots {12, 15, 18, 21}
+                apply_color_to_pal(kFighterObjPalStart[pi], c0, state_.team_char_color[pi][char_id_to_slot(c0)]);
+                apply_color_to_pal(kFighterObjPalStart[pi + 2u], c1, state_.team_char_color[pi][char_id_to_slot(c1)]);
             }
         }
         return;
@@ -613,7 +618,7 @@ void CustomPaletteSystem::apply_palette_overrides(
             const std::size_t team = fslot & 1u;
             const u16 cid = bus.read16(kAddrFighterBase[fslot] + kOffCharId2);
             const u8 col = state_.team_char_color[team][char_id_to_slot(cid)];
-            apply_color_to_slot(fslot, cid, col);
+            apply_color_to_pal(kFighterObjPalStart[fslot], cid, col);
         }
     }
 }
