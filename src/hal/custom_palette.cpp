@@ -63,7 +63,7 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
     // 0x00: Wolverine (P1 = Yellow suit + Blue boots/gloves/briefs + Red belt)
     {{
         {"BROWN",    { 38.0f, 0.82f, 0.96f}, { 22.0f, 0.72f, 0.44f}, true,  false, false}, // C3 (HP): Classic John Byrne Brown & Tan!
-        {"NOIR",     { 38.0f, 0.82f, 0.96f}, {220.0f, 0.14f, 0.22f}, true,  false, false}, // C4 (LK): Tan & Jet Black boots/gloves/mask!
+        {"NOIR",     { 38.0f, 0.82f, 0.96f}, {220.0f, 0.14f, 0.34f}, true,  false, false}, // C4 (LK): Tan & Matte Black w/ crisp slate highlights!
         {"VIOLET",   { 38.0f, 0.82f, 0.96f}, {278.0f, 0.88f, 0.56f}, true,  false, false}, // C5 (MK): Tan & Royal Purple boots/gloves/mask!
         {"SILVER",   { 38.0f, 0.82f, 0.96f}, {215.0f, 0.12f, 0.88f}, true,  false, false}, // C6 (HK): Tan & Metallic Silver-Gray boots/gloves/mask!
     }},
@@ -290,7 +290,15 @@ void hsv_to_rgb(float h, float s, float v, float& r, float& g, float& b) noexcep
         nh = h + diff * 0.92f;
     }
     const float ns = std::clamp(s * rt.sat_scale, 0.0f, 1.0f);
-    const float nv = std::clamp(v * rt.val_scale, 0.12f, 1.0f);
+    // Preserve crisp Capcom specular highlights on dark/black themes (e.g. boots, gloves, armor):
+    // apply a contrast curve when val_scale < 0.65 so dark shadows stay deep matte black while
+    // bright highlights (v > 0.75) pop cleanly as light charcoal/slate instead of flattening out!
+    float nv = v * rt.val_scale;
+    if (rt.val_scale < 0.65f) {
+        const float hi = std::max(0.0f, (v - 0.68f) / 0.32f); // 0..1 on bright specular ramp
+        nv = (v * v) * (rt.val_scale * 0.90f) + 0.09f + hi * 0.22f;
+    }
+    nv = std::clamp(nv, 0.09f, 1.0f);
     float nr = 0.0f, ng = 0.0f, nb = 0.0f;
     hsv_to_rgb(nh, ns, nv, nr, ng, nb);
     return Rgba8{
