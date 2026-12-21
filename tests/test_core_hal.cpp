@@ -2642,11 +2642,11 @@ int test_native_3v3_hud() {
     CHECK(fb[30u * 384u + 10u]  == 0x000Fu);
     CHECK(fb[36u * 384u + 100u] == 0x000Fu);
 
-    // Palette isolation: CRAM (12) and SecretRoster (248) untouched; HUD bar (244) & portraits (240..243) populated
+    // Palette isolation: CRAM (12) and SecretRoster (248) untouched; HUD bar (244) & A2 portraits (241/243) populated
     CHECK(live_pal[12u * 16u + 3u].r == 11u && live_pal[12u * 16u + 3u].g == 22u);
     CHECK(live_pal[248u * 16u + 3u].r == 44u && live_pal[248u * 16u + 3u].g == 55u);
     CHECK(live_pal[244u * 16u + 6u].g > 200u); // Capcom green HP core
-    CHECK(live_pal[240u * 16u + 5u].r > 200u); // Decoded warm gold/red from ROM 0x00120000
+    CHECK(live_pal[241u * 16u + 5u].r > 200u); // Decoded warm gold/red from ROM 0x00120000 for P1 A2
 
     // P1 A2 3rd parallelogram life bar at y=52 (below name + drop shadow): right-to-left fill -> green (6), red (9), empty (1)
     CHECK(fb[52u * 384u + 155u] == static_cast<u16>((244u << 8u) | 6u));
@@ -2659,9 +2659,10 @@ int test_native_3v3_hud() {
     CHECK(fb[52u * 384u + 230u] == static_cast<u16>((244u << 8u) | 6u));
     CHECK(fb[52u * 384u + 340u] == static_cast<u16>((244u << 8u) | 6u));
 
-    // P1 A1 (y=39..56) & A2 (y=57..74) larger 28x18 mini-portraits sampled ROM tile pixel (cidx 5) with pal 240 & 241
-    CHECK(fb[46u * 384u + 14u] == static_cast<u16>((240u << 8u) | 5u));
-    CHECK(fb[64u * 384u + 14u] == static_cast<u16>((241u << 8u) | 5u));
+    // P1 A2 (3rd fighter) mini-portrait sits in Box #2 (y=39..56) directly beside A2's bar (pal 241);
+    // y=60..77 stays completely clear (no orphan 3rd box below)!
+    CHECK(fb[46u * 384u + 14u] == static_cast<u16>((241u << 8u) | 5u));
+    CHECK(fb[64u * 384u + 14u] == 0x000Fu);
 
     // 3. Widescreen 480x224 (ox = 48): bar anchored cleanly at ox + 38 .. ox + 174
     std::vector<u16> fb_wide(480u * 224u, 0x000Fu);
@@ -2686,7 +2687,7 @@ int test_native_3v3_hud() {
     obj_mask[fighter_px] = 0x80u;                    // Claimed by OBJ sprite
     team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_prio, live_pal, obj_mask);
     CHECK(fb_prio[fighter_px] == 0x0C07u);           // Fighter stays IN FRONT!
-    CHECK(fb_prio[46u * 384u + 15u] == static_cast<u16>((240u << 8u) | 5u)); // Adjacent background gets portrait!
+    CHECK(fb_prio[46u * 384u + 15u] == static_cast<u16>((241u << 8u) | 5u)); // Adjacent background gets A2 portrait!
 
     // 6. Single-Bar 3-Character Giant Super Flash Cut-In (y=32..95 ONLY, zero extra bars!):
     //    Sets up synthetic ROM Giant Portrait macro (0x000FB396) and verifies Point (pal 240),

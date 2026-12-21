@@ -3263,8 +3263,12 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         // Apocalypse (0x10) is a solo boss with its own bottom HP bar: skip 3v3 reserve HUD for that side!
         if (tm.members[tm.point_index].char_id == kCharApocalypse) continue;
 
-        for (int r = 0; r < 2; ++r) {
-            const u8 mi = static_cast<u8>((tm.point_index + 1u + static_cast<u8>(r)) % 3u);
+        // Render ONLY Assist 2 (r = 1, the 3rd fighter) in Box #2 (y=39..56), directly aligned
+        // with Assist 2's 3rd life bar (y=48..54) — Point & Assist 1 already share Capcom's
+        // native top lightning box + bars 1 & 2, so no orphan 3rd box hangs below!
+        {
+            constexpr int r = 1;
+            const u8 mi = static_cast<u8>((tm.point_index + 2u) % 3u);
             const auto& mem = tm.members[mi];
             const bool is_ko = (mem.role == static_cast<u8>(FighterRoleState::Ko) || mem.green_hp == 0u);
             const bool is_active_assist = (tm.active_assist_index == mi);
@@ -3272,13 +3276,12 @@ void Mvc2TeamSystem::render_native_3v3_hud(
 
             const u8 port_pal = static_cast<u8>(kPalPortBase + static_cast<u8>(t * 2 + r));
 
-            // 1. Load fighter's authentic Pal 0 from ROM (kRomTblPalettes) into live_pal[240..243]
+            // 1. Load fighter's authentic Pal 0 from ROM (kRomTblPalettes) into live_pal[241 / 243]
             load_portrait_pal(mem, port_pal, is_ko);
 
-            // 2. Render Capcom-style 45-degree Lightning-Slash ROM mini-portraits (matching the Point
-            //    portrait's jagged diagonal blue polygon in XMVSF, parallel to the slanted life bars!):
-            //    A1 sits at y=39..56, A2 sits at y=60..77 (matching the exact 3px gap below Point!).
-            const int py = (r == 0) ? 39 : 60;
+            // 2. Render Capcom-style 45-degree Lightning-Slash ROM mini-portrait for Assist 2
+            //    at y=39..56 (directly beside Assist 2's life bar at y=48..54!).
+            constexpr int py = 39;
             constexpr int kPortH = 18;
             constexpr int kFaceW = 26;
             constexpr int kFaceH = 16;
