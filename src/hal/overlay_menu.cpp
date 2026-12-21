@@ -506,6 +506,17 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
                 out.secret_boost = (v == "1" || v == "true");
             } else if (k == "custom_colors") {
                 out.custom_colors = (v == "1" || v == "true" || v == "on");
+            } else if (k == "stage_select") {
+                if (v == "auto" || v == "-1" || v == "off") {
+                    out.stage_select = -1;
+                } else {
+                    try {
+                        const int sid = std::stoi(v);
+                        out.stage_select = (sid >= 0 && sid <= 10) ? static_cast<i8>(sid) : static_cast<i8>(-1);
+                    } catch (...) {
+                        out.stage_select = -1;
+                    }
+                }
             } else if (k == "parry") {
                 if (v == "off" || v == "0") out.parry_mode = ParryMode::Off;
                 else if (v == "easy") out.parry_mode = ParryMode::Easy;
@@ -648,6 +659,7 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "secret_roster=" << (cfg.secret_roster ? 1 : 0) << "\n"
                 << "secret_boost=" << (cfg.secret_boost ? 1 : 0) << "\n"
                 << "custom_colors=" << (cfg.custom_colors ? 1 : 0) << "\n"
+                << "stage_select=" << (cfg.stage_select < 0 ? std::string("auto") : std::to_string(static_cast<int>(cfg.stage_select))) << "\n"
                 << "parry=" << pr << "\n"
                 << "training=" << tr << "\n"
                 << "training_hitboxes=" << (cfg.training_hitboxes ? 1 : 0) << "\n"
@@ -889,33 +901,40 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             cfg.custom_colors = !cfg.custom_colors;
             return MenuAction::SettingsChanged;
 
-        case 22: // Save State
+        case 22: { // Stage Select (-1 = AUTO, 0..10 = Capcom Stage ID 0x00..0x0A)
+            const int cur = static_cast<int>(cfg.stage_select) + 1; // 0..11
+            const int next = step_mod(cur, (dir == 0 ? 1 : dir), 12);
+            cfg.stage_select = static_cast<i8>(next - 1);
+            return MenuAction::SettingsChanged;
+        }
+
+        case 23: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 23: // Load State
+        case 24: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 24: // Screenshot
+        case 25: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 25: // CPS-2 Test Menu
+        case 26: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 26: // Reset Game
+        case 27: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 27: // Quit
+        case 28: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -1410,6 +1429,25 @@ void OverlayMenu::render_rgba(
     const char* rl_str   = (cfg.roll_mode == RollMode::Classic) ? "< CLASSIC >"
                          : (cfg.roll_mode == RollMode::KofGuard) ? "< KOF+GUARD >"
                          : ls.v_off_arcade;
+    const char* stg_label = (cfg.language == UiLanguage::Portuguese) ? "SELETOR FASE"
+                          : (cfg.language == UiLanguage::Spanish) ? "ESCENARIO"
+                          : "STAGE SELECT";
+    static constexpr std::array<const char*, 11> kStageValueNames = {{
+        "< 00: APOCALYPSE >",
+        "< 01: SHOWDOWN >",
+        "< 02: DEATH VALLEY >",
+        "< 03: THE CATARACT >",
+        "< 04: TEMPLE FISTS >",
+        "< 05: HILLTOP >",
+        "< 06: MANHATTAN >",
+        "< 07: INFERNO >",
+        "< 08: CODE RED >",
+        "< 09: DEAD OR LIVE >",
+        "< 10: MALL MAYHEM >",
+    }};
+    const char* stg_str = (cfg.stage_select >= 0 && cfg.stage_select <= 10)
+                        ? kStageValueNames[static_cast<std::size_t>(cfg.stage_select)]
+                        : "< AUTO (ARCADE) >";
 
     char patch_val[32]{};
     if (patch_sections_.empty()) {
@@ -1460,6 +1498,7 @@ void OverlayMenu::render_rgba(
         {"COMBO BREAKER",    cfg.combo_breaker_mode == ComboBreakerMode::On ? "< ON >" : ls.v_off_arcade},
         {"FREE PLAY",        cfg.free_play ? "< ON >" : "< OFF >"},
         {"6-BTN COLORS",     cfg.custom_colors ? "< ON >" : ls.v_off_arcade},
+        {stg_label,          stg_str},
         {ls.m_save_state,    ls.v_capture},
         {ls.m_load_state,    load_val},
         {ls.m_screenshot,    ls.v_save_ppm},

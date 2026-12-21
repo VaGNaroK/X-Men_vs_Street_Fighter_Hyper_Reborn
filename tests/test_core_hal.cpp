@@ -4222,6 +4222,69 @@ int test_custom_palette() {
     return 0;
 }
 
+int test_stage_select() {
+    hal::RuntimeConfig cfg{};
+    CHECK(cfg.stage_select == -1); // default: AUTO (Arcade)
+
+    // 1. OverlayMenu index 22 cycles stage_select: -1 -> 0 -> ... -> 10 -> -1
+    hal::OverlayMenu menu;
+    menu.open();
+    hal::InputState neutral{};
+    hal::InputState dn{};
+    dn.p1.down = true;
+    hal::InputState rt{};
+    rt.p1.right = true;
+    hal::InputState lt{};
+    lt.p1.left = true;
+
+    (void)menu.update_menu_input(neutral, false, false, cfg);
+    for (int i = 0; i < 22; ++i) {
+        (void)menu.update_menu_input(dn, false, false, cfg);
+        (void)menu.update_menu_input(neutral, false, false, cfg);
+    }
+    CHECK(menu.selected_index() == 22);
+
+    // Step right 11 times: -1 -> 0 -> 1 -> ... -> 10
+    for (int expected = 0; expected <= 10; ++expected) {
+        const auto act = menu.update_menu_input(rt, false, false, cfg);
+        (void)menu.update_menu_input(neutral, false, false, cfg);
+        CHECK(act == hal::MenuAction::SettingsChanged);
+        CHECK(cfg.stage_select == expected);
+    }
+    // One more right wraps 10 -> -1 (AUTO)
+    CHECK(menu.update_menu_input(rt, false, false, cfg) == hal::MenuAction::SettingsChanged);
+    (void)menu.update_menu_input(neutral, false, false, cfg);
+    CHECK(cfg.stage_select == -1);
+
+    // Step left from -1 wraps to 10 (MALL MAYHEM)
+    CHECK(menu.update_menu_input(lt, false, false, cfg) == hal::MenuAction::SettingsChanged);
+    (void)menu.update_menu_input(neutral, false, false, cfg);
+    CHECK(cfg.stage_select == 10);
+
+    // Render smoke check
+    std::vector<u8> rgba;
+    hal::MenuStatusInfo st{};
+    menu.render_rgba(cfg, st, rgba);
+    CHECK(rgba.size() == static_cast<std::size_t>(hal::OverlayMenu::kCanvasWidth * hal::OverlayMenu::kCanvasHeight * 4));
+
+    // 2. INI round-trip for explicit stage (0..10) and auto (-1)
+    const auto tmp_ini = std::filesystem::temp_directory_path() / "xmvsf_test_stage_select.ini";
+    cfg.stage_select = 6; // Manhattan
+    CHECK(hal::save_runtime_config(tmp_ini, cfg));
+    hal::RuntimeConfig loaded{};
+    CHECK(hal::load_runtime_config(tmp_ini, loaded));
+    CHECK(loaded.stage_select == 6);
+
+    cfg.stage_select = -1; // Auto
+    CHECK(hal::save_runtime_config(tmp_ini, cfg));
+    CHECK(hal::load_runtime_config(tmp_ini, loaded));
+    CHECK(loaded.stage_select == -1);
+
+    std::error_code ec;
+    std::filesystem::remove(tmp_ini, ec);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -4256,6 +4319,7 @@ int main() {
     if (test_combo_breaker() != 0) return 1;
     if (test_gameplay_flight_recorder() != 0) return 1;
     if (test_custom_palette() != 0) return 1;
-    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, CustomColors, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, AirDash, Team Hyper, Machine Trace & Rollback tests passed!\n");
+    if (test_stage_select() != 0) return 1;
+    std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, CustomColors, StageSelect, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, AirDash, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }
