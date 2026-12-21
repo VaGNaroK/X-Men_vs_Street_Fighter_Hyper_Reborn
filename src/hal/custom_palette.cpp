@@ -62,10 +62,10 @@ struct ThemeSpec {
 constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlots> kCharThemes = {{
     // 0x00: Wolverine (P1 = Yellow suit + Blue boots/gloves/briefs + Red belt)
     {{
-        {"BROWN",    { 38.0f, 0.82f, 0.96f}, { 22.0f, 0.72f, 0.44f}, true,  false, false}, // C3: Classic John Byrne Brown & Tan!
-        {"X-FORCE",  {215.0f, 0.14f, 0.76f}, {220.0f, 0.18f, 0.24f}, true,  false, false}, // C4: X-Force Silver-Gray & Jet Black!
-        {"CRIMSON",  {  4.0f, 1.12f, 0.94f}, {225.0f, 0.20f, 0.28f}, false, false, false}, // C5: Crimson & Obsidian
-        {"HYPER",    { 46.0f, 1.20f, 1.06f}, {275.0f, 0.85f, 0.56f}, true,  false, false}, // C6: Hyper Gold & Royal Purple
+        {"BROWN",    { 38.0f, 0.82f, 0.96f}, { 22.0f, 0.72f, 0.44f}, true,  false, false}, // C3 (HP): Classic John Byrne Brown & Tan!
+        {"NOIR",     { 38.0f, 0.82f, 0.96f}, {220.0f, 0.14f, 0.22f}, true,  false, false}, // C4 (LK): Tan & Jet Black boots/gloves/mask!
+        {"VIOLET",   { 38.0f, 0.82f, 0.96f}, {278.0f, 0.88f, 0.56f}, true,  false, false}, // C5 (MK): Tan & Royal Purple boots/gloves/mask!
+        {"CRIMSON",  { 44.0f, 0.92f, 1.00f}, {356.0f, 1.05f, 0.62f}, true,  false, false}, // C6 (HK): Gold & Deep Crimson boots/gloves/mask!
     }},
     // 0x02: Cyclops (P1 = Blue suit + Yellow trunks/boots/visor)
     {{
