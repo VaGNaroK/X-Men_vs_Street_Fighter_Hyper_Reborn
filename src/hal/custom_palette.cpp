@@ -122,12 +122,12 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
         {"VIOLET", {278.0f, 0.72f, 0.62f}, {278.0f, 0.82f, 0.56f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.14f, 0.68f}},
     }},
-    // 0x0A: Sabretooth
+    // 0x0A: Sabretooth (secondary [11..13] chest/hands/shoulders have darker base v=0.40..0.73, so lift val_scale!)
     {{
-        {"BROWN",  { 38.0f, 0.78f, 0.94f}, { 22.0f, 0.72f, 0.44f}},
-        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.16f, 0.28f}},
-        {"VIOLET", {278.0f, 0.78f, 0.62f}, {278.0f, 0.85f, 0.48f}},
-        {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.14f, 0.64f}},
+        {"BROWN",  { 38.0f, 0.78f, 0.94f}, { 22.0f, 0.72f, 0.76f}},
+        {"NOIR",   {220.0f, 0.14f, 0.38f}, {220.0f, 0.14f, 0.56f}},
+        {"VIOLET", {278.0f, 0.76f, 0.84f}, {278.0f, 0.80f, 0.78f}},
+        {"SILVER", {215.0f, 0.12f, 0.90f}, {215.0f, 0.12f, 0.86f}},
     }},
     // 0x0C: Juggernaut
     {{
