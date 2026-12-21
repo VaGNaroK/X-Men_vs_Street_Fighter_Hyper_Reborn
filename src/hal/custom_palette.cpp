@@ -65,7 +65,7 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
         {"BROWN",    { 38.0f, 0.82f, 0.96f}, { 22.0f, 0.72f, 0.44f}, true,  false, false}, // C3 (HP): Classic John Byrne Brown & Tan!
         {"NOIR",     { 38.0f, 0.82f, 0.96f}, {220.0f, 0.14f, 0.22f}, true,  false, false}, // C4 (LK): Tan & Jet Black boots/gloves/mask!
         {"VIOLET",   { 38.0f, 0.82f, 0.96f}, {278.0f, 0.88f, 0.56f}, true,  false, false}, // C5 (MK): Tan & Royal Purple boots/gloves/mask!
-        {"CRIMSON",  { 44.0f, 0.92f, 1.00f}, {356.0f, 1.05f, 0.62f}, true,  false, false}, // C6 (HK): Gold & Deep Crimson boots/gloves/mask!
+        {"SILVER",   { 38.0f, 0.82f, 0.96f}, {215.0f, 0.12f, 0.88f}, true,  false, false}, // C6 (HK): Tan & Metallic Silver-Gray boots/gloves/mask!
     }},
     // 0x02: Cyclops (P1 = Blue suit + Yellow trunks/boots/visor)
     {{
