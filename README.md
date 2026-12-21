@@ -1,8 +1,8 @@
-# X-Men vs. Street Fighter: Hyper Reborn `v0.2.0-alpha.10`
+# X-Men vs. Street Fighter: Hyper Reborn `v0.2.0-alpha.11`
 
 **🇧🇷 Português** | [🇺🇸 English](README.en.md)
 
-> **Status Alpha (`v0.2.0-alpha.10`):** Este projeto está atualmente em fase **Alpha** — 100% jogável de ponta a ponta, em evolução ativa e aberto para testes e relatos de bugs da comunidade! Use o botão **"Reportar Bug (GitHub)"** dentro do Launcher (ou abra uma [Issue no GitHub](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) para reportar qualquer problema de gameplay, visual ou de plataforma.
+> **Status Alpha (`v0.2.0-alpha.11`):** Este projeto está atualmente em fase **Alpha** — 100% jogável de ponta a ponta, em evolução ativa e aberto para testes e relatos de bugs da comunidade! Use o botão **"Reportar Bug (GitHub)"** dentro do Launcher (ou abra uma [Issue no GitHub](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) para reportar qualquer problema de gameplay, visual ou de plataforma.
 
 Um **Port Nativo Clean-Room em C++20 e Motor de Recompilação Estática** para *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961004`), expandido com **times 3v3 estilo Marvel vs. Capcom 2**, **Dash Aéreo Universal**, **Parry de Street Fighter III: 3rd Strike**, **Modo Treino Pro**, **Personagens Secretos**, **Widescreen e shaders CRT**, **Toolkit Visual de Depuração**, **Launcher Gráfico Clean-Room** e **determinismo GGPO Rollback 100% bit-exact**.
 
@@ -24,8 +24,10 @@ Um **Port Nativo Clean-Room em C++20 e Motor de Recompilação Estática** para 
   - **Assists Assinatura:** `LK+MK` (Assist 1) e `MK+HK` (Assist 2) usando os golpes Variable Counter oficiais de cada personagem.
   - **Tag Manual Direto e Macros:** Toque rápido em `LB`/`LT` = `3P` Dash / `3K` Super Jump (com Tri-Dash aéreo em 0 frames); segurar `LB`/`LT` (`≥ 12f`) = Tag direto para `A1`/`A2`.
   - **Especial Triplo / Duplo (Team Hyper Combo):** Pressione `LB+LT` com 2 ou 3 barras de Super para disparar Hyper Combos sincronizados com **Cut-In 3-em-1 em painéis diagonais estilo HQ** dentro da barra laranja única de `64px` da Capcom.
-  - **HUD Arcade 3v3 Nativo e Tela de Seleção:** Renderiza a 3ª barra de vida (paralelogramo inclinado idêntico ao da Capcom + fundo cinza segmentado no vazio/KO), mini-retratos diagonais estilo raio com prioridade de camada OBJ (lutadores e combos aéreos passam na frente do HUD) e 3 cards visuais do time na seleção de personagem.
-- **Dash Aéreo Universal (`--air-dash off|2way|8way`):** Dash aéreo opcional para personagens sem dash aéreo nativo. O **padrão do Launcher é `8-Way MvC2`** (8 direções, como no MvC2: `PP + direção` ou `LB + direção` sem disparar soco acidental, ou toque na direção), com cancelamento em ataque aéreo e linhas de vento projetadas atrás do lutador. `2-Way (F/B)` (só frente e trás) é a alternativa. O runtime também usa `8-Way` por padrão; para o Arcade puro use `--air-dash off`. Storm, Rogue, Magneto, Chun-Li, M. Bison e Zero Chun-Li permanecem 100% originais.
+  - **HUD Arcade 3v3 Nativo e Tela de Seleção:** Renderiza a 3ª barra de vida (paralelogramo inclinado idêntico ao da Capcom + fundo cinza segmentado no vazio/KO), o 2º raio azul alinhado diretamente ao 3º lutador (Assist 2) com prioridade de camada OBJ, **3 lutadores em pé simultaneamente** na lateral e 3 cards ao vivo no topo durante a seleção de time.
+- **Dash Aéreo Universal (`8-Way MvC2`, `--air-dash 8way|off`):** Dash aéreo em 8 direções estilo Magneto/Storm para personagens sem dash aéreo nativo (`PP + direção` ou `LB + direção` sem disparar soco acidental), com cancelamento imediato de golpes aéreos para combos aéreos, pushbox aérea anti-atravessamento e linhas de vento projetadas atrás do lutador. Ativo por padrão (`8-Way MvC2`); para o Arcade puro use `--air-dash off`. Storm, Rogue, Magneto, Chun-Li, M. Bison e Zero Chun-Li permanecem 100% originais.
+- **Seletor de Fase Clean-Room (`Spec 024`):** Escolha qualquer uma das **11 fases nativas** (`00: APOCALYPSE` até `10: MALL MAYHEM`) ou `AUTO (ARCADE)` diretamente no Menu de Pausa (`SELETOR FASE`, salvo em `xmvsf_config.ini`).
+- **Cores Personalizadas nos 6 Botões (`Spec 023`):** **6 cores independentes por lutador** (`LP`, `MP`, `HP` Brown, `LK` Noir, `MK` Violet, `HK` Silver) com preview ao vivo via `LB`/`LT` na seleção de personagens, preservando 100% da pele, olhos e contornos originais da Capcom.
 - **Sistema de Parry SF3: 3rd Strike:** Toque para Frente (Alto/Médio/Aéreo) ou Baixo (Baixo) para parries precisos com faísca azul, hitstop e ganho de barra (`Clássico`, `Fácil` ou `Desligado`).
 - **Personagens Secretos:** Acesso a **Zero Chun-Li** (`ESQUERDA` no Akuma) e **Shadow** (`DIREITA` no Akuma, com silhueta escura e visor brilhante) direto na grade de seleção nativa.
 - **Modo Treino Pro:** Tempo infinito e regeneração de vida do P2, **Visualizador de Hitboxes/Hurtboxes/Pushboxes**, **Histórico de Inputs**, **HUD de Frame Data** (Startup / Active / Vantagem) e **Gravação/Loop do Dummy P2** (`F9` / `F10`).
@@ -56,8 +58,10 @@ Todos os sistemas principais estão documentados em [`specs/`](specs/):
 | `011-training-mode-pro` | Visualizador de hitboxes, histórico de inputs, HUD de frame data e gravação/loop do P2 |
 | `012-native-3v3-hud` | 3ª barra de vida nativa no framebuffer CPS-2 e mini-retratos diagonais da ROM |
 | `013-memory-patch-debug` | Patches declarativos de RAM, watches, toggles de camada PPU, inspetor OBJ, viewers de tile/paleta e captura PPM+JSON |
-| `014-universal-air-dash` | Dash Aéreo Universal `8-Way` (padrão do Launcher) / `2-Way` com exclusão de nativos, restauração de gravidade e snapshot GGPO |
+| `014-universal-air-dash` | Dash Aéreo Universal `8-Way MvC2` estilo Magneto/Storm com cancelamento aéreo, pushbox aérea, exclusão de nativos e snapshot GGPO |
 | `015-user-launcher` | Launcher Gráfico Clean-Room em CustomTkinter + empacotamento portátil Linux `.AppImage` e Windows `.exe` |
+| `023-custom-character-colors` | Sistema de 6 cores independentes por lutador (LP..HK) com máscaras de roupa exatas e preview ao vivo via `LB`/`LT` |
+| `024-stage-select` | Seletor de Fase Clean-Room para todas as 11 fases nativas (`0x00FF5113`) via Menu de Pausa e `xmvsf_config.ini` |
 
 ---
 
@@ -99,11 +103,11 @@ cmake --build build
 ### 6. Gerar Distribuições Portáteis Clean-Room (Releases Alpha)
 As compilações portáteis usam `-DXMVSF_ENABLE_RECOMP=OFF` e contêm **zero** ROMs, chaves ou código C++ gerado da Capcom:
 ```bash
-# Linux x86_64 AppImage -> dist/XMVSF-Hyper-Reborn-v0.2.0-alpha.10-x86_64.AppImage
+# Linux x86_64 AppImage -> dist/XMVSF-Hyper-Reborn-v0.2.0-alpha.11-x86_64.AppImage
 ./packaging/build_appimage.sh
 ```
 ```powershell
-# Windows x64 Portátil (.exe) -> dist\XMVSF-Hyper-Reborn-v0.2.0-alpha.10-win64-portable.zip
+# Windows x64 Portátil (.exe) -> dist\XMVSF-Hyper-Reborn-v0.2.0-alpha.11-win64-portable.zip
 .\packaging\build_windows_portable.ps1
 ```
 Os builds automáticos no **GitHub Actions** para **Linux `.AppImage`** e **Windows Portátil `.exe`** estão configurados em [`.github/workflows/release.yml`](.github/workflows/release.yml).

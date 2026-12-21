@@ -5,6 +5,30 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.11] — 2026-12-21
+
+### Adicionado
+- **Seletor de Fase Clean-Room (`Spec 024`) (`include/xmvsf/hal/overlay_menu.hpp`, `src/hal/overlay_menu.cpp`, `src/runtime/main.cpp`, `specs/024-stage-select/spec.md`):**
+  - Nova opção **`SELETOR FASE` / `STAGE SELECT`** no Menu de Pausa (`TAB` / segurar `START` 2s), persistida em `xmvsf_config.ini` (`stage_select=auto|0..10`), permitindo escolher qualquer uma das **11 fases nativas da ROM Euro `961004`** (`00: APOCALYPSE` até `10: MALL MAYHEM`) ou manter `AUTO (ARCADE)`.
+  - Escreve diretamente no endereço oficial verificado **`0x00FF5113` (`-$2EED(A5)`)** antes da carga da luta para que o motor nativo da Capcom inicialize 100% dos tiles, paletas, paralaxe, altura do chão e trilha QSound da fase — com determinismo GGPO Rollback automático (zero campos extras em `FullMachineState`).
+- **Exibição Simultânea dos 3 Lutadores na Tela de Seleção 3v3 (`include/xmvsf/hal/mvc2_team_system.hpp`, `src/hal/mvc2_team_system.cpp`):**
+  - Captura os sprites OBJ nativos + paleta final (incluindo **Cores Customizadas** e **Shadow**) do 2º e 3º lutadores escolhidos e os compõe em formação escalonada de **3 lutadores em pé juntos** nas laterais (P1 esquerda / P2 direita), com prioridade nativa à frente do losango da grade 4×5 (`live_pal[232..235]`).
+  - **Card `#3` ao vivo no topo (`[1] [2] [3]`):** exibe em tempo real o retrato oficial do 3º personagem sob o cursor durante `PICK 3RD!`.
+
+### Melhorado
+- **HUD de Batalha 3v3 Mais Limpo e Alinhado (`src/hal/mvc2_team_system.cpp`):**
+  - O **2º raio azul (`y = 39..56`)** agora exibe diretamente o **3º lutador (Assist 2)** alinhado ao lado da **própria barra de vida e nome dele** (`y = 48..54`), removendo o 3º raio órfão que ficava abaixo sem barra na frente.
+- **Documentação (`README.md`, `README.en.md`):**
+  - Removida referência antiga ao modo `2-Way` no Dash Aéreo Universal (consolidado em **`8-Way MvC2`** estilo Magneto/Storm) e adicionadas as Specs `023` (Cores 6 Botões) e `024` (Seletor de Fase).
+
+### Corrigido
+- **Preview de Cores ao Vivo (`LB`/`LT`) no 2º e 3º Personagem (`src/hal/custom_palette.cpp`, `src/hal/secret_roster.cpp`):**
+  - Corrigido o índice de paleta OBJ no Character Select seguindo exatamente a rotina da Capcom (`04B77A..04B7B2`): Pick #2/#3 usa **pal `13`** (ou **`14`** quando o Pick #1 é Wolverine) para P1 e **pal `16`** (ou **`17`**) para P2 — eliminando a alteração acidental nos retratos da grade (`pal 18` Sabretooth / `pal 21` Zangief) e fazendo a troca em tempo real funcionar em todos os slots.
+- **Enquadramento do Retrato do Ken na Grade 4×5 (`src/hal/secret_roster.cpp`):**
+  - Ajustado o retrato do **Ken** no canto inferior direito (`+4 px`, `104%`) para manter o braço erguido visível e alinhado rente à borda diagonal direita da célula.
+
+---
+
 ## [v0.2.0-alpha.10] — 2026-12-20
 
 ### Adicionado

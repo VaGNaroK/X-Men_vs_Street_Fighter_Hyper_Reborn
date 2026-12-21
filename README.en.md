@@ -1,8 +1,8 @@
-# X-Men vs. Street Fighter: Hyper Reborn `v0.2.0-alpha.10`
+# X-Men vs. Street Fighter: Hyper Reborn `v0.2.0-alpha.11`
 
 [🇧🇷 Português](README.md) | **🇺🇸 English**
 
-> **Alpha Status (`v0.2.0-alpha.10`):** This project is currently in **Alpha** — fully playable end-to-end, actively evolving, and open for community testing and bug reports! Use the **"Reportar Bug (GitHub)"** button inside the Launcher (or open a [GitHub Issue](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) to report any gameplay, visual, or platform issues.
+> **Alpha Status (`v0.2.0-alpha.11`):** This project is currently in **Alpha** — fully playable end-to-end, actively evolving, and open for community testing and bug reports! Use the **"Reportar Bug (GitHub)"** button inside the Launcher (or open a [GitHub Issue](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) to report any gameplay, visual, or platform issues.
 
 A **Clean-Room Native C++20 PC Port & Static Recompilation Engine** for *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961004`), expanded with **Marvel vs. Capcom 2–style 3v3 teams**, **Universal Air Dash**, **Street Fighter III: 3rd Strike Parry**, **Training Mode Pro**, **Secret Roster**, **Widescreen & CRT shaders**, **Visual Debug Toolkit**, **Clean-Room GUI Launcher**, and **100% bit-exact GGPO Rollback determinism**.
 
@@ -24,8 +24,10 @@ A **Clean-Room Native C++20 PC Port & Static Recompilation Engine** for *X-Men v
   - **Signature Assists:** `LK+MK` (Assist 1) and `MK+HK` (Assist 2) using Capcom's verified per-character Variable Counter moves.
   - **Direct Manual Tag-In & Macros:** Quick tap `LB`/`LT` = `3P` Dash / `3K` Super Jump (with 0-frame airborne `LB` Tri-Dash); hold `LB`/`LT` (`≥ 12f`) = Direct Tag-In to `A1`/`A2`.
   - **2- & 3-Character Team Hyper Combo:** Press `LB+LT` with 2 or 3 Super Stocks to unleash synchronized multi-character Hyper Combos with a **3-in-1 diagonal comic-book Super Flash Cut-In** inside Capcom's single `64px` orange bar.
-  - **Native 3v3 Arcade HUD & Character Select:** Renders the 3rd life bar (matching Capcom's slanted parallelogram + segmented gray KO/empty track), authentic 45° lightning-slash ROM mini-portraits with native OBJ layer priority, and 3-slot visual team cards on Character Select.
-- **Universal Air Dash (`--air-dash off|2way|8way`):** Optional air dash for fighters without a native air dash. The **Launcher default is `8-Way MvC2`** (8 directions, MvC2 style: `PP + dir` or `LB + dir` with punch suppression, or a directional tap), with attack-cancel and wind-line VFX trailing the fighter. `2-Way (F/B)` (forward and back only) is the alternative. The runtime also defaults to `8-Way`; for pure Arcade use `--air-dash off`. Storm, Rogue, Magneto, Chun-Li, M. Bison, and Zero Chun-Li remain 100% untouched.
+  - **Native 3v3 Arcade HUD & Character Select:** Renders the 3rd life bar (matching Capcom's slanted parallelogram + segmented gray KO/empty track), the 2nd lightning-slash portrait aligned directly beside Assist 2's bar with native OBJ priority, **all 3 standing fighters simultaneously** on Character Select, and live 3-slot team cards at the top.
+- **Universal Air Dash (`8-Way MvC2`, `--air-dash 8way|off`):** Optional 8-directional Magneto/Storm-style air dash for fighters without a native air dash (`PP + dir` or `LB + dir` with punch suppression), featuring immediate air-normal cancel into aerial combos, anti-phase aerial pushbox, and trailing wind-line VFX. Defaults to `8-Way MvC2`; for pure Arcade use `--air-dash off`. Storm, Rogue, Magneto, Chun-Li, M. Bison, and Zero Chun-Li remain 100% untouched.
+- **Clean-Room Stage Select (`Spec 024`):** Pick any of the **11 native CPS-2 stages** (`00: APOCALYPSE` through `10: MALL MAYHEM`) or `AUTO (ARCADE)` from the Pause Menu (`STAGE SELECT`, persisted in `xmvsf_config.ini`).
+- **6-Button Custom Character Colors (`Spec 023`):** **6 independent palettes per fighter** (`LP`, `MP`, `HP` Brown, `LK` Noir, `MK` Violet, `HK` Silver) with live `LB`/`LT` preview on Character Select, keeping 100% of original Capcom skin, eyes, and outlines untouched.
 - **SF3: 3rd Strike Parry System:** Tap Forward (High/Mid/Air) or Down (Low) for authentic frame-accurate parries with blue spark VFX, hitstop, and meter gain (`Classic`, `Easy`, or `Off`).
 - **Secret Roster:** Access **Zero Chun-Li** (`LEFT` on Akuma) and **Shadow** (`RIGHT` on Akuma, with obsidian silhouette & glowing visor palette overrides) directly on the native character select grid.
 - **Training Mode Pro:** Infinite timer & P2 HP refill, live **Hitbox/Hurtbox/Pushbox Viewer**, **Input History**, **Frame Data HUD** (Startup / Active / Frame Advantage), and **P2 Dummy Record & Loop** (`F9` / `F10`).
@@ -56,8 +58,10 @@ All major systems are documented under [`specs/`](specs/):
 | `011-training-mode-pro` | Hitbox viewer, input history, frame data HUD, P2 dummy record/playback |
 | `012-native-3v3-hud` | Native CPS-2 framebuffer 3rd life bar & 45° lightning-slash ROM mini-portraits |
 | `013-memory-patch-debug` | Declarative RAM patches, watches, PPU layer toggles, OBJ inspector, tile/palette viewers & PPM+JSON capture |
-| `014-universal-air-dash` | Optional Universal Air Dash, 8-Way (Launcher default) / 2-Way, with native exclusion list, gravity restore & GGPO snapshot |
+| `014-universal-air-dash` | Optional Universal Air Dash (`8-Way MvC2`), Magneto/Storm-style air-normal cancel, aerial pushbox, native exclusion list & GGPO snapshot |
 | `015-user-launcher` | Clean-Room CustomTkinter GUI Launcher + Linux `.AppImage` & Windows Portable `.exe` packaging |
+| `023-custom-character-colors` | 6-Button Custom Character Colors (LP..HK) with hardware-verified clothing masks & live `LB`/`LT` preview |
+| `024-stage-select` | Clean-Room Stage Select for all 11 native stages (`0x00FF5113`) via Pause Menu & `xmvsf_config.ini` |
 
 ---
 
@@ -99,11 +103,11 @@ cmake --build build
 ### 6. Build Clean-Room Portable Distributions (Alpha Releases)
 Portable builds compile with `-DXMVSF_ENABLE_RECOMP=OFF` and contain **zero** Capcom ROMs, keys, or generated C++:
 ```bash
-# Linux x86_64 AppImage -> dist/XMVSF-Hyper-Reborn-v0.2.0-alpha.10-x86_64.AppImage
+# Linux x86_64 AppImage -> dist/XMVSF-Hyper-Reborn-v0.2.0-alpha.11-x86_64.AppImage
 ./packaging/build_appimage.sh
 ```
 ```powershell
-# Windows x64 Portable (.exe) -> dist\XMVSF-Hyper-Reborn-v0.2.0-alpha.10-win64-portable.zip
+# Windows x64 Portable (.exe) -> dist\XMVSF-Hyper-Reborn-v0.2.0-alpha.11-win64-portable.zip
 .\packaging\build_windows_portable.ps1
 ```
 Automated **GitHub Actions** builds for both **Linux `.AppImage`** and **Windows Portable `.exe`** are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml).
