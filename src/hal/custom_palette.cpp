@@ -38,154 +38,160 @@ constexpr std::array<u32, 4> kFighterObjPalStart = {12u, 15u, 18u, 21u};
 }
 
 // ============================================================================
-// Perceptual HSV Color-Theme Remapper (100% Clean-Room C++20)
-// Preserves dark outlines, white eye glints, natural skin tones (unless themed),
-// and smooth CPS-2 shading ramps!
+// Dual-Region Perceptual HSV Color-Theme Remapper (100% Clean-Room C++20)
+// Independently remaps Primary costume vs Secondary (blue/cool) costume regions
+// while preserving dark outlines, white eye/claw glints, red belt accents,
+// and 100% clean natural skin ramps (no arm-shadow speckling!).
 // ============================================================================
-struct ThemeSpec {
-    const char* name;
-    float hue_shift_deg;   // Additive hue shift for costume pixels (if target_hue < 0)
-    float target_hue_deg;  // >= 0: pull primary costume pixels toward this hue
-    float sat_scale;       // Saturation multiplier for costume pixels
-    float val_scale;       // Value/brightness multiplier for costume pixels
-    bool  recolor_neutral; // Also tint white/gray gi/armor (e.g. Ryu/Ken/Storm/Juggernaut)
-    bool  dark_skin;       // Slight tan/obsidian tint for Evil/Shin/Obsidian themes
+struct RegionTarget {
+    float hue_deg;   // < 0 = keep original hue
+    float sat_scale; // saturation multiplier (or target sat when from neutral)
+    float val_scale; // brightness multiplier
 };
 
-// 4 curated extra themes (C3, C4, C5, C6) per character (all 19 slots 0x00..0x24)
+struct ThemeSpec {
+    const char*  name;
+    RegionTarget primary;         // Main warm/bright costume (e.g. Wolverine yellow, Ken red, Ryu gi)
+    RegionTarget secondary;       // Cool/blue/dark trim (e.g. Wolverine blue boots/gloves, Cyclops blue)
+    bool         keep_red_accent; // Preserve bright crimson belt/visor/headband accents
+    bool         recolor_neutral; // Also tint white/gray gi/armor (Ryu, Storm, Akuma, Juggernaut)
+    bool         dark_skin;       // Slight dark/metallic skin tint (Evil Ryu / Death / Mech Zangief)
+};
+
+// 4 curated dual-region themes (C3, C4, C5, C6) per character (all 19 slots 0x00..0x24)
 constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlots> kCharThemes = {{
-    // 0x00: Wolverine
+    // 0x00: Wolverine (P1 = Yellow suit + Blue boots/gloves/briefs + Red belt)
     {{
-        {"BROWN",   -24.0f,  26.0f, 0.92f, 0.88f, false, false}, // C3: Classic Brown & Tan
-        {"X-FORCE",   0.0f, 215.0f, 0.22f, 0.72f, true,  false}, // C4: X-Force Stealth Gray/Black
-        {"CRIMSON", 150.0f,   4.0f, 1.15f, 0.96f, false, false}, // C5: Crimson Rage
-        {"HYPER",    75.0f,  48.0f, 1.25f, 1.08f, false, false}, // C6: Hyper Gold
+        {"BROWN",    { 38.0f, 0.82f, 0.96f}, { 22.0f, 0.72f, 0.44f}, true,  false, false}, // C3: Classic John Byrne Brown & Tan!
+        {"X-FORCE",  {215.0f, 0.14f, 0.76f}, {220.0f, 0.18f, 0.24f}, true,  false, false}, // C4: X-Force Silver-Gray & Jet Black!
+        {"CRIMSON",  {  4.0f, 1.12f, 0.94f}, {225.0f, 0.20f, 0.28f}, false, false, false}, // C5: Crimson & Obsidian
+        {"HYPER",    { 46.0f, 1.20f, 1.06f}, {275.0f, 0.85f, 0.56f}, true,  false, false}, // C6: Hyper Gold & Royal Purple
     }},
-    // 0x02: Cyclops
+    // 0x02: Cyclops (P1 = Blue suit + Yellow trunks/boots/visor)
     {{
-        {"X-FACTOR",165.0f, 210.0f, 0.85f, 0.95f, true,  false}, // C3: X-Factor White/Blue
-        {"DARK",    -20.0f, 255.0f, 0.55f, 0.68f, false, false}, // C4: Phoenix Five Obsidian
-        {"CRIMSON", 145.0f,   2.0f, 1.15f, 0.95f, false, false}, // C5: Ruby Quartz Red
-        {"EMERALD", -95.0f, 145.0f, 1.05f, 0.96f, false, false}, // C6: Emerald Visor
+        {"X-FACTOR", {212.0f, 0.88f, 0.92f}, {210.0f, 0.10f, 1.14f}, true,  false, false}, // C3: Classic White/Blue X-Factor
+        {"PHOENIX",  { 44.0f, 1.15f, 1.02f}, {235.0f, 0.24f, 0.28f}, true,  false, false}, // C4: Dark Suit & Gold Trim
+        {"CRIMSON",  { 46.0f, 1.15f, 1.02f}, {356.0f, 1.12f, 0.90f}, true,  false, false}, // C5: Ruby Red & Gold
+        {"EMERALD",  { 48.0f, 1.10f, 1.00f}, {145.0f, 1.05f, 0.92f}, true,  false, false}, // C6: Emerald & Gold
     }},
-    // 0x04: Storm
+    // 0x04: Storm (P1 = White/Silver suit + Gold trim)
     {{
-        {"CLASSIC",   0.0f, 235.0f, 0.35f, 0.52f, true,  false}, // C3: Classic Black Suit
-        {"GOLD",      0.0f,  44.0f, 1.15f, 1.02f, true,  false}, // C4: Golden Goddess
-        {"CRIMSON",   0.0f, 352.0f, 1.10f, 0.92f, true,  false}, // C5: Blood Moon
-        {"SAPPHIRE",  0.0f, 205.0f, 1.15f, 0.98f, true,  false}, // C6: Electric Sapphire
+        {"CLASSIC",  { 45.0f, 1.15f, 1.02f}, {235.0f, 0.24f, 0.30f}, false, true,  false}, // C3: Classic Black Suit & Gold
+        {"GOLD",     { 44.0f, 1.15f, 1.02f}, { 40.0f, 0.95f, 0.96f}, false, true,  false}, // C4: Golden Goddess
+        {"CRIMSON",  { 46.0f, 1.10f, 1.00f}, {354.0f, 1.05f, 0.84f}, false, true,  false}, // C5: Blood Moon Crimson
+        {"SAPPHIRE", { 46.0f, 1.10f, 1.00f}, {208.0f, 1.08f, 0.94f}, false, true,  false}, // C6: Electric Sapphire
     }},
-    // 0x06: Rogue
+    // 0x06: Rogue (P1 = Yellow suit + Green gloves/boots/headband + Brown jacket)
     {{
-        {"X-TREME",   0.0f, 355.0f, 1.15f, 0.94f, false, false}, // C3: Crimson & Black
-        {"SAPPHIRE", 95.0f, 208.0f, 1.12f, 0.98f, false, false}, // C4: Ice Blue
-        {"VIOLET",  175.0f, 278.0f, 1.10f, 0.94f, false, false}, // C5: Royal Violet
-        {"STEALTH",   0.0f, 220.0f, 0.28f, 0.68f, false, false}, // C6: Stealth Obsidian
+        {"X-TREME",  {355.0f, 1.12f, 0.92f}, {230.0f, 0.22f, 0.32f}, false, false, false}, // C3: Crimson & Black
+        {"SAPPHIRE", {205.0f, 0.16f, 1.06f}, {210.0f, 1.10f, 0.94f}, false, false, false}, // C4: Ice White & Blue
+        {"VIOLET",   { 46.0f, 1.05f, 0.98f}, {278.0f, 1.08f, 0.88f}, false, false, false}, // C5: Royal Violet & Gold
+        {"STEALTH",  {220.0f, 0.18f, 0.72f}, {235.0f, 0.24f, 0.28f}, false, false, false}, // C6: Stealth Silver & Black
     }},
-    // 0x08: Gambit
+    // 0x08: Gambit (P1 = Brown coat + Magenta/Blue armor)
     {{
-        {"SILVER",    0.0f, 205.0f, 0.45f, 1.04f, false, false}, // C3: Silver Trenchcoat
-        {"CRIMSON", -95.0f, 352.0f, 1.15f, 0.95f, false, false}, // C4: Red Ace
-        {"DEATH",     0.0f, 240.0f, 0.25f, 0.56f, true,  true }, // C5: Horseman of Death
-        {"EMERALD",  70.0f, 142.0f, 1.10f, 0.95f, false, false}, // C6: Emerald Cajun
+        {"SILVER",   {210.0f, 0.16f, 0.98f}, {212.0f, 1.05f, 0.92f}, false, false, false}, // C3: Silver Coat & Blue
+        {"CRIMSON",  {230.0f, 0.22f, 0.34f}, {354.0f, 1.14f, 0.94f}, false, false, false}, // C4: Black Coat & Red Ace
+        {"DEATH",    {235.0f, 0.18f, 0.30f}, {210.0f, 0.20f, 0.68f}, false, true,  true }, // C5: Horseman of Death
+        {"EMERALD",  { 32.0f, 0.75f, 0.78f}, {142.0f, 1.08f, 0.92f}, false, false, false}, // C6: Emerald Cajun
     }},
-    // 0x0A: Sabretooth
+    // 0x0A: Sabretooth (P1 = Yellow/Orange suit + Brown stripes + White fur)
     {{
-        {"SNOW",      0.0f, 205.0f, 0.22f, 1.10f, true,  false}, // C3: Arctic White Fur
-        {"BLOOD",   -22.0f,   2.0f, 1.20f, 0.92f, false, false}, // C4: Crimson Feral
-        {"SHADOW",    0.0f, 245.0f, 0.42f, 0.60f, false, false}, // C5: Night Stalker
-        {"EMERALD", 105.0f, 138.0f, 1.05f, 0.94f, false, false}, // C6: Wild Jungle
+        {"SNOW",     {205.0f, 0.14f, 1.06f}, {215.0f, 0.22f, 0.50f}, false, false, false}, // C3: Arctic White & Slate
+        {"BLOOD",    {  2.0f, 1.15f, 0.90f}, {230.0f, 0.22f, 0.30f}, false, false, false}, // C4: Crimson & Black
+        {"SHADOW",   {245.0f, 0.34f, 0.44f}, {260.0f, 0.42f, 0.28f}, false, false, false}, // C5: Night Stalker
+        {"EMERALD",  {138.0f, 1.02f, 0.90f}, { 36.0f, 0.85f, 0.56f}, false, false, false}, // C6: Wild Jungle
     }},
-    // 0x0C: Juggernaut
+    // 0x0C: Juggernaut (P1 = Brown/Crimson armor)
     {{
-        {"STEEL",     0.0f, 210.0f, 0.20f, 0.92f, true,  false}, // C3: Colossus Steel
-        {"GOLD",     28.0f,  44.0f, 1.18f, 1.04f, false, false}, // C4: Kuurth Gold
-        {"OBSIDIAN",  0.0f, 255.0f, 0.40f, 0.54f, false, false}, // C5: Cyttorak Obsidian
-        {"EMERALD", 120.0f, 136.0f, 1.08f, 0.92f, false, false}, // C6: Gamma Titan
+        {"STEEL",    {210.0f, 0.16f, 0.90f}, {215.0f, 0.22f, 0.62f}, false, true,  false}, // C3: Colossus Steel
+        {"GOLD",     { 44.0f, 1.16f, 1.02f}, { 28.0f, 0.95f, 0.72f}, false, false, false}, // C4: Kuurth Gold
+        {"OBSIDIAN", {245.0f, 0.32f, 0.38f}, {356.0f, 1.10f, 0.82f}, true,  false, false}, // C5: Cyttorak Obsidian
+        {"EMERALD",  {136.0f, 1.06f, 0.88f}, {148.0f, 0.90f, 0.56f}, false, false, false}, // C6: Gamma Titan
     }},
-    // 0x0E: Magneto
+    // 0x0E: Magneto (P1 = Red armor + Purple cape/helmet)
     {{
-        {"BLACK",     0.0f, 245.0f, 0.30f, 0.56f, true,  false}, // C3: Marvel NOW Black
-        {"WHITE",     0.0f, 205.0f, 0.16f, 1.14f, true,  false}, // C4: Krakoa White
-        {"ROYAL",   -95.0f, 212.0f, 1.15f, 0.98f, false, false}, // C5: Electric Sapphire
-        {"GOLD",     55.0f,  46.0f, 1.20f, 1.04f, false, false}, // C6: Master of Magnetism Gold
+        {"BLACK",    {235.0f, 0.18f, 0.34f}, {215.0f, 0.16f, 0.62f}, false, true,  false}, // C3: Marvel NOW Black & Silver
+        {"WHITE",    {205.0f, 0.10f, 1.12f}, {210.0f, 0.18f, 0.84f}, false, true,  false}, // C4: Krakoa White
+        {"ROYAL",    {212.0f, 1.12f, 0.96f}, { 44.0f, 1.14f, 1.00f}, false, false, false}, // C5: Sapphire & Gold
+        {"GOLD",     { 46.0f, 1.18f, 1.02f}, {354.0f, 1.12f, 0.86f}, false, false, false}, // C6: Imperial Gold & Crimson
     }},
-    // 0x10: Apocalypse (unused slot)
+    // 0x10: Apocalypse (unused)
     {{
-        {"SILVER",    0.0f, 210.0f, 0.25f, 0.96f, true,  false},
-        {"GOLD",      0.0f,  45.0f, 1.15f, 1.02f, false, false},
-        {"CRIMSON",   0.0f,   2.0f, 1.15f, 0.95f, false, false},
-        {"OBSIDIAN",  0.0f, 250.0f, 0.35f, 0.55f, false, false},
+        {"SILVER",   {210.0f, 0.20f, 0.94f}, {220.0f, 0.22f, 0.56f}, false, true,  false},
+        {"GOLD",     { 45.0f, 1.15f, 1.00f}, { 25.0f, 0.90f, 0.66f}, false, false, false},
+        {"CRIMSON",  {  2.0f, 1.15f, 0.92f}, {235.0f, 0.24f, 0.34f}, false, false, false},
+        {"OBSIDIAN", {250.0f, 0.32f, 0.44f}, {210.0f, 0.20f, 0.72f}, false, false, false},
     }},
-    // 0x12: Ryu
+    // 0x12: Ryu (P1 = White Gi + Red headband/gloves)
     {{
-        {"EVIL",      0.0f, 260.0f, 0.45f, 0.50f, true,  true }, // C3: Evil Ryu (Dark Charcoal Gi)
-        {"SF3 BLUE",  0.0f, 208.0f, 0.82f, 0.96f, true,  false}, // C4: Cyan/Blue Gi
-        {"CRIMSON",   0.0f, 355.0f, 0.95f, 0.92f, true,  false}, // C5: Crimson Gi
-        {"GOLD",      0.0f,  46.0f, 0.88f, 1.02f, true,  false}, // C6: Golden Gi
+        {"EVIL",     {250.0f, 0.28f, 0.38f}, {250.0f, 0.28f, 0.38f}, true,  true,  true }, // C3: Evil Ryu Charcoal Gi + Red Band!
+        {"SF3 BLUE", {210.0f, 0.78f, 0.94f}, {210.0f, 0.78f, 0.94f}, true,  true,  false}, // C4: Cyan/Blue Gi + Red Band
+        {"CRIMSON",  {355.0f, 0.92f, 0.88f}, {355.0f, 0.92f, 0.88f}, false, true,  false}, // C5: Crimson Gi
+        {"GOLD",     { 46.0f, 0.88f, 1.00f}, { 46.0f, 0.88f, 1.00f}, true,  true,  false}, // C6: Golden Gi + Red Band
     }},
-    // 0x14: Ken
+    // 0x14: Ken (P1 = Red Gi + Blonde hair)
     {{
-        {"BLACK",     0.0f, 235.0f, 0.22f, 0.48f, false, false}, // C3: Violent/Black Gi
-        {"WHITE",     0.0f, 205.0f, 0.10f, 1.12f, false, false}, // C4: Classic White Gi
-        {"SAPPHIRE",210.0f, 215.0f, 1.12f, 0.96f, false, false}, // C5: Electric Blue Gi
-        {"EMERALD", 135.0f, 142.0f, 1.08f, 0.94f, false, false}, // C6: Emerald Gi
+        {"BLACK",    {235.0f, 0.18f, 0.34f}, {235.0f, 0.18f, 0.34f}, false, false, false}, // C3: Violent/Black Gi
+        {"WHITE",    {205.0f, 0.08f, 1.12f}, {205.0f, 0.08f, 1.12f}, false, false, false}, // C4: Classic White Gi
+        {"SAPPHIRE", {215.0f, 1.10f, 0.94f}, {215.0f, 1.10f, 0.94f}, false, false, false}, // C5: Electric Blue Gi
+        {"EMERALD",  {142.0f, 1.06f, 0.92f}, {142.0f, 1.06f, 0.92f}, false, false, false}, // C6: Emerald Gi
     }},
-    // 0x16: Chun-Li
+    // 0x16: Chun-Li (P1 = Blue dress + Gold trim + White boots)
     {{
-        {"CRIMSON", 145.0f, 354.0f, 1.15f, 0.96f, false, false}, // C3: Crimson Dragon
-        {"GOLD",   -165.0f,  44.0f, 1.15f, 1.02f, false, false}, // C4: Imperial Gold
-        {"SHADOW",    0.0f, 250.0f, 0.35f, 0.52f, false, false}, // C5: Shadow Lady Black
-        {"EMERALD", -75.0f, 148.0f, 1.10f, 0.96f, false, false}, // C6: Jade Empress
+        {"CRIMSON",  { 44.0f, 1.10f, 1.00f}, {354.0f, 1.14f, 0.94f}, false, false, false}, // C3: Crimson Dress & Gold Trim
+        {"GOLD",     { 46.0f, 1.12f, 1.02f}, { 42.0f, 1.14f, 1.00f}, false, false, false}, // C4: Imperial Gold
+        {"SHADOW",   { 44.0f, 1.05f, 0.98f}, {245.0f, 0.28f, 0.34f}, false, false, false}, // C5: Shadow Lady Black & Gold
+        {"EMERALD",  { 44.0f, 1.10f, 1.00f}, {148.0f, 1.08f, 0.94f}, false, false, false}, // C6: Jade Empress & Gold
     }},
     // 0x18: Dhalsim
     {{
-        {"BLUE",      0.0f, 212.0f, 1.12f, 0.96f, false, false}, // C3: Mystic Blue
-        {"GOLD",      0.0f,  46.0f, 1.18f, 1.04f, false, false}, // C4: Golden Yoga
-        {"VIOLET",    0.0f, 278.0f, 1.10f, 0.94f, false, false}, // C5: Astral Violet
-        {"OBSIDIAN",  0.0f, 240.0f, 0.32f, 0.58f, false, true }, // C6: Dark Ash
+        {"BLUE",     {212.0f, 1.10f, 0.94f}, {212.0f, 1.10f, 0.94f}, false, false, false}, // C3: Mystic Blue
+        {"GOLD",     { 46.0f, 1.16f, 1.02f}, { 46.0f, 1.16f, 1.02f}, false, false, false}, // C4: Golden Yoga
+        {"VIOLET",   {278.0f, 1.08f, 0.92f}, {278.0f, 1.08f, 0.92f}, false, false, false}, // C5: Astral Violet
+        {"OBSIDIAN", {240.0f, 0.26f, 0.48f}, {240.0f, 0.26f, 0.48f}, false, false, true }, // C6: Dark Ash
     }},
-    // 0x1A: Zangief
+    // 0x1A: Zangief (P1 = Red trunks/boots + Gold belt)
     {{
-        {"MECH",      0.0f, 210.0f, 0.18f, 0.88f, true,  true }, // C3: Mech Zangief Steel
-        {"GOLD",     44.0f,  44.0f, 1.18f, 1.04f, false, false}, // C4: Golden Cyclone
-        {"SAPPHIRE",210.0f, 214.0f, 1.12f, 0.96f, false, false}, // C5: Blue Bear
-        {"EMERALD", 135.0f, 142.0f, 1.08f, 0.94f, false, false}, // C6: Emerald Muscle
+        {"MECH",     {210.0f, 0.16f, 0.84f}, {215.0f, 0.20f, 0.60f}, true,  true,  true }, // C3: Mech Zangief Steel!
+        {"GOLD",     { 44.0f, 1.16f, 1.02f}, { 44.0f, 1.16f, 1.02f}, false, false, false}, // C4: Golden Cyclone
+        {"SAPPHIRE", {214.0f, 1.10f, 0.94f}, {214.0f, 1.10f, 0.94f}, false, false, false}, // C5: Blue Bear
+        {"EMERALD",  {142.0f, 1.06f, 0.92f}, {142.0f, 1.06f, 0.92f}, false, false, false}, // C6: Emerald Muscle
     }},
-    // 0x1C: M. Bison
+    // 0x1C: M. Bison (P1 = Red uniform + Silver/Blue armor)
     {{
-        {"WHITE",     0.0f, 210.0f, 0.12f, 1.14f, true,  false}, // C3: Dictator White/Gold
-        {"OBSIDIAN",  0.0f, 255.0f, 0.32f, 0.50f, false, false}, // C4: Psycho Black
-        {"SAPPHIRE",215.0f, 218.0f, 1.15f, 0.96f, false, false}, // C5: Shadaloo Blue
-        {"EMERALD", 135.0f, 144.0f, 1.10f, 0.94f, false, false}, // C6: Venom Green
+        {"WHITE",    {205.0f, 0.10f, 1.12f}, { 44.0f, 1.12f, 1.00f}, false, true,  false}, // C3: Dictator White & Gold
+        {"OBSIDIAN", {245.0f, 0.26f, 0.34f}, {275.0f, 0.85f, 0.72f}, false, false, false}, // C4: Psycho Black & Violet
+        {"SAPPHIRE", {218.0f, 1.12f, 0.94f}, { 44.0f, 1.12f, 1.00f}, false, false, false}, // C5: Shadaloo Blue & Gold
+        {"EMERALD",  {144.0f, 1.08f, 0.92f}, { 44.0f, 1.08f, 0.98f}, false, false, false}, // C6: Venom Green & Gold
     }},
-    // 0x1E: Akuma
+    // 0x1E: Akuma (P1 = Charcoal Gi + Red hair)
     {{
-        {"SHIN",      0.0f, 258.0f, 0.95f, 0.92f, true,  false}, // C3: Shin Akuma Purple
-        {"WHITE",     0.0f, 205.0f, 0.14f, 1.14f, true,  false}, // C4: Cyber/White Gi
-        {"CRIMSON",   0.0f, 355.0f, 1.15f, 0.92f, true,  false}, // C5: Satsui Crimson
-        {"GOLD",      0.0f,  44.0f, 1.15f, 1.02f, true,  false}, // C6: Oni Gold
+        {"SHIN",     {258.0f, 0.88f, 0.86f}, {258.0f, 0.88f, 0.86f}, true,  true,  false}, // C3: Shin Akuma Purple Gi + Red Hair!
+        {"WHITE",    {205.0f, 0.10f, 1.12f}, {205.0f, 0.10f, 1.12f}, true,  true,  false}, // C4: White Gi + Red Hair
+        {"CRIMSON",  {355.0f, 1.12f, 0.88f}, {355.0f, 1.12f, 0.88f}, true,  true,  false}, // C5: Satsui Crimson Gi
+        {"GOLD",     { 44.0f, 1.12f, 1.00f}, { 44.0f, 1.12f, 1.00f}, true,  true,  false}, // C6: Oni Gold Gi
     }},
-    // 0x20: Charlie
+    // 0x20: Charlie (P1 = Yellow vest + Green pants)
     {{
-        {"STEALTH",   0.0f, 225.0f, 0.26f, 0.54f, false, false}, // C3: Spec-Ops Black
-        {"CRIMSON", -50.0f, 354.0f, 1.15f, 0.96f, false, false}, // C4: Red Beret
-        {"SAPPHIRE",165.0f, 212.0f, 1.12f, 0.98f, false, false}, // C5: Air Force Blue
-        {"WHITE",     0.0f, 205.0f, 0.14f, 1.12f, true,  false}, // C6: Arctic Commando
+        {"STEALTH",  {225.0f, 0.20f, 0.36f}, {220.0f, 0.18f, 0.56f}, false, false, false}, // C3: Spec-Ops Black
+        {"CRIMSON",  {354.0f, 1.12f, 0.94f}, {230.0f, 0.22f, 0.34f}, false, false, false}, // C4: Red Vest & Black Pants
+        {"SAPPHIRE", {212.0f, 1.10f, 0.96f}, {225.0f, 0.65f, 0.64f}, false, false, false}, // C5: Air Force Blue
+        {"WHITE",    {205.0f, 0.12f, 1.10f}, {215.0f, 0.22f, 0.56f}, false, true,  false}, // C6: Arctic Commando
     }},
-    // 0x22: Cammy
+    // 0x22: Cammy (P1 = Blue/Green leotard + Red beret)
     {{
-        {"KILLER",    0.0f, 214.0f, 1.12f, 0.96f, false, false}, // C3: Shadaloo Killer Bee Blue
-        {"CRIMSON", 195.0f, 354.0f, 1.15f, 0.95f, false, false}, // C4: Crimson Delta
-        {"STEALTH",   0.0f, 240.0f, 0.25f, 0.54f, false, false}, // C5: Night Ops Black
-        {"GOLD",    -95.0f,  46.0f, 1.15f, 1.02f, false, false}, // C6: Golden Wasp
+        {"KILLER",   { 44.0f, 1.05f, 0.98f}, {214.0f, 1.10f, 0.94f}, true,  false, false}, // C3: Shadaloo Killer Bee Blue
+        {"CRIMSON",  { 44.0f, 1.05f, 0.98f}, {354.0f, 1.12f, 0.92f}, true,  false, false}, // C4: Crimson Delta
+        {"STEALTH",  {210.0f, 0.18f, 0.72f}, {240.0f, 0.22f, 0.32f}, true,  false, false}, // C5: Night Ops Black
+        {"GOLD",     { 46.0f, 1.12f, 1.00f}, { 44.0f, 1.12f, 0.98f}, true,  false, false}, // C6: Golden Wasp
     }},
-    // 0x24: Zero Chun-Li
+    // 0x24: Zero Chun-Li (P1 = Blue jumpsuit + Yellow trim)
     {{
-        {"CRIMSON", 145.0f, 354.0f, 1.15f, 0.96f, false, false}, // C3: Alpha Red
-        {"WHITE",     0.0f, 205.0f, 0.12f, 1.14f, true,  false}, // C4: Alpha White
-        {"GOLD",   -165.0f,  44.0f, 1.15f, 1.02f, false, false}, // C5: Alpha Gold
-        {"OBSIDIAN",  0.0f, 250.0f, 0.32f, 0.54f, false, false}, // C6: Alpha Shadow
+        {"CRIMSON",  { 44.0f, 1.10f, 1.00f}, {354.0f, 1.14f, 0.94f}, false, false, false}, // C3: Alpha Red & Gold
+        {"WHITE",    { 44.0f, 1.10f, 1.00f}, {205.0f, 0.10f, 1.12f}, false, true,  false}, // C4: Alpha White & Gold
+        {"GOLD",     { 46.0f, 1.14f, 1.02f}, { 42.0f, 1.12f, 0.98f}, false, false, false}, // C5: Alpha Gold
+        {"OBSIDIAN", { 44.0f, 1.08f, 0.98f}, {245.0f, 0.26f, 0.34f}, false, false, false}, // C6: Alpha Shadow & Gold
     }},
 }};
 
@@ -229,15 +235,18 @@ void hsv_to_rgb(float h, float s, float v, float& r, float& g, float& b) noexcep
     float h = 0.0f, s = 0.0f, v = 0.0f;
     rgb_to_hsv(r, g, b, h, s, v);
 
-    // Preserve pitch-black outlines & pure white eye glints
+    // 1. Preserve pitch-black outlines & pure white eye/claw glints
     if (v < 0.14f) return src;
-    if (!th.recolor_neutral && s < 0.12f && v > 0.86f) return src;
+    if (!th.recolor_neutral && s < 0.14f && v > 0.78f) return src;
 
-    // Detect natural warm skin tones
-    const bool is_skin = (h >= 10.0f && h <= 42.0f && s >= 0.22f && s <= 0.72f && v >= 0.34f && v <= 0.96f);
+    // 2. Preserve crimson red accents (Wolverine's belt, Ryu's headband, Cyclops's visor, Akuma's hair)
+    const bool is_red_accent = ((h >= 342.0f || h <= 14.0f) && s >= 0.62f && v >= 0.35f);
+    if (th.keep_red_accent && is_red_accent) return src;
+
+    // 3. Clean wide skin ramp detection (covers full highlight -> midtone -> dark arm/face shadow!)
+    const bool is_skin = (h >= 8.0f && h <= 40.0f && s >= 0.18f && s <= 0.86f && v >= 0.20f && v <= 0.98f);
     if (is_skin) {
         if (!th.dark_skin) return src;
-        // Subtle darker/metallic tint for Evil Ryu / Horseman Death / Mech Zangief
         s = std::clamp(s * 0.72f, 0.0f, 1.0f);
         v = std::clamp(v * 0.82f, 0.0f, 1.0f);
         float nr = 0.0f, ng = 0.0f, nb = 0.0f;
@@ -250,12 +259,13 @@ void hsv_to_rgb(float h, float s, float v, float& r, float& g, float& b) noexcep
         };
     }
 
-    // Neutral grays/whites (e.g. Ryu's white gi, Storm's white suit, Akuma's dark gi)
+    // 4. Neutral grays/whites (e.g. Ryu's white gi, Storm's white suit, Akuma's dark gi)
     if (s < 0.16f) {
         if (!th.recolor_neutral) return src;
-        const float nh = (th.target_hue_deg >= 0.0f) ? th.target_hue_deg : h;
-        const float ns = std::clamp(th.sat_scale * 0.65f, 0.0f, 0.95f);
-        const float nv = std::clamp(v * th.val_scale, 0.10f, 1.0f);
+        const RegionTarget& rt = th.primary;
+        const float nh = (rt.hue_deg >= 0.0f) ? rt.hue_deg : h;
+        const float ns = std::clamp(rt.sat_scale * 0.65f, 0.0f, 0.95f);
+        const float nv = std::clamp(v * rt.val_scale, 0.10f, 1.0f);
         float nr = 0.0f, ng = 0.0f, nb = 0.0f;
         hsv_to_rgb(nh, ns, nv, nr, ng, nb);
         return Rgba8{
@@ -266,19 +276,21 @@ void hsv_to_rgb(float h, float s, float v, float& r, float& g, float& b) noexcep
         };
     }
 
-    // Chromatic costume pixels: remap cleanly toward target theme hue while preserving shading ramp
+    // 5. Dual-Region Costume Remapping:
+    //    Cool hues (green/cyan/blue/violet: 100..310 deg) -> Secondary region (e.g. Wolverine's blue boots/gloves/mask!)
+    //    Warm hues (yellow/gold/orange/red: outside 100..310) -> Primary region (e.g. Wolverine's yellow suit!)
+    const bool is_cool_region = (h >= 100.0f && h <= 310.0f);
+    const RegionTarget& rt = is_cool_region ? th.secondary : th.primary;
+
     float nh = h;
-    if (th.target_hue_deg >= 0.0f) {
-        // Blend 85% toward target_hue (preserves subtle secondary accent variation!)
-        float diff = th.target_hue_deg - h;
+    if (rt.hue_deg >= 0.0f) {
+        float diff = rt.hue_deg - h;
         while (diff > 180.0f) diff -= 360.0f;
         while (diff < -180.0f) diff += 360.0f;
-        nh = h + diff * 0.85f;
-    } else {
-        nh = h + th.hue_shift_deg;
+        nh = h + diff * 0.92f;
     }
-    const float ns = std::clamp(s * th.sat_scale, 0.0f, 1.0f);
-    const float nv = std::clamp(v * th.val_scale, 0.12f, 1.0f);
+    const float ns = std::clamp(s * rt.sat_scale, 0.0f, 1.0f);
+    const float nv = std::clamp(v * rt.val_scale, 0.12f, 1.0f);
     float nr = 0.0f, ng = 0.0f, nb = 0.0f;
     hsv_to_rgb(nh, ns, nv, nr, ng, nb);
     return Rgba8{
