@@ -342,7 +342,7 @@ struct SelectPortraitSpec {
         case 0x0002u: return {0x1BA0Bu, 4u, 2u,  5u, {0x1B9CAu, 3u, 1u,   0, -16}, {},  0,  0, 100u}; // Cyclops (exact dx=0, dy=-16!)
         case 0x001Eu: return {0x1BA7Du, 3u, 2u, 26u, {}, {},                            0,  0, 124u}; // Akuma (wider fill for bottom-center slot)
         case 0x0012u: return {0x1BA10u, 5u, 2u,  6u, {0x1B9F7u, 3u, 1u,  16, -16}, {},  0,  0, 100u}; // Ryu (exact dx=+16, dy=-16!)
-        case 0x0014u: return {0x1BA2Bu, 5u, 3u,  7u, {}, {},                           -6,  0,  88u}; // Ken (fit raised arm cleanly inside bottom-right cell)
+        case 0x0014u: return {0x1BA2Bu, 5u, 3u,  7u, {}, {},                          +10,  0, 112u}; // Ken (flush right edge against bottom-right diagonal border)
         default:      return {0u,       0u, 0u,  0u, {}, {},                            0,  0, 100u};
     }
 }
