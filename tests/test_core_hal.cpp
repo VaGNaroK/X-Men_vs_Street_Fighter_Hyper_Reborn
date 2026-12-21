@@ -2789,19 +2789,20 @@ int test_native_3v3_hud() {
         team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_sel, live_pal);
 
         // Stage 2 (picking Pick #3 = Storm 0x04): Pick #2 recomposites at (40+22, 100-28) = (62, 72) with pal 232!
-        // Foreground Pick #3 pixel (pal 14) and Select Grid pixel (pal 230) must NOT be overwritten!
+        // Stands IN FRONT of Select Grid (pal 230), behind Pick #3 (pal 14) and 1P/2P cursor (pal 27)!
         bus.write16(0xFF4800u + 0x52u, 0x0004u); // Hovering Storm for Pick #3
         s3.teams[0].pick3_stage = 2u;
         team.restore(s3);
         fb_sel.assign(384u * 224u, 0x000Fu);
+        fb_sel[74u * 384u + 63u] = static_cast<u16>((230u << 8u) | 2u); // Select Grid border (fighter stands IN FRONT!)
         fb_sel[74u * 384u + 64u] = static_cast<u16>((14u << 8u) | 3u);  // Pick #3 foreground pixel
-        fb_sel[74u * 384u + 65u] = static_cast<u16>((230u << 8u) | 2u); // Select Grid UI pixel
+        fb_sel[74u * 384u + 65u] = static_cast<u16>((27u << 8u) | 2u);  // 1P/2P cursor badge (stays on top)
         team.render_native_3v3_hud(bus, gfx_4bpp, 384, 224, fb_sel, live_pal);
 
-        CHECK(fb_sel[74u * 384u + 63u] == static_cast<u16>((232u << 8u) | 5u)); // Saved Pick #2 drawn!
+        CHECK(fb_sel[74u * 384u + 63u] == static_cast<u16>((232u << 8u) | 5u)); // Saved Pick #2 stands IN FRONT of grid!
         CHECK(live_pal[232u * 16u + 5u].r == 180u && live_pal[232u * 16u + 5u].b == 240u); // Custom color preserved!
         CHECK(fb_sel[74u * 384u + 64u] == static_cast<u16>((14u << 8u) | 3u));  // Pick #3 stays in front!
-        CHECK(fb_sel[74u * 384u + 65u] == static_cast<u16>((230u << 8u) | 2u)); // Select Grid stays protected!
+        CHECK(fb_sel[74u * 384u + 65u] == static_cast<u16>((27u << 8u) | 2u));  // Cursor badge stays on top!
         // Card #3 (cx0 = 2 + 2*38 = 78, y = 2..23) renders live hovered Storm portrait (pal 242, cidx 5)!
         CHECK(fb_sel[12u * 384u + 96u] == static_cast<u16>((242u << 8u) | 5u));
     }

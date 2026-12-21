@@ -2702,9 +2702,9 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 const u8 ep = static_cast<u8>((existing_packed >> 8u) & 0xFFu);
                 const u8 ec = static_cast<u8>(existing_packed & 0x0Fu);
                 if (ec == 15u) return false;
-                // Never overwrite the 4x5 Select Grid portraits/UI (pal 4..11, 18..27, 228..231)
-                if ((ep >= 4u && ep <= 11u) || (ep >= 18u && ep <= 27u) || (ep >= 228u && ep <= 231u)) return true;
-                // Never overwrite bottom fighter nameplates
+                // Keep 1P/2P cursor badges (pal 27) and bottom fighter nameplates readable on top,
+                // while letting our 3rd standing fighter stand IN FRONT of the 4x5 grid just like Pick #1 & Pick #3!
+                if (ep == 27u) return true;
                 if (y >= 206 && ep <= 3u) return true;
                 // When drawing Pick #2 behind live Pick #3, let Pick #3's foreground pixels win!
                 if (behind_front && (ep == front_pal || (front_has_claws && ep == static_cast<u8>(front_pal + 1u)))) {
