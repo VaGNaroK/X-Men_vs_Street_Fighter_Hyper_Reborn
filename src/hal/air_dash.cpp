@@ -134,6 +134,22 @@ void step_horizontal_air_dash_pos(MemoryBus& bus, int p, const AirDashSystem::Pl
         const i32 opp_x = static_cast<i32>(static_cast<i16>(bus.read16(opp_base + kOffPosX)));
         min_x = std::max(min_x, opp_x - kMaxPlayerSepX);
         max_x = std::min(max_x, opp_x + kMaxPlayerSepX);
+
+        // Enforce aerial torso pushbox during forward air dashes at overlapping height
+        // (e.g. j.LP -> j.LK -> j.MK -> Air Dash): stops cleanly in front of the opponent
+        // instead of phasing through their body to their back, while still allowing
+        // genuine high-altitude cross-ups when clearly above the opponent (|dy| >= 56 px)!
+        const i32 cur_y = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosY)));
+        const i32 opp_y = static_cast<i32>(static_cast<i16>(bus.read16(opp_base + kOffPosY)));
+        constexpr i32 kAirPushboxX = 40;
+        constexpr i32 kAirPushboxY = 56;
+        if (std::abs(cur_y - opp_y) < kAirPushboxY) {
+            if (ps.dir_x > 0 && cur_x <= opp_x && next_x > opp_x - kAirPushboxX) {
+                next_x = std::max(cur_x, opp_x - kAirPushboxX);
+            } else if (ps.dir_x < 0 && cur_x >= opp_x && next_x < opp_x + kAirPushboxX) {
+                next_x = std::min(cur_x, opp_x + kAirPushboxX);
+            }
+        }
     }
     const u8 cam_layer = bus.read8(slot_base + kOffCamLayer);
     if (cam_layer != 0u) {
