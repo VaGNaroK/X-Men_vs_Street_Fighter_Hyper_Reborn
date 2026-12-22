@@ -96,7 +96,7 @@ void restore_gravity(MemoryBus& bus, u32 slot_base, AirDashSystem::PlayerState& 
     ps.saved_acc_y = 0u;
 }
 
-[[nodiscard]] bool uses_ground_dash_air_anim(u16 char_id) noexcept {
+[[nodiscard]] bool uses_back_dash_air_anim(u16 char_id) noexcept {
     switch (char_id) {
         case 0x0000u: // Wolverine
         case 0x0006u: // Rogue
@@ -115,18 +115,22 @@ void restore_gravity(MemoryBus& bus, u32 slot_base, AirDashSystem::PlayerState& 
     }
 }
 
-// Stamp Capcom's official ground Forward/Back Dash animation (Bank 0x04, D1=0x00 Fwd / 0x02 Back;
-// verified at recomp_part_10.cpp 012AF8 / 012B70) during Air Dash so fighters fly in their
-// authentic Capcom dash pose instead of a stiff neutral jump sprite!
+// Stamp Capcom's official ground Dash animation (Bank 0x04, D1=0x00 Fwd / 0x02 Back;
+// verified at recomp_part_10.cpp 012AF8 / 012B70) during Air Dash:
+//   - M. Bison (0x1C): forward AND backward ground dash poses.
+//   - Rogue, Ryu, Ken, Akuma, Wolverine, Gambit, Dhalsim, Sabretooth, Juggernaut, Charlie:
+//     ONLY backward air dash uses Capcom's official ground backdash pose (forward stays untouched!).
 void stamp_ground_dash_anim(
     MemoryBus& bus, u32 slot_base, u16 char_id, const AirDashSystem::PlayerState& ps, bool restore_jump) noexcept {
-    if (!uses_ground_dash_air_anim(char_id)) return;
+    if (!uses_back_dash_air_anim(char_id)) return;
+
+    const bool is_back = (ps.dir_x != 0) && ((ps.dir_x > 0) != is_facing_right(bus, slot_base));
+    if (char_id != 0x001Cu && !is_back) return;
 
     const u32 root = bus.read32(kRomAnimTable + static_cast<u32>(char_id) * 2u);
     if (root < 0x00010000u || root >= kRomLimit) return;
 
     const u32 bank_d0 = restore_jump ? 0x02u : 0x04u;
-    const bool is_back = (ps.dir_x != 0) && ((ps.dir_x > 0) != is_facing_right(bus, slot_base));
     const u32 anim_d1 = restore_jump ? 0x00u : (is_back ? 0x02u : 0x00u);
 
     const i16 bank_off = static_cast<i16>(bus.read16(root + bank_d0));
@@ -152,7 +156,7 @@ void stamp_ground_dash_anim(
         ? static_cast<u16>(count > 1u ? count - 1u : 0u)
         : static_cast<u16>(std::min<u32>(
             static_cast<u32>(count - 1u),
-            (static_cast<u32>(ps.elapsed) * static_cast<u32>(count)) / 12u));
+            (static_cast<u32>(ps.elapsed) * static_cast<u32>(count)) / 11u));
     const u32 frame_addr = seq + static_cast<u32>(kf_idx) * 16u;
     const u32 spr_ptr = bus.read32(frame_addr + 4u);
     if (spr_ptr < 0x00010000u || spr_ptr >= kRomLimit) return;
