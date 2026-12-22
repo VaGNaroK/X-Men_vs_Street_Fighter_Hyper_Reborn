@@ -711,7 +711,15 @@ int main(int argc, char** argv) {
         bool pal_viewer_on    = false;
         int pal_viewer_page   = 0;
 
+        u64 frame = 0;
         auto apply_and_save_cfg = [&]() {
+            const auto prev_team = mvc2_team.mode();
+            const auto prev_ad   = air_dash_sys.mode();
+            const auto prev_roll = roll_sys.mode();
+            const auto prev_cb   = combo_breaker_sys.mode();
+            const auto prev_par  = parry_sys.mode();
+            const auto prev_trn  = training_sys.mode();
+
             const int new_w = logical_width_for_cfg();
             if (new_w != logical_w) {
                 logical_w = new_w;
@@ -746,6 +754,20 @@ int main(int argc, char** argv) {
             mvc2_team.set_mode(rt_cfg.team_mode);
             patch_sys.sync_enabled_sections(rt_cfg.enabled_patch_sections);
             (void)hal::save_runtime_config(config_path, rt_cfg);
+            if (prev_team != rt_cfg.team_mode || prev_ad != rt_cfg.air_dash_mode ||
+                prev_roll != rt_cfg.roll_mode || prev_cb != rt_cfg.combo_breaker_mode ||
+                prev_par  != rt_cfg.parry_mode || prev_trn != rt_cfg.training_mode) {
+                flight_rec.record_note(
+                    frame, "MENU",
+                    std::string("Config updated: Team=") +
+                    (rt_cfg.team_mode == hal::TeamMode::Mvc2_3v3 ? "3v3" : "2v2") +
+                    " AirDash=" + std::to_string(static_cast<int>(rt_cfg.air_dash_mode)) +
+                    " Roll=" + std::to_string(static_cast<int>(rt_cfg.roll_mode)) +
+                    " CB=" + std::to_string(static_cast<int>(rt_cfg.combo_breaker_mode)) +
+                    " Parry=" + std::to_string(static_cast<int>(rt_cfg.parry_mode)) +
+                    " Train=" + std::to_string(static_cast<int>(rt_cfg.training_mode)) +
+                    " Stage=" + std::to_string(rt_cfg.stage_select));
+            }
         };
 
         std::unordered_map<u32, m68k::RecompFn> dispatch;
@@ -756,7 +778,6 @@ int main(int argc, char** argv) {
 #endif
         m68k::HybridRunner runner(bus, rom_opcodes, dispatch);
         std::optional<net::FullMachineState> saved_full;
-        u64 frame = 0;
         bool running = true;
 
         if (!dispatch.empty()) {
@@ -830,7 +851,14 @@ int main(int argc, char** argv) {
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F7 && saved_full) {
                                 if (net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette)) {
+                                    // Preserve active user gameplay toggles when manually loading a SaveState
+                                    // (GGPO network rollback still restores snapshot modes directly via net::restore_full_state).
+                                    air_dash_sys.set_mode(rt_cfg.air_dash_mode);
+                                    roll_sys.set_mode(rt_cfg.roll_mode);
+                                    combo_breaker_sys.set_mode(rt_cfg.combo_breaker_mode);
+                                    parry_sys.set_mode(rt_cfg.parry_mode);
                                     frame = saved_full->frame_number;
+                                    flight_rec.record_note(frame, "LOAD_STATE", "Manual F7 restore -> frame " + std::to_string(frame));
                                     std::printf("[Rollback] Restored full M68k+HAL+Audio state to frame %llu!\n",
                                                 static_cast<unsigned long long>(frame));
                                 }
@@ -967,7 +995,12 @@ int main(int argc, char** argv) {
                             break;
                         case hal::MenuAction::LoadState:
                             if (saved_full && net::restore_full_state(*saved_full, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette)) {
+                                air_dash_sys.set_mode(rt_cfg.air_dash_mode);
+                                roll_sys.set_mode(rt_cfg.roll_mode);
+                                combo_breaker_sys.set_mode(rt_cfg.combo_breaker_mode);
+                                parry_sys.set_mode(rt_cfg.parry_mode);
                                 frame = saved_full->frame_number;
+                                flight_rec.record_note(frame, "LOAD_STATE", "Menu LoadState -> frame " + std::to_string(frame));
                                 std::array<hal::ObjSuppressRegion, 2> supp{};
                                 const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
                                 renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
