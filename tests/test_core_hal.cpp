@@ -3308,15 +3308,70 @@ int test_air_dash_phase1() {
     CHECK(bus.read32(0x00FF4000u + 0x14u) == 0u);
 
     // 2. Native Air-Dash exclusion list: Storm (0x04), Rogue (0x06), Magneto (0x0E), Chun-Li (0x16), M. Bison (0x1C), Zero Chun-Li (0x24)
-    CHECK(hal::AirDashSystem::has_native_air_dash(0x0004u));
-    CHECK(hal::AirDashSystem::has_native_air_dash(0x0006u));
-    CHECK(hal::AirDashSystem::has_native_air_dash(0x000Eu));
-    CHECK(hal::AirDashSystem::has_native_air_dash(0x0016u));
-    CHECK(hal::AirDashSystem::has_native_air_dash(0x001Cu));
-    CHECK(hal::AirDashSystem::has_native_air_dash(0x0024u));
+    CHECK(hal::AirDashSystem::has_native_air_dash(0x0004u));  // Storm
+    CHECK(!hal::AirDashSystem::has_native_air_dash(0x0006u)); // Rogue (keeps native fwd, gains universal back/diag)
+    CHECK(hal::AirDashSystem::has_native_air_dash(0x000Eu));  // Magneto
+    CHECK(hal::AirDashSystem::has_native_air_dash(0x0016u));  // Chun-Li
+    CHECK(!hal::AirDashSystem::has_native_air_dash(0x001Cu)); // M. Bison (full 8-way universal air dash)
+    CHECK(hal::AirDashSystem::has_native_air_dash(0x0024u));  // Zero Chun-Li
     CHECK(!hal::AirDashSystem::has_native_air_dash(0x0000u)); // Wolverine
     CHECK(!hal::AirDashSystem::has_native_air_dash(0x0012u)); // Ryu
     CHECK(!hal::AirDashSystem::has_native_air_dash(0x001Eu)); // Akuma
+
+    // Verify M. Bison (0x1C) gets full forward/back Universal Air Dash, and Rogue (0x06)
+    // preserves native forward air dash while gaining Universal Back & Diagonal Air Dash!
+    {
+        hal::MemoryBus b;
+        b.write8(0x00FF5100u, 1u);
+        b.write16(0x00FFFA9Cu, 1u);
+        b.write8(0x00FF5000u, 0x08u);
+        b.write8(0x00FF4000u, 1u);
+        b.write8(0x00FF40A3u, 1u);     // Facing right
+        b.write8(0x00FF40A4u, 4u);     // Airborne
+        b.write16(0x00FF400Cu, 120u);
+        b.write16(0x00FF4010u, 140u);
+        b.write16(0x00FF4254u, 200u);
+
+        hal::AirDashSystem ad;
+        ad.set_mode(hal::AirDashMode::EightWay);
+
+        // M. Bison (0x1C) forward air dash triggers!
+        b.write16(0x00FF4052u, 0x001Cu);
+        b.input().p1 = {};
+        b.input().p1.right = true;
+        b.input().p1.assist1 = true;
+        ad.pre_frame(b);
+        CHECK(ad.player(0).active_frames > 0u);
+        CHECK(ad.player(0).dir_x == 1 && ad.player(0).dir_y == 0);
+
+        // Rogue (0x06) forward air dash does NOT trigger Universal (stays native Capcom forward dash!)
+        ad.reset();
+        b.write16(0x00FF4052u, 0x0006u);
+        b.input().p1 = {};
+        b.input().p1.right = true;
+        b.input().p1.assist1 = true;
+        ad.pre_frame(b);
+        CHECK(ad.player(0).active_frames == 0u);
+
+        // Rogue (0x06) backward air dash DOES trigger Universal!
+        b.input().p1 = {};
+        ad.pre_frame(b);
+        b.input().p1.left = true;
+        b.input().p1.assist1 = true;
+        ad.pre_frame(b);
+        CHECK(ad.player(0).active_frames > 0u);
+        CHECK(ad.player(0).dir_x == -1 && ad.player(0).dir_y == 0);
+
+        // Rogue (0x06) up-forward diagonal DOES trigger Universal!
+        ad.reset();
+        b.input().p1 = {};
+        b.input().p1.right = true;
+        b.input().p1.up = true;
+        b.input().p1.assist1 = true;
+        ad.pre_frame(b);
+        CHECK(ad.player(0).active_frames > 0u);
+        CHECK(ad.player(0).dir_x == 1 && ad.player(0).dir_y == 1);
+    }
 
     ad.set_mode(hal::AirDashMode::EightWay);
     setup_p1(0x000Eu /* Magneto */, 4u);
