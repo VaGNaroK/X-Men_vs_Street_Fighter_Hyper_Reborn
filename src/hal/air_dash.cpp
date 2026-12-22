@@ -142,29 +142,78 @@ void stamp_ground_dash_anim(
     const u32 seq = bank + static_cast<u32>(seq_off);
     if (seq < 0x00010000u || seq + 16u >= kRomLimit) return;
 
-    u16 count = 0u;
-    u16 timed_kf = 0u;
-    u32 acc_frames = 0u;
-    bool found_kf = false;
-    u32 p = seq;
-    while (count < 16u && p + 16u < kRomLimit) {
-        const u16 dur = bus.read16(p + 2u);
-        const u32 fdur = std::max<u32>(1u, static_cast<u32>(dur & 0x7FFFu));
-        if (!found_kf && static_cast<u32>(ps.elapsed) < acc_frames + fdur) {
-            timed_kf = count;
-            found_kf = true;
+    struct AnimKf {
+        u32 addr = 0u;
+        u32 dur  = 1u;
+    };
+    std::array<AnimKf, 16> kfs{};
+    std::size_t count = 0u;
+    u32 total_dur = 0u;
+
+    auto append_seq = [&](u32 seq_base, std::size_t max_add) noexcept {
+        u32 p = seq_base;
+        std::size_t added = 0u;
+        while (count < kfs.size() && added < max_add && p + 16u < kRomLimit) {
+            const u16 raw_dur = bus.read16(p + 2u);
+            const u16 masked  = static_cast<u16>(raw_dur & 0x7FFFu);
+            // Skip zero-duration or infinite-hold sentinels (e.g. Akuma 0x7000, Dhalsim 0x0000)
+            // once we already have at least one valid keyframe.
+            if (count > 0u && (masked == 0u || masked >= 0x1000u)) break;
+            const u32 fdur = std::clamp<u32>(masked, 1u, 16u);
+            kfs[count++] = {p, fdur};
+            total_dur += fdur;
+            ++added;
+            p += 16u;
+            if ((raw_dur & 0x8000u) != 0u || masked == 0u) break;
         }
-        acc_frames += fdur;
-        ++count;
-        p += 16u;
-        if ((dur & 0x8000u) != 0u || (dur & 0x7FFFu) == 0u) break;
+    };
+
+    if (restore_jump) {
+        append_seq(seq, 16u);
+    } else if (is_back && char_id == 0x0000u) {
+        // Wolverine (0x00): D1=0x02 has 12 keyframes where kf[0..7] are the complete airborne
+        // backflip arc and kf[8..11] are ground landing/recovery frames. Play all 8 airborne frames!
+        append_seq(seq, 8u);
+    } else if (is_back && (char_id == 0x0012u || char_id == 0x0014u)) {
+        // Ryu (0x12) & Ken (0x14): D1=0x02 holds takeoff + mid back-hop (3 kf), and D1=0x06 holds
+        // the 2 follow-up completion frames of their official Capcom backdash (5 kf total)!
+        append_seq(seq, 4u);
+        const u16 seq2_off = bus.read16(bank + 0x06u);
+        const u32 seq2 = bank + static_cast<u32>(seq2_off);
+        if (seq2 >= 0x00010000u && seq2 + 16u < kRomLimit) {
+            append_seq(seq2, 2u);
+        }
+    } else {
+        append_seq(seq, 16u);
     }
     if (count == 0u) return;
 
-    const u16 kf_idx = restore_jump
-        ? static_cast<u16>(count > 1u ? count - 1u : 0u)
-        : (found_kf ? timed_kf : static_cast<u16>(count - 1u));
-    const u32 frame_addr = seq + static_cast<u32>(kf_idx) * 16u;
+    std::size_t kf_idx = 0u;
+    if (restore_jump) {
+        kf_idx = (count > 1u) ? (count - 1u) : 0u;
+    } else {
+        const u32 dash_len = is_back
+            ? static_cast<u32>(AirDashSystem::kBackFrames)
+            : static_cast<u32>(AirDashSystem::kForwardFrames);
+        // When the full sequence fits within dash_len (Rogue 8f, Dhalsim 6f, Akuma 8f, Juggernaut 4f),
+        // preserve exact 1:1 ROM timing; when it exceeds dash_len (Wolverine 32f, Ryu/Ken 20f,
+        // Gambit 16f, M. Bison 18f, Charlie 14f, Sabretooth 26f), scale proportionally so 100% of
+        // the animation keyframes play cleanly from start to finish!
+        const u32 sample_t = (total_dur > dash_len)
+            ? ((static_cast<u32>(ps.elapsed) * total_dur) / std::max<u32>(1u, dash_len))
+            : static_cast<u32>(ps.elapsed);
+        u32 acc = 0u;
+        kf_idx = count - 1u;
+        for (std::size_t i = 0u; i < count; ++i) {
+            if (sample_t < acc + kfs[i].dur) {
+                kf_idx = i;
+                break;
+            }
+            acc += kfs[i].dur;
+        }
+    }
+
+    const u32 frame_addr = kfs[kf_idx].addr;
     const u32 spr_ptr = bus.read32(frame_addr + 4u);
     if (spr_ptr < 0x00010000u || spr_ptr >= kRomLimit) return;
 

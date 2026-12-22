@@ -1040,6 +1040,19 @@ int main(int argc, char** argv) {
                         // so LB/LT shortcuts (Dash, Super Jump, Tag, Team Hyper) work in P2 macro loop!
                         training_sys.apply_dummy_pre(bus);
                         secret_roster.pre_frame(bus);
+                        // Trigger Capcom's authentic QSound Character Select cursor-move SFX (sub_078A5C:
+                        // D1 = 0 -> SFX 0x84 for P1, D1 = 1 -> SFX 0x85 for P2) whenever the 4x5 grid cursor moves.
+                        const u8 sr_move_mask = secret_roster.last_cursor_move_mask();
+                        if (sr_move_mask != 0u) {
+                            for (int p = 0; p < 2; ++p) {
+                                if ((sr_move_mask & (1u << p)) == 0u) continue;
+                                const auto saved_cpu = runner.capture_cpu();
+                                runner.ctx().a[5] = 0x00FF8000u;
+                                runner.ctx().d[1] = static_cast<u32>(p);
+                                runner.call_subroutine(0x00078A5Cu, 5000u);
+                                runner.restore_cpu(saved_cpu);
+                            }
+                        }
                         custom_palette.pre_frame(bus);
                         mvc2_team.pre_frame(bus);
                         runner.ctx().mvc2_assist_shield_mask = mvc2_team.active_assist_mask();

@@ -441,6 +441,7 @@ void SecretRoster::pre_frame(MemoryBus& bus) noexcept {
         return;
     }
 
+    last_cursor_move_mask_ = 0u;
     ++state_.anim_frame;
 
     const u16 mode = bus.read16(kAddrGameMode);
@@ -566,12 +567,18 @@ void SecretRoster::pre_frame(MemoryBus& bus) noexcept {
         // Mask D-pad inputs so Capcom's original 4x4 grid table never fights our 4x5 cursor!
         pinp.up = pinp.down = pinp.left = pinp.right = false;
 
-        u8 r = state_.cursor_row[pi] % 4u;
-        u8 c = state_.cursor_col[pi] % 5u;
+        const u8 prev_r = state_.cursor_row[pi] % 4u;
+        const u8 prev_c = state_.cursor_col[pi] % 5u;
+        u8 r = prev_r;
+        u8 c = prev_c;
         if (edge_left)       c = static_cast<u8>((c + 4u) % 5u);
         else if (edge_right) c = static_cast<u8>((c + 1u) % 5u);
         if (edge_up)         r = static_cast<u8>((r + 3u) % 4u);
         else if (edge_down)  r = static_cast<u8>((r + 1u) % 4u);
+
+        if (r != prev_r || c != prev_c) {
+            last_cursor_move_mask_ |= pbit;
+        }
 
         state_.cursor_row[pi] = r;
         state_.cursor_col[pi] = c;

@@ -132,6 +132,9 @@ public:
     [[nodiscard]] bool team_has_shadow(int player) const noexcept {
         return state_.team_shadow[static_cast<std::size_t>(player & 1)] != 0u;
     }
+    /// 1-frame bitmask of players whose 4x5 cursor moved this frame (bit 0 = P1, bit 1 = P2).
+    /// Used by runtime to trigger Capcom's authentic QSound cursor-move SFX (sub_078A5C).
+    [[nodiscard]] u8 last_cursor_move_mask() const noexcept { return last_cursor_move_mask_; }
 
     [[nodiscard]] Snapshot capture() const noexcept { return state_; }
     void restore(const Snapshot& snap) noexcept { state_ = snap; }
@@ -139,6 +142,7 @@ public:
 private:
     bool enabled_ = true;
     bool boost_enabled_ = true;
+    u8 last_cursor_move_mask_ = 0u;
     Snapshot state_{};
 };
 

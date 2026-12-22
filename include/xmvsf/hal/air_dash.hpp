@@ -23,7 +23,7 @@ enum class AirDashMode : u8 {
 class AirDashSystem {
 public:
     static constexpr u8  kForwardFrames  = 12u; ///< Authentic Magneto/Storm forward/diag burst (~132 px @ 11 px/f)
-    static constexpr u8  kBackFrames     = 11u; ///< Authentic Magneto/Storm back burst (~110 px @ 10 px/f)
+    static constexpr u8  kBackFrames     = 12u; ///< Authentic Magneto/Storm back burst (~120 px @ 10 px/f; fits full backdash anim)
     static constexpr u8  kTapWindow      = 10u; ///< Double-tap window (frames)
     static constexpr u8  kCancelMinFrame = 2u;  ///< Earliest frame allowing attack cancel
     static constexpr u8  kVfxFrames      = 12u; ///< Output-only Capcom white dash flash duration
