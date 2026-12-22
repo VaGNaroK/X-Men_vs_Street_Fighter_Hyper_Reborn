@@ -67,6 +67,10 @@ public:
     /// Step inputs and initiate/cancel air dashes before the M68k frame runs.
     void pre_frame(MemoryBus& bus) noexcept;
 
+    /// 1-frame bitmask of players who launched a Universal Air Dash this frame (bit 0 = P1, bit 1 = P2).
+    /// Used by runtime to spawn Capcom's native Super Jump blue particles (sub_065CD2).
+    [[nodiscard]] u8 last_launch_mask() const noexcept { return last_launch_mask_; }
+
     /// Enforce air-dash velocity and zero gravity after the M68k frame runs.
     void post_frame(MemoryBus& bus) noexcept;
 
@@ -90,6 +94,7 @@ public:
 
 private:
     AirDashMode mode_ = AirDashMode::Off;
+    u8 last_launch_mask_ = 0u;
     std::array<PlayerState, 2> players_{};
 
     void apply_burst_velocity(MemoryBus& bus, u32 slot_base, const PlayerState& ps) const noexcept;

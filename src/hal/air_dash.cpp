@@ -317,6 +317,7 @@ void step_horizontal_air_dash_pos(MemoryBus& bus, int p, const AirDashSystem::Pl
 } // namespace
 
 void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
+    last_launch_mask_ = 0u;
     if (mode_ == AirDashMode::Off) return;
 
     const bool battle_live = (bus.read8(kAddrInGame) == 1u) && (bus.read16(kAddrBattleHudOn) != 0u) && (bus.read8(kAddrRoundState) == 0x08u);
@@ -493,10 +494,10 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 ps.dir_y         = trig_y;
                 ps.active_frames = is_back_only ? kBackFrames : kForwardFrames;
                 ps.elapsed       = 0u;
-                // Show authentic white Capcom dash flashes ONLY on horizontal Forward / Back air dashes
-                // (not on diagonals or pure vertical dashes).
-                const bool horiz_only = (trig_x != 0 && trig_y == 0);
-                ps.vfx_timer     = horiz_only ? kVfxFrames : 0u;
+                // Trigger Capcom's native Super Jump blue particle VFX (sub_065CD2) instead of
+                // hand-drawn white overlay streaks, across all 8 directions!
+                last_launch_mask_ |= static_cast<u8>(1u << p);
+                ps.vfx_timer     = 0u;
                 ps.vfx_x         = bus.read16(slot_base + kOffPosX);
                 ps.vfx_y         = bus.read16(slot_base + kOffPosY);
                 ps.vfx_dir_x     = trig_x;

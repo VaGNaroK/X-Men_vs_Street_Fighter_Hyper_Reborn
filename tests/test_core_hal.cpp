@@ -3532,45 +3532,20 @@ int test_air_dash_phase1() {
     CHECK(!bus.input().p1.lp && !bus.input().p1.mp && !bus.input().p1.hp);
     CHECK(bus.input().p1.assist1);
 
-    // 8. Output-only VFX renders non-zero RGBA pixels when active
+    // 8. Universal Air Dash sets 1-frame last_launch_mask() to trigger native Capcom Super Jump
+    //    blue particles (sub_065CD2) instead of hand-drawn white overlay streaks.
     ad.reset();
     setup_p1(0x0012u, 4u);
     bus.input().p1.right = true;
     bus.input().p1.assist1 = true;
     ad.pre_frame(bus);
-    CHECK(ad.needs_overlay());
-    std::vector<u8> vfx_rgba;
-    ad.render_overlay_rgba(bus, 384, 224, vfx_rgba, true);
-    CHECK(vfx_rgba.size() == 384u * 224u * 4u);
-    bool saw_vfx = false;
-    for (std::size_t i = 3u; i < vfx_rgba.size(); i += 4u) {
-        if (vfx_rgba[i] > 0u) { saw_vfx = true; break; }
-    }
-    CHECK(saw_vfx);
+    CHECK(ad.last_launch_mask() == 0x01u);
+    CHECK(!ad.needs_overlay());
+    // Next frame clears the 1-frame launch pulse
+    ad.pre_frame(bus);
+    CHECK(ad.last_launch_mask() == 0x00u);
 
-    // 9. Wind-lane VFX follows the fighter's CURRENT position (not the launch point)
-    const auto vfx_centroid_x = [&]() {
-        std::vector<u8> rgba;
-        ad.render_overlay_rgba(bus, 384, 224, rgba, true);
-        double sum = 0.0;
-        std::size_t count = 0u;
-        for (int y = 0; y < 224; ++y) {
-            for (int x = 0; x < 384; ++x) {
-                if (rgba[(static_cast<std::size_t>(y) * 384u + static_cast<std::size_t>(x)) * 4u + 3u] > 0u) {
-                    sum += x;
-                    ++count;
-                }
-            }
-        }
-        return count ? sum / static_cast<double>(count) : -1.0;
-    };
-    const double centroid_before = vfx_centroid_x();
-    bus.write16(0x00FF400Cu, static_cast<u16>(bus.read16(0x00FF400Cu) + 40u));
-    const double centroid_after = vfx_centroid_x();
-    CHECK(centroid_before >= 0.0 && centroid_after >= 0.0);
-    CHECK(centroid_after - centroid_before > 20.0);
-
-    // 9b. Diagonal air dash must NOT show horizontal dash flashes
+    // 9. Diagonal air dash also triggers native Super Jump blue particles (last_launch_mask() bit 0)
     ad.reset();
     ad.set_mode(hal::AirDashMode::EightWay);
     setup_p1(0x0012u, 4u);
@@ -3579,6 +3554,7 @@ int test_air_dash_phase1() {
     bus.input().p1.assist1 = true;
     ad.pre_frame(bus);
     CHECK(ad.player(0).active_frames > 0u);
+    CHECK(ad.last_launch_mask() == 0x01u);
     CHECK(!ad.needs_overlay());
 
     // 10. Facing polarity: +0x4B bit0 = 1 -> facing right (runtime-verified on 961004).
