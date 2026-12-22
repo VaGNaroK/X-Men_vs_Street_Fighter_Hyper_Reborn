@@ -143,9 +143,18 @@ void stamp_ground_dash_anim(
     if (seq < 0x00010000u || seq + 16u >= kRomLimit) return;
 
     u16 count = 0u;
+    u16 timed_kf = 0u;
+    u32 acc_frames = 0u;
+    bool found_kf = false;
     u32 p = seq;
     while (count < 16u && p + 16u < kRomLimit) {
         const u16 dur = bus.read16(p + 2u);
+        const u32 fdur = std::max<u32>(1u, static_cast<u32>(dur & 0x7FFFu));
+        if (!found_kf && static_cast<u32>(ps.elapsed) < acc_frames + fdur) {
+            timed_kf = count;
+            found_kf = true;
+        }
+        acc_frames += fdur;
         ++count;
         p += 16u;
         if ((dur & 0x8000u) != 0u || (dur & 0x7FFFu) == 0u) break;
@@ -154,9 +163,7 @@ void stamp_ground_dash_anim(
 
     const u16 kf_idx = restore_jump
         ? static_cast<u16>(count > 1u ? count - 1u : 0u)
-        : static_cast<u16>(std::min<u32>(
-            static_cast<u32>(count - 1u),
-            (static_cast<u32>(ps.elapsed) * static_cast<u32>(count)) / 11u));
+        : (found_kf ? timed_kf : static_cast<u16>(count - 1u));
     const u32 frame_addr = seq + static_cast<u32>(kf_idx) * 16u;
     const u32 spr_ptr = bus.read32(frame_addr + 4u);
     if (spr_ptr < 0x00010000u || spr_ptr >= kRomLimit) return;
