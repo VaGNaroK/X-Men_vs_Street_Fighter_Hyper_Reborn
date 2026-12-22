@@ -514,7 +514,7 @@ PpuRenderStats PpuRenderer::render_frame(
 
                         const int src_x = flip_x ? (15 - px) : px;
                         const u8 byte = tile_row[static_cast<std::size_t>(src_x >> 1)];
-                        const u8 color_idx = ((src_x & 1) == 0)
+                        const u8 color_idx = ((src_x & 1) != 0)
                             ? static_cast<u8>((byte >> 4) & 0x0Fu)
                             : static_cast<u8>(byte & 0x0Fu);
                         if (color_idx == 15u) continue;
