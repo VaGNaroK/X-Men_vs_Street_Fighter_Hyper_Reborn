@@ -5,6 +5,35 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.12] — 2026-12-22
+
+### Adicionado
+- **Air Dash Universal 8-Way para M. Bison, Rogue, Chun-Li e Zero Chun-Li (`include/xmvsf/hal/air_dash.hpp`, `src/hal/air_dash.cpp`):**
+  - **M. Bison (`0x1C`):** habilitado o Air Dash Universal completo em 8 direções com animações oficiais de dash no chão da Capcom (`Bank 0x04`, frente e trás).
+  - **Rogue (`0x06`), Chun-Li (`0x16`) e Zero Chun-Li (`0x24`):** preservam intacto o Air Dash frontal nativo da Capcom e ganham Air Dash Universal para trás, diagonais e verticais (Chun-Li / Zero Chun-Li mantêm pose aérea limpa sem cambalhota no ar).
+- **Animações Oficiais de Backdash no Air Dash para Trás (`src/hal/air_dash.cpp`):**
+  - Aplicados os sprites oficiais do backdash da Capcom (`Bank 0x04, D1=0x02`) exclusivamente no Air Dash para trás para **Wolverine** (`kf[0..1]` puros sem giro no ar), **Ryu & Ken** (`kf[1..2]` pose icônica do pulo para trás sem frames de caminhada), **Rogue**, **Gambit**, **Sabretooth**, **Juggernaut**, **Dhalsim**, **M. Bison**, **Akuma** e **Charlie/Shadow**, mantendo o Air Dash frontal original inalterado.
+
+### Melhorado
+- **Otimização do Renderizador OBJ da PPU (`src/hal/ppu_renderer.cpp`):**
+  - Adicionado culling de sprite inteiro fora da tela, checagem de limites por tile em `gfx_4bpp` e early-out para células vazias `(cell & 0x80)` antes do acesso à GFX, eliminando engasgos em picos de 1.024 sprites (mantendo ordem exata de nibbles 4bpp par=low / ímpar=high).
+- **Cobertura Nativa C++20 ampliada para `7.404` funções (`297.719` instruções, `2.472` jump tables):**
+  - `+68` novos seeds incorporados a partir de relatos da comunidade (`6.971` seeds únicas), mantendo **100.00% de execução nativa** em sessões prolongadas.
+
+### Corrigido
+- **Bug Clássico de Dano do LK Tatsumaki do Akuma (`include/xmvsf/hal/memory_bus.hpp`, `src/hal/memory_bus.cpp`, `src/runtime/main.cpp`):**
+  - Corrigido em memória (via `patch_rom_data_u8` seguro com verificação do byte original, sem alterar nenhum arquivo de ROM em disco) o erro da tabela de dano da Capcom (`0x000971C2`, Akuma `0x1E` ID `0x3A`): o LK Tatsumaki causava `16` (`0x10`) por hit — mais que o dobro do MK (`7`) e HK (`6`) — e agora causa **`7` (`0x07`) por hit** (paridade com o MK e com o LK/MK do Ken).
+- **Som Nativo ao Mover o Cursor na Tela de Seleção (`include/xmvsf/hal/secret_roster.hpp`, `src/hal/secret_roster.cpp`, `src/runtime/main.cpp`):**
+  - Restaurado o efeito sonoro QSound oficial da Capcom (`sub_078A5C`: `0x84` para P1 e `0x85` para P2) a cada movimento no grid 4×5 expandido.
+- **Tom de Pele Original Preservado nas Cores Customizadas `C3..C6` (`src/hal/custom_palette.cpp`):**
+  - Todas as cores customizadas (`BROWN`, `NOIR`, `VIOLET`, `SILVER`) agora leem a paleta base P1 oficial da ROM (`0x001145A8`) preservando o brilho de fade/Super Freeze da VRAM, garantindo **100% do tom de pele original** nos lados P1, P2 e em mirror matches.
+- **Assist Travando em Tela no Modo 3v3 (`src/hal/mvc2_team_system.cpp`):**
+  - Bloqueado o Tag-In nativo (`HP+HK`) enquanto um Assist ou Team Hyper estiver ativo, com guarda contra troca inesperada de Point/Partner e timeout de segurança de 150 frames em `AssistHit`.
+- **Telemetria do Flight Recorder (`src/debug/flight_recorder.cpp`):**
+  - Corrigido o endereço de `game_mode` (`0x00FF5104`) e adicionados detectores automáticos de `GAMEPLAY_SOFTLOCK` (sem exigir botão pressionado) e `OBJ_RAM_CORRUPT`.
+
+---
+
 ## [v0.2.0-alpha.11] — 2026-12-21
 
 ### Adicionado
