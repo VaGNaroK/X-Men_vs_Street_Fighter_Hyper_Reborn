@@ -4516,6 +4516,18 @@ int main() {
     if (test_gameplay_flight_recorder() != 0) return 1;
     if (test_custom_palette() != 0) return 1;
     if (test_stage_select() != 0) return 1;
+    {
+        // Guarded in-memory ROM data patch (e.g. Akuma LK Tatsumaki 0x0971C2: 0x10 -> 0x07)
+        hal::MemoryBus b;
+        std::vector<u8> fake_rom(0x00097200u, 0x00u);
+        fake_rom[0x000971C2u] = 0x10u;
+        b.load_program_rom(fake_rom);
+        CHECK(!b.patch_rom_data_u8(0x000971C2u, 0x99u, 0x07u)); // Mismatching expected byte -> untouched
+        CHECK(b.read8(0x000971C2u) == 0x10u);
+        CHECK(b.patch_rom_data_u8(0x000971C2u, 0x10u, 0x07u));  // Matching expected byte -> patched
+        CHECK(b.read8(0x000971C2u) == 0x07u);
+        CHECK(!b.patch_rom_data_u8(0x003FFFFFu, 0x00u, 0x07u)); // Out of bounds -> false
+    }
     std::printf("All XMVSF core, HAL, M68k, Audio, Gamepad/2P, ButtonConfig, TrainingPro, SecretRoster, CustomColors, StageSelect, SF3 Parry, 3v3 MvC2, Native 3v3 HUD, PatchSystem, DebugToolkit, AirDash, Team Hyper, Machine Trace & Rollback tests passed!\n");
     return 0;
 }

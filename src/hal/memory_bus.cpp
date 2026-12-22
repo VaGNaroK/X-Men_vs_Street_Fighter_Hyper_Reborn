@@ -52,6 +52,15 @@ void MemoryBus::load_program_rom(std::span<const u8> rom_data_be, std::span<cons
     }
 }
 
+bool MemoryBus::patch_rom_data_u8(u32 addr, u8 expected_orig, u8 new_val) noexcept {
+    const u32 a = addr & 0x00FFFFFFu;
+    if (a >= rom_data_.size() || rom_data_[a] != expected_orig) {
+        return false;
+    }
+    rom_data_[a] = new_val;
+    return true;
+}
+
 u8 MemoryBus::fetch_opcode8(u32 addr) const noexcept {
     const u32 a = addr & 0x00FFFFFFu;
     if (a < kM68kRomMaxBytes) {

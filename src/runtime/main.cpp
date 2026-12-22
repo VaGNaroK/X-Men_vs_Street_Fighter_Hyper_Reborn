@@ -425,6 +425,10 @@ int main(int argc, char** argv) {
 
     hal::MemoryBus bus;
     bus.load_program_rom(rom_data, rom_opcodes);
+    // Clean-room in-memory fix for Capcom's 1996 Akuma LK Tatsumaki Zankukyaku damage bug:
+    // Attack Property Table (0x08AA22, char 0x1E -> 0x096A82), ID 0x3A (LK Tatsu) @ 0x0971C2
+    // has damage = 0x10 (16/hit) vs MK = 0x07 (7) and HK = 0x06 (6) (Ken's LK/MK/HK = 7/7/6).
+    bus.patch_rom_data_u8(0x000971C2u, 0x10u, 0x07u);
 
     // Load persistent 93C46 EEPROM NVRAM for interactive sessions (or when explicitly passed via --eeprom)
     const bool eeprom_enabled = (!headless_check && screenshot_frame < 0 && !tile_preview) || !eeprom_path.empty();

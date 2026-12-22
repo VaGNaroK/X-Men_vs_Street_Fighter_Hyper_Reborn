@@ -57,6 +57,10 @@ public:
     /// Loads Big-Endian M68k program ROM views (data view + optional decrypted opcode view).
     void load_program_rom(std::span<const u8> rom_data_be, std::span<const u8> rom_opcodes_be = {});
 
+    /// Applies a guarded in-memory byte patch to the loaded ROM data copy (never modifies files on disk).
+    /// Returns true if `addr` was in bounds and matched `expected_orig`.
+    bool patch_rom_data_u8(u32 addr, u8 expected_orig, u8 new_val) noexcept;
+
     // Instruction / PC-relative Program Space fetch path (decrypted CPS-2 opcode view, M68k FC=Program)
     [[nodiscard]] u8  fetch_opcode8(u32 addr) const noexcept;
     [[nodiscard]] u16 fetch_opcode16(u32 addr) const noexcept;
