@@ -659,11 +659,14 @@ void AirDashSystem::render_overlay_rgba(
         const double fade = std::clamp(1.0 - static_cast<double>(age) / static_cast<double>(kVfxFrames), 0.0, 1.0);
         const int dir = (ps.vfx_dir_x > 0) ? 1 : -1;
 
-        // Exact CPS-2 world-to-screen projection anchored on the fighter's CURRENT position
+        // Exact CPS-2 world-to-screen projection anchored on the fighter's CURRENT position.
+        // Forward air dashes stay in the tucked upright jump pose (upper back sits ~18 px higher),
+        // while backward air dashes use the lower leaning backdash pose (~46 px above cur_y).
         const i32 cur_x = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosX)));
         const i32 cur_y = static_cast<i32>(static_cast<i16>(bus.read16(slot_base + kOffPosY)));
+        const bool is_fwd_vfx = (dir > 0) == is_facing_right(bus, slot_base);
         const int body_x = ox + (cur_x - cam_x) + xoffs;
-        const int body_y = (cur_y - cam_y) + yoffs - 46;
+        const int body_y = (cur_y - cam_y) + yoffs - (is_fwd_vfx ? 64 : 46);
 
         for (const auto& fl : kFlashes) {
             const double half_len = fl.half_len + static_cast<double>(age) * 1.5;
