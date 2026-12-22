@@ -1202,6 +1202,13 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         }
 
         // 2. Drive Assist pre-frame entrance / special launch / exit motion
+        // 2. Active MvC2 Assist State Machine:
+        //    Block native HP+HK Tag-In while an Assist or Team Hyper is on screen (MvC2 rule),
+        //    so Capcom's sub_013AA8 cannot swap Point/Partner mid-assist and leave a fighter
+        //    frozen in partner_base (0xFF4800 / pal 18) on the stage!
+        if ((tm.active_assist_index < 3u || tm.team_hyper_active != 0u) && pinp.hp && pinp.hk) {
+            pinp.hk = false;
+        }
         if (tm.active_assist_index < 3u) {
             auto& amem = tm.members[tm.active_assist_index];
             const auto arole = static_cast<FighterRoleState>(amem.role);
@@ -1426,13 +1433,26 @@ void Mvc2TeamSystem::update_assist_fsm_post(MemoryBus& bus, int team_idx) noexce
     const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
     auto& amem             = tm.members[tm.active_assist_index];
 
+    u16 ground_y = bus.read16(partner_base + kOffGroundY);
+    if (ground_y == 0u) ground_y = bus.read16(point_base + kOffGroundY);
+
+    // 0. Guard against native Point/Partner swap colliding with an active Assist:
+    //    if Point now holds the assisting member, clean up partner_base immediately so no
+    //    orphaned fighter stays frozen on the stage!
+    if (bus.read16(point_base + kOffCharId2) == amem.char_id &&
+        bus.read16(partner_base + kOffCharId2) != amem.char_id) {
+        deactivate_partner_slot(bus, partner_base, ground_y);
+        tm.active_assist_index = 0xFFu;
+        tm.assist_timer        = 0u;
+        tm.assist_was_hit      = 0u;
+        return;
+    }
+
     u16 cur_hp          = bus.read16(partner_base + kOffFighterHp);
     const u16 hurt_st   = bus.read16(partner_base + kOffHurtState);
     const u8 hitstun    = bus.read8(partner_base + kOffHitstun);
     const u8 action     = bus.read8(partner_base + kOffActionState);
     const u16 pos_y     = bus.read16(partner_base + kOffPosY);
-    u16 ground_y        = bus.read16(partner_base + kOffGroundY);
-    if (ground_y == 0u) ground_y = bus.read16(point_base + kOffGroundY);
 
     // 1. Check Assist Interruption (CHAR_ASSIST_HIT) & 1.35x Capcom extra assist punish damage!
     if (cur_hp < tm.assist_prev_hp) {
@@ -1443,15 +1463,19 @@ void Mvc2TeamSystem::update_assist_fsm_post(MemoryBus& bus, int team_idx) noexce
         cur_hp = punished_hp;
         tm.assist_was_hit = 1u;
         bus.write8(partner_base + kOffInvuln, 0u);
-        if (cur_hp > 0u) {
+        if (cur_hp > 0u && amem.role != static_cast<u8>(FighterRoleState::AssistHit)) {
             amem.role = static_cast<u8>(FighterRoleState::AssistHit);
+            tm.assist_timer = 0u;
         }
     } else if ((hurt_st == 8u || hurt_st == 0x0Cu || hitstun != 0u) &&
                amem.role != static_cast<u8>(FighterRoleState::AssistExit) &&
                amem.role != static_cast<u8>(FighterRoleState::Ko)) {
         tm.assist_was_hit = 1u;
         bus.write8(partner_base + kOffInvuln, 0u);
-        amem.role = static_cast<u8>(FighterRoleState::AssistHit);
+        if (amem.role != static_cast<u8>(FighterRoleState::AssistHit)) {
+            amem.role = static_cast<u8>(FighterRoleState::AssistHit);
+            tm.assist_timer = 0u;
+        }
     }
 
     tm.assist_prev_hp = cur_hp;
@@ -1486,8 +1510,11 @@ void Mvc2TeamSystem::update_assist_fsm_post(MemoryBus& bus, int team_idx) noexce
             tm.assist_timer = 0u;
         }
     } else if (arole == FighterRoleState::AssistHit) {
-        // Stay in AssistHit while juggled/knocked down; once recovered on ground -> AssistExit!
-        if (hurt_st == 0u && hitstun == 0u && (ground_y == 0u || pos_y >= ground_y)) {
+        // Stay in AssistHit while juggled/knocked down; once recovered on ground (or after 150f
+        // hard safety timeout so an interrupted assist can NEVER freeze on stage) -> AssistExit!
+        ++tm.assist_timer;
+        if ((hurt_st == 0u && hitstun == 0u && (ground_y == 0u || pos_y >= ground_y)) ||
+            tm.assist_timer >= 150u) {
             amem.role = static_cast<u8>(FighterRoleState::AssistExit);
             tm.assist_timer = 0u;
         }

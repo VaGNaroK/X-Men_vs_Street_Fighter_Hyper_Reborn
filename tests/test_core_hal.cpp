@@ -1556,6 +1556,61 @@ int test_mvc2_3v3_system() {
         CHECK(bus.read16(0xFF4E10u) == 0u);
     }
 
+    // 7. Regression: Assist + HP+HK Tag-In collision & AssistHit safety timeout
+    //    - Pressing HP+HK while an Assist is active must suppress HK so native Tag-In
+    //      cannot swap Point/Partner mid-assist and leave a fighter frozen on stage.
+    //    - An Assist stuck in AssistHit (hurt_st=0x0C) must auto-exit cleanly via 150f timeout.
+    {
+        hal::MemoryBus ab;
+        hal::Mvc2TeamSystem amvc;
+        amvc.set_mode(hal::TeamMode::Mvc2_3v3);
+        ab.write16(0xFF5104u, 0x0008u); // Battle
+        ab.write8(0xFF5000u, 0x08u);    // Live round
+        ab.write8(0xFF5101u, 0x03u);
+        ab.write8(0xFF4000u, 1u);       // P1 Point = Ken (0x14)
+        ab.write16(0xFF4052u, 0x0014u);
+        ab.write16(0xFF4210u, 144u);
+        ab.write16(0xFF4254u, 472u);    // ground_y
+        ab.write8(0xFF4400u, 1u);       // P2 Point = Gambit (0x08)
+        ab.write16(0xFF4452u, 0x0008u);
+        ab.write16(0xFF4610u, 144u);
+        ab.write8(0xFF4800u, 1u);       // P1 Partner = Ryu (0x12) assisting
+        ab.write8(0xFF4801u, 1u);
+        ab.write16(0xFF4852u, 0x0012u);
+        ab.write16(0xFF4A10u, 120u);
+        ab.write16(0xFF4A54u, 472u);
+        ab.write16(0xFF4806u, 0x000Cu); // Stuck in hurt_st=0x0C!
+        ab.write16(0xFF4810u, 400u);    // Airborne above ground
+
+        auto st = amvc.capture();
+        st.in_battle = 1u;
+        st.battle_initialized = 1u;
+        st.teams[0].point_index = 0u;
+        st.teams[0].active_assist_index = 1u;
+        st.teams[0].assist_prev_hp = 120u;
+        st.teams[0].members[0] = hal::TeamMember{.char_id = 0x0014u, .role = static_cast<u8>(hal::FighterRoleState::Point), .green_hp = 144u, .red_hp = 144u, .initialized = 1u};
+        st.teams[0].members[1] = hal::TeamMember{.char_id = 0x0012u, .role = static_cast<u8>(hal::FighterRoleState::AssistHit), .green_hp = 120u, .red_hp = 120u, .initialized = 1u};
+        st.teams[0].members[2] = hal::TeamMember{.char_id = 0x0000u, .role = static_cast<u8>(hal::FighterRoleState::Inactive), .green_hp = 144u, .red_hp = 144u, .initialized = 1u};
+        st.teams[1].members[0] = hal::TeamMember{.char_id = 0x0008u, .role = static_cast<u8>(hal::FighterRoleState::Point), .green_hp = 144u, .red_hp = 144u, .initialized = 1u};
+        amvc.restore(st);
+
+        // HP+HK during active Assist must mask HK!
+        ab.input().p1 = {};
+        ab.input().p1.hp = true;
+        ab.input().p1.hk = true;
+        amvc.pre_frame(ab);
+        CHECK(ab.input().p1.hp && !ab.input().p1.hk);
+
+        // Advance 180 frames with partner stuck in hurt_st=0x0C -> must auto-exit and deactivate!
+        ab.input().p1 = {};
+        for (int f = 0; f < 180; ++f) {
+            amvc.pre_frame(ab);
+            amvc.post_frame(ab);
+        }
+        CHECK(amvc.team(0).active_assist_index == 0xFFu);
+        CHECK(ab.read8(0xFF4800u) == 0u); // Partner cleanly deactivated off-stage!
+    }
+
     return 0;
 }
 
