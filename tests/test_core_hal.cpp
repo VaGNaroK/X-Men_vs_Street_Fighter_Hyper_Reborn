@@ -3311,9 +3311,9 @@ int test_air_dash_phase1() {
     CHECK(hal::AirDashSystem::has_native_air_dash(0x0004u));  // Storm
     CHECK(!hal::AirDashSystem::has_native_air_dash(0x0006u)); // Rogue (keeps native fwd, gains universal back/diag)
     CHECK(hal::AirDashSystem::has_native_air_dash(0x000Eu));  // Magneto
-    CHECK(hal::AirDashSystem::has_native_air_dash(0x0016u));  // Chun-Li
+    CHECK(!hal::AirDashSystem::has_native_air_dash(0x0016u)); // Chun-Li (keeps native fwd, gains universal back/diag)
     CHECK(!hal::AirDashSystem::has_native_air_dash(0x001Cu)); // M. Bison (full 8-way universal air dash)
-    CHECK(hal::AirDashSystem::has_native_air_dash(0x0024u));  // Zero Chun-Li
+    CHECK(!hal::AirDashSystem::has_native_air_dash(0x0024u)); // Zero Chun-Li (keeps native fwd, gains universal back/diag)
     CHECK(!hal::AirDashSystem::has_native_air_dash(0x0000u)); // Wolverine
     CHECK(!hal::AirDashSystem::has_native_air_dash(0x0012u)); // Ryu
     CHECK(!hal::AirDashSystem::has_native_air_dash(0x001Eu)); // Akuma

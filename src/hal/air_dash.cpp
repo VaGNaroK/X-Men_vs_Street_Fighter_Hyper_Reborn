@@ -227,13 +227,11 @@ void AirDashSystem::reset() noexcept {
 }
 
 bool AirDashSystem::has_native_air_dash(u16 char_id2) noexcept {
-    // Storm (0x04), Magneto (0x0E), Chun-Li (0x16), and Zero/SFA Chun-Li (0x24)
-    // have full native Capcom air mobility and remain 100% excluded.
+    // Storm (0x04) and Magneto (0x0E) have full native Capcom 8-way air dash and remain 100% excluded.
     // M. Bison (0x1C) receives the full 8-Way Universal Air Dash.
-    // Rogue (0x06) keeps her native Forward Air Dash and gains Universal Back/Diagonal/Vertical Air Dash.
-    return char_id2 == 0x0004u ||
-           char_id2 == 0x000Eu || char_id2 == 0x0016u ||
-           char_id2 == 0x0024u;
+    // Rogue (0x06), Chun-Li (0x16), and Zero Chun-Li (0x24) keep their native Capcom Forward Air Dash
+    // and gain Universal Back/Diagonal/Vertical Air Dash (without ground backflip somersault on Chun-Li).
+    return char_id2 == 0x0004u || char_id2 == 0x000Eu;
 }
 
 void AirDashSystem::apply_burst_velocity(MemoryBus& bus, u32 slot_base, const PlayerState& ps) const noexcept {
@@ -474,10 +472,10 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 }
             }
 
-            // Rogue (0x06) has a native Capcom Forward Air Dash (no back or diagonal air dash):
-            // preserve her native Forward/Neutral air dash untouched, and grant Universal Air Dash
-            // for Backward, Diagonal, and Vertical directions!
-            if (triggered && char_id == 0x0006u) {
+            // Rogue (0x06), Chun-Li (0x16), and Zero Chun-Li (0x24) have a native Capcom Forward Air Dash
+            // (no back or diagonal air dash): preserve their native Forward/Neutral air dash untouched,
+            // and grant Universal Air Dash for Backward, Diagonal, and Vertical directions!
+            if (triggered && (char_id == 0x0006u || char_id == 0x0016u || char_id == 0x0024u)) {
                 const bool is_fwd_only = (trig_y == 0) && (trig_x != 0) &&
                     ((trig_x > 0) == is_facing_right(bus, slot_base));
                 if (is_fwd_only) {
