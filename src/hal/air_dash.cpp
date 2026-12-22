@@ -31,7 +31,13 @@ constexpr u32 kOffAccX          = 0x0018u; // long (16.16 fixed-point)
 constexpr u32 kOffVelY          = 0x001Cu; // long (16.16 fixed-point: NEGATIVE = UP, POSITIVE = DOWN!)
 constexpr u32 kOffAccY          = 0x0020u; // long (16.16 fixed-point: POSITIVE = downward gravity, e.g. +0xC000!)
 constexpr u32 kOffCamLayer      = 0x0030u; // byte: camera layer offset into 0x01E7EC table (sub_00EC88)
+constexpr u32 kOffAnimCur       = 0x0034u; // long ($34: current anim frame ptr)
+constexpr u32 kOffAnimNext      = 0x0038u; // long ($38: next anim frame ptr)
+constexpr u32 kOffAnimTimer     = 0x003Eu; // word ($3E: frames remaining on current keyframe)
+constexpr u32 kOffSpritePtr     = 0x0040u; // long ($40: sprite pointer)
 constexpr u32 kOffSpriteFlip    = 0x004Bu; // byte: bit0 = 1 facing right (mirrors $A3)
+constexpr u32 kRomAnimTable     = 0x0008A918u; // Universal animation root table (sub_010380)
+constexpr u32 kRomLimit         = 0x00380000u; // 3.5 MB M68k program ROM ceiling
 constexpr u32 kOffCharId2       = 0x0052u; // word (0x00..0x24 even)
 constexpr u32 kOffActionState   = 0x00A0u; // byte (0x06=jump, 0x1C=super-jump, 0x24/0x26=air normal, 0x2A=special/hyper)
 constexpr u32 kOffPrevAction    = 0x00A1u; // byte: previous action state
@@ -88,6 +94,52 @@ void restore_gravity(MemoryBus& bus, u32 slot_base, AirDashSystem::PlayerState& 
     const u32 grav = (ps.saved_acc_y != 0u) ? ps.saved_acc_y : kFallbackGravity;
     bus.write32(slot_base + kOffAccY, grav);
     ps.saved_acc_y = 0u;
+}
+
+// Stamp Capcom's official ground Forward/Back Dash animation (Bank 0x04, D1=0x00 Fwd / 0x02 Back;
+// verified at recomp_part_10.cpp 012AF8 / 012B70) during Air Dash for M. Bison (0x1C) and Rogue (0x06),
+// so they fly in their authentic Capcom dash pose instead of a stiff neutral jump sprite!
+void stamp_ground_dash_anim(
+    MemoryBus& bus, u32 slot_base, u16 char_id, const AirDashSystem::PlayerState& ps, bool restore_jump) noexcept {
+    if (char_id != 0x001Cu && char_id != 0x0006u) return;
+
+    const u32 root = bus.read32(kRomAnimTable + static_cast<u32>(char_id) * 2u);
+    if (root < 0x00010000u || root >= kRomLimit) return;
+
+    const u32 bank_d0 = restore_jump ? 0x02u : 0x04u;
+    const bool is_back = (ps.dir_x != 0) && ((ps.dir_x > 0) != is_facing_right(bus, slot_base));
+    const u32 anim_d1 = restore_jump ? 0x00u : (is_back ? 0x02u : 0x00u);
+
+    const i16 bank_off = static_cast<i16>(bus.read16(root + bank_d0));
+    const i32 bank_signed = static_cast<i32>(root) + static_cast<i32>(bank_off);
+    if (bank_signed < 0x00010000 || bank_signed >= static_cast<i32>(kRomLimit)) return;
+    const u32 bank = static_cast<u32>(bank_signed);
+
+    const u16 seq_off = bus.read16(bank + anim_d1);
+    const u32 seq = bank + static_cast<u32>(seq_off);
+    if (seq < 0x00010000u || seq + 16u >= kRomLimit) return;
+
+    u16 count = 0u;
+    u32 p = seq;
+    while (count < 16u && p + 16u < kRomLimit) {
+        const u16 dur = bus.read16(p + 2u);
+        ++count;
+        p += 16u;
+        if ((dur & 0x8000u) != 0u || (dur & 0x7FFFu) == 0u) break;
+    }
+    if (count == 0u) return;
+
+    const u16 kf_idx = restore_jump
+        ? static_cast<u16>(count > 1u ? count - 1u : 0u)
+        : static_cast<u16>(std::min<u32>(static_cast<u32>(count - 1u), static_cast<u32>(ps.elapsed / 3u)));
+    const u32 frame_addr = seq + static_cast<u32>(kf_idx) * 16u;
+    const u32 spr_ptr = bus.read32(frame_addr + 4u);
+    if (spr_ptr < 0x00010000u || spr_ptr >= kRomLimit) return;
+
+    bus.write32(slot_base + kOffAnimCur, frame_addr);
+    bus.write32(slot_base + kOffAnimNext, frame_addr);
+    bus.write16(slot_base + kOffAnimTimer, restore_jump ? 0x0004u : 0x0010u);
+    bus.write32(slot_base + kOffSpritePtr, spr_ptr);
 }
 
 } // namespace
@@ -285,6 +337,7 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 inp.hp = false;
                 apply_burst_velocity(bus, slot_base, ps);
                 step_horizontal_air_dash_pos(bus, p, ps);
+                stamp_ground_dash_anim(bus, slot_base, char_id, ps, false);
             } else if (ps.elapsed >= kCancelMinFrame && rising_atk != 0u) {
                 // Cancel cleanly into ANY air normal/special (including j.LP!), resetting Capcom's
                 // Magic Series chain level ($A7), attack flags ($64), and lockout ($147) so
@@ -306,6 +359,7 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 // Advance true horizontal air-dash PosX before M68k step (immune to jump/super-jump VelX clamp!)
                 apply_burst_velocity(bus, slot_base, ps);
                 step_horizontal_air_dash_pos(bus, p, ps);
+                stamp_ground_dash_anim(bus, slot_base, char_id, ps, false);
             }
             ps.prev_dir_x = cur_dir_x;
             ps.prev_dir_y = cur_dir_y;
@@ -397,6 +451,7 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 }
                 apply_burst_velocity(bus, slot_base, ps);
                 step_horizontal_air_dash_pos(bus, p, ps);
+                stamp_ground_dash_anim(bus, slot_base, char_id, ps, false);
             }
         }
 
@@ -439,8 +494,10 @@ void AirDashSystem::post_frame(MemoryBus& bus) noexcept {
             continue;
         }
 
-        // Maintain crisp zero-gravity burst velocity while active
+        // Maintain crisp zero-gravity burst velocity & official ground dash pose while active
+        const u16 char_id = bus.read16(slot_base + kOffCharId2);
         apply_burst_velocity(bus, slot_base, ps);
+        stamp_ground_dash_anim(bus, slot_base, char_id, ps, false);
 
         ++ps.elapsed;
         --ps.active_frames;
@@ -449,6 +506,7 @@ void AirDashSystem::post_frame(MemoryBus& bus) noexcept {
             const i32 carry = (ps.dir_x != 0) ? (ps.dir_x * kExitCarryVelX) : 0;
             bus.write32(slot_base + kOffVelX, static_cast<u32>(carry));
             restore_gravity(bus, slot_base, ps);
+            stamp_ground_dash_anim(bus, slot_base, char_id, ps, true);
         }
     }
 }
