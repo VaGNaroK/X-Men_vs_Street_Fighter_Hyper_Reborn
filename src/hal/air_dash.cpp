@@ -171,18 +171,15 @@ void stamp_ground_dash_anim(
     if (restore_jump) {
         append_seq(seq, 16u);
     } else if (is_back && char_id == 0x0000u) {
-        // Wolverine (0x00): D1=0x02 has 12 keyframes where kf[0..7] are the complete airborne
-        // backflip arc and kf[8..11] are ground landing/recovery frames. Play all 8 airborne frames!
-        append_seq(seq, 8u);
+        // Wolverine (0x00): in Bank 0x04 D1=0x02, kf[0] (0x210C86) and kf[1] (0x210CAC) are his
+        // two true Capcom ground backdash poses; kf[2..7] reuse his Bank 0x02 jump-tumble frames
+        // which caused spinning in mid-air. Play ONLY kf[0..1] cleanly across the back air dash!
+        append_seq(seq, 2u);
     } else if (is_back && (char_id == 0x0012u || char_id == 0x0014u)) {
-        // Ryu (0x12) & Ken (0x14): D1=0x02 holds takeoff + mid back-hop (3 kf), and D1=0x06 holds
-        // the 2 follow-up completion frames of their official Capcom backdash (5 kf total)!
-        append_seq(seq, 4u);
-        const u16 seq2_off = bus.read16(bank + 0x06u);
-        const u32 seq2 = bank + static_cast<u32>(seq2_off);
-        if (seq2 >= 0x00010000u && seq2 + 16u < kRomLimit) {
-            append_seq(seq2, 2u);
-        }
+        // Ryu (0x12) & Ken (0x14): in Bank 0x04 D1=0x02, kf[0] is the ground crouch takeoff and
+        // kf[1..2] (0x26A36A/0x26A390 for Ryu; 0x26DB2A/0x26DB50 for Ken) are their iconic
+        // airborne back-hop poses. Skip ground crouch kf[0] and play kf[1..2] cleanly (6f + 6f)!
+        append_seq(seq + 16u, 2u);
     } else {
         append_seq(seq, 16u);
     }
@@ -195,11 +192,11 @@ void stamp_ground_dash_anim(
         const u32 dash_len = is_back
             ? static_cast<u32>(AirDashSystem::kBackFrames)
             : static_cast<u32>(AirDashSystem::kForwardFrames);
-        // When the full sequence fits within dash_len (Rogue 8f, Dhalsim 6f, Akuma 8f, Juggernaut 4f),
-        // preserve exact 1:1 ROM timing; when it exceeds dash_len (Wolverine 32f, Ryu/Ken 20f,
-        // Gambit 16f, M. Bison 18f, Charlie 14f, Sabretooth 26f), scale proportionally so 100% of
-        // the animation keyframes play cleanly from start to finish!
-        const u32 sample_t = (total_dur > dash_len)
+        // Scale proportionally across dash_len for multi-frame sequences whose duration differs
+        // from dash_len (Wolverine 2kf=8f -> 6f+6f, Ryu/Ken 2kf=8f -> 6f+6f, Gambit 16f, Bison 18f,
+        // Charlie 14f, Sabretooth 26f), while keeping exact 1:1 ROM timing for Rogue/Akuma/Dhalsim/Juggernaut.
+        const bool force_scale = is_back && (char_id == 0x0000u || char_id == 0x0012u || char_id == 0x0014u);
+        const u32 sample_t = (total_dur > dash_len || force_scale)
             ? ((static_cast<u32>(ps.elapsed) * total_dur) / std::max<u32>(1u, dash_len))
             : static_cast<u32>(ps.elapsed);
         u32 acc = 0u;
