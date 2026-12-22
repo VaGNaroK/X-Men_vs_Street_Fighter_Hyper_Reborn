@@ -562,14 +562,68 @@ void CustomPaletteSystem::apply_palette_overrides(
 
         const ThemeSpec& th = kCharThemes[cslot][extra_idx];
         const CharClothMasks& cm = kCharClothMasks[cslot];
+        // Read Capcom's official P1 body palette from ROM (table @ 0x001145A8, verified 04B73E)
+        // so that BOTH skin/eyes/hair/outlines AND remapped clothing ALWAYS derive from the exact
+        // original P1 sprite colors — even on P2 side or in mirror matches where Capcom loads P2's
+        // alternate skin tones (e.g. Zangief/Charlie/Dhalsim/ZeroChun/Juggernaut/Sabretooth)!
+        constexpr u32 kRomPalPtrTable = 0x001145A8u;
+        constexpr u32 kRomLimit       = 0x00380000u;
+        const u32 p1_rom_base = bus.read32(kRomPalPtrTable + static_cast<u32>(char_id) * 2u);
+        const bool has_rom_p1 = (p1_rom_base >= 0x00010000u && p1_rom_base < kRomLimit - 30u);
+
         for (u32 c = 0u; c < 15u; ++c) {
             const u16 bit = static_cast<u16>(1u << c);
             const bool is_pri = (cm.primary_mask & bit) != 0u;
             const bool is_sec = (cm.secondary_mask & bit) != 0u;
-            if (!is_pri && !is_sec) continue; // 100% original Capcom skin, eyes, hair, claws, outlines!
-            const Rgba8 src = live_pal[color_base + c];
-            if (src.r == 0u && src.g == 0u && src.b == 0u && cm.base_v_boost <= 1.05f) continue;
-            live_pal[color_base + c] = remap_cloth_pixel(src, is_sec ? th.secondary : th.primary, cm.base_v_boost);
+
+            u16 brightness = 0xF000u;
+            bool vram_blackout = false;
+            const Rgba8 cur_live = live_pal[color_base + c];
+            const bool live_is_black = (cur_live.r == 0u && cur_live.g == 0u && cur_live.b == 0u);
+            if (has_rom_p1) {
+                const u32 voff = pal_base + (body_pal * 16u + c) * 2u;
+                if (voff + 1u < vram.size()) {
+                    const u16 orig = static_cast<u16>((static_cast<u16>(vram[voff]) << 8u) | vram[voff + 1u]);
+                    if (orig != 0u) {
+                        brightness = static_cast<u16>(orig & 0xF000u);
+                    } else if (live_is_black) {
+                        vram_blackout = true;
+                    }
+                }
+            }
+
+            if (!is_pri && !is_sec) {
+                // Non-clothing (skin, eyes, hair, claws, outlines): guarantee 100% original P1 sprite color!
+                if (has_rom_p1) {
+                    if (vram_blackout) {
+                        live_pal[color_base + c] = Rgba8{0, 0, 0, 255};
+                    } else {
+                        const u16 p1_rgb12 = static_cast<u16>(bus.read16(p1_rom_base + c * 2u) & 0x0FFFu);
+                        live_pal[color_base + c] = decode_cps2_color(static_cast<u16>(brightness | p1_rgb12), false);
+                    }
+                }
+                continue;
+            }
+
+            if (vram_blackout) {
+                live_pal[color_base + c] = Rgba8{0, 0, 0, 255};
+                continue;
+            }
+
+            const Rgba8 src = has_rom_p1
+                ? decode_cps2_color(static_cast<u16>(0xF000u | (bus.read16(p1_rom_base + c * 2u) & 0x0FFFu)), false)
+                : live_pal[color_base + c];
+            if (src.r == 0u && src.g == 0u && src.b == 0u && cm.base_v_boost <= 1.05f) {
+                live_pal[color_base + c] = src;
+                continue;
+            }
+            const Rgba8 remapped = remap_cloth_pixel(src, is_sec ? th.secondary : th.primary, cm.base_v_boost);
+            if (has_rom_p1 && brightness != 0xF000u) {
+                const u16 remapped_rgb12 = rgb8_to_cps2_rgb12(remapped.r, remapped.g, remapped.b);
+                live_pal[color_base + c] = decode_cps2_color(static_cast<u16>(brightness | remapped_rgb12), false);
+            } else {
+                live_pal[color_base + c] = remapped;
+            }
         }
     };
 
