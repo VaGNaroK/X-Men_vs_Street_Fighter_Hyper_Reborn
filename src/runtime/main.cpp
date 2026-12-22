@@ -1098,13 +1098,14 @@ int main(int argc, char** argv) {
                         air_dash_sys.pre_frame(bus);
                         const u8 ad_launch_mask = air_dash_sys.last_launch_mask();
                         if (ad_launch_mask != 0u) {
-                            // Spawn Capcom's authentic Super Jump blue particles (sub_065CD2) on Universal Air Dash launch!
+                            // Spawn Capcom's authentic Super Jump sparkling cyan/blue particle cloud
+                            // (sub_065D58 -> $24=0x38 $26=0x08 -> anim 0x000FAC9E) every 2 frames of Air Dash!
                             for (int p = 0; p < 2; ++p) {
                                 if ((ad_launch_mask & (1u << p)) == 0u) continue;
                                 const auto saved_cpu = runner.capture_cpu();
                                 runner.ctx().a[5] = 0x00FF8000u;
                                 runner.ctx().a[6] = (p == 0) ? 0x00FF4000u : 0x00FF4400u;
-                                runner.call_subroutine(0x00065CD2u, 20000u);
+                                runner.call_subroutine(0x00065D58u, 20000u);
                                 runner.restore_cpu(saved_cpu);
                             }
                         }

@@ -67,8 +67,8 @@ public:
     /// Step inputs and initiate/cancel air dashes before the M68k frame runs.
     void pre_frame(MemoryBus& bus) noexcept;
 
-    /// 1-frame bitmask of players who launched a Universal Air Dash this frame (bit 0 = P1, bit 1 = P2).
-    /// Used by runtime to spawn Capcom's native Super Jump blue particles (sub_065CD2).
+    /// 1-frame bitmask of players emitting a Super Jump blue particle cloud this frame (bit 0 = P1, bit 1 = P2).
+    /// Pulsed every 2 frames during an active Universal Air Dash to spawn Capcom's native sub_065D58 VFX.
     [[nodiscard]] u8 last_launch_mask() const noexcept { return last_launch_mask_; }
 
     /// Enforce air-dash velocity and zero gravity after the M68k frame runs.
