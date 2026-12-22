@@ -1131,15 +1131,17 @@ int main(int argc, char** argv) {
                         if (bus.read8(0xFFFCFCu) >= 3u) bus.write8(0xFFFCFCu, 2u); // Default TURBO 2 (Euro 961004 factory EEPROM is 0x04 = Free Select!)
                         if (bus.read8(0xFFFCFFu) != 0u) bus.write8(0xFFFCFFu, 0u); // Default MANUAL (skips NORMAL/AUTO Free Select popup on fresh EEPROM)
                         // Clean-Room Stage Select (Spec 024): write Capcom's verified Stage ID byte
-                        // at 0x00FF5113 (-$2EED(A5), 0x00..0x0A) while outside active Battle (0x0008),
-                        // both pre-step and post-step so sub_00BABC's random pick on transition is overridden
-                        // before sub_06FFEA initializes stage tiles, palettes, parallax, and QSound BGM.
+                        // at 0x00FF5113 (-$2EED(A5), 0x00..0x0A) ONLY during an active human game
+                        // (0x00FF5100 == 1) and outside active Battle (0x0008) — never during Attract
+                        // Mode / Opening Intro (0x00FF5100 == 0), where scripted demo clips depend on
+                        // their own stage geometry and camera offsets.
+                        const bool stage_in_game = (bus.read8(0x00FF5100u) == 1u);
                         const u16 stage_pre_mode = bus.read16(0x00FF5104u);
-                        if (rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 && stage_pre_mode != 0x0008u) {
+                        if (stage_in_game && rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 && stage_pre_mode != 0x0008u) {
                             bus.write8(0x00FF5113u, static_cast<u8>(rt_cfg.stage_select));
                         }
                         runner.step_frame();
-                        if (rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 && stage_pre_mode != 0x0008u) {
+                        if (stage_in_game && rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 && stage_pre_mode != 0x0008u) {
                             bus.write8(0x00FF5113u, static_cast<u8>(rt_cfg.stage_select));
                         }
                         // Virtual Partner 2 is outside Capcom's 4 hardware fighter slots, so the
