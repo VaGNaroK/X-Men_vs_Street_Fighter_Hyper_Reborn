@@ -117,6 +117,7 @@ private:
 
     u32 frozen_fight_frames_ = 0u;
     bool softlock_reported_  = false;
+    bool obj_corrupt_reported_ = false;
     u16 prev_timer_val_      = 0xFFFFu;
 
     u32 stall_count_  = 0u;

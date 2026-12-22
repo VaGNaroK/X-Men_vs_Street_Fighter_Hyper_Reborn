@@ -11,7 +11,7 @@ namespace xmvsf::debug {
 namespace {
 
 constexpr std::array<u32, 2> kAddrPointBase   = {0x00FF4000u, 0x00FF4400u};
-constexpr u32 kAddrGameMode    = 0x00FF0080u;
+constexpr u32 kAddrGameMode    = 0x00FF5104u; // -$2EFC(A5): 0x00=Title, 0x04=CharSelect, 0x08=Battle (verified 961004)
 constexpr u32 kAddrRoundState  = 0x00FF5000u;
 constexpr u32 kAddrSuperFreeze = 0x00FF500Au;
 constexpr u32 kAddrInGame      = 0x00FF5100u;
@@ -179,6 +179,7 @@ void GameplayFlightRecorder::reset() {
     prev_hal_ = {};
     frozen_fight_frames_ = 0u;
     softlock_reported_ = false;
+    obj_corrupt_reported_ = false;
     prev_timer_val_ = 0xFFFFu;
     stall_count_ = 0u;
     freeze_count_ = 0u;
@@ -275,6 +276,7 @@ void GameplayFlightRecorder::record_frame(
         prev_round_state_ = round_state;
         frozen_fight_frames_ = 0u;
         softlock_reported_ = false;
+        obj_corrupt_reported_ = false;
     }
 
     // 3. Super Freeze start / end / stuck detection
@@ -463,30 +465,62 @@ void GameplayFlightRecorder::record_frame(
         prev.initialized = 1u;
     }
 
-    // 7. Gameplay Soft-Lock / Freeze detector (fighters + timer frozen while player presses inputs)
+    // 7. Gameplay Soft-Lock / Freeze detector (fighters + idle anims + timer completely frozen)
+    //    In live combat, idle fighter animations advance anim_ptr every ~6..12 frames even with
+    //    zero input, so 180 consecutive frozen frames (~3s) is an unmistakable softlock!
     const u16 cur_timer = bus.read16(kAddrMatchTimer);
     if (live_fight && super_freeze == 0u) {
         const bool timer_moved = (cur_timer != prev_timer_val_);
-        const bool user_pressing = (cur_inp[0] != 0u || cur_inp[1] != 0u);
-        if (!any_fighter_moved_or_changed && !timer_moved && user_pressing) {
+        if (!any_fighter_moved_or_changed && !timer_moved) {
             ++frozen_fight_frames_;
             if (frozen_fight_frames_ >= kSoftlockFramesLim && !softlock_reported_) {
                 ++freeze_count_;
                 softlock_reported_ = true;
                 char buf[140];
-                std::snprintf(buf, sizeof(buf), "[F%06llu] [FREEZE] GAMEPLAY_SOFTLOCK (%u frames frozen with input)",
+                std::snprintf(buf, sizeof(buf), "[F%06llu] [FREEZE] GAMEPLAY_SOFTLOCK (%u frames frozen)",
                               static_cast<unsigned long long>(frame), static_cast<unsigned>(frozen_fight_frames_));
                 push_line(std::string(buf));
                 snapshot_fighters_to_ring(frame, bus, m68k_pc, "GAMEPLAY_SOFTLOCK");
                 urgent_flush = true;
             }
-        } else if (any_fighter_moved_or_changed || timer_moved) {
+        } else {
             frozen_fight_frames_ = 0u;
             softlock_reported_ = false;
+        }
+
+        // 8. OBJ RAM Overflow / Corruption detector (catches 1024-sprite un-terminated OBJ RAM floods
+        //    or vanished fighters immediately on the 1st frame!)
+        const auto obj = bus.active_obj_ram();
+        const std::size_t max_entries = obj.size() / 8u;
+        std::size_t obj_count = 0u;
+        std::size_t fighter_spr = 0u;
+        for (std::size_t i = 0u; i < max_entries; ++i) {
+            const u16 yw = static_cast<u16>((static_cast<u16>(obj[i * 8u + 2u]) << 8u) | obj[i * 8u + 3u]);
+            const u16 aw = static_cast<u16>((static_cast<u16>(obj[i * 8u + 6u]) << 8u) | obj[i * 8u + 7u]);
+            if (yw >= 0x8000u || aw >= 0xFF00u) break;
+            ++obj_count;
+            const u8 pal = static_cast<u8>(aw & 0x001Fu);
+            if (pal == 12u || pal == 15u) ++fighter_spr;
+        }
+        const bool obj_corrupt = (obj_count >= 1000u) || (obj_count >= 512u && fighter_spr == 0u);
+        if (obj_corrupt && !obj_corrupt_reported_) {
+            ++freeze_count_;
+            obj_corrupt_reported_ = true;
+            char buf[160];
+            std::snprintf(buf, sizeof(buf),
+                          "[F%06llu] [FREEZE] OBJ_RAM_CORRUPT (obj=%zu fighter_spr=%zu bank=%u)",
+                          static_cast<unsigned long long>(frame), obj_count, fighter_spr,
+                          static_cast<unsigned>(bus.active_obj_bank_index()));
+            push_line(std::string(buf));
+            snapshot_fighters_to_ring(frame, bus, m68k_pc, "OBJ_RAM_CORRUPT");
+            urgent_flush = true;
+        } else if (!obj_corrupt) {
+            obj_corrupt_reported_ = false;
         }
     } else {
         frozen_fight_frames_ = 0u;
         softlock_reported_ = false;
+        obj_corrupt_reported_ = false;
     }
     prev_timer_val_ = cur_timer;
 

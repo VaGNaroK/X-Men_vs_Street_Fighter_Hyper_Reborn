@@ -4165,8 +4165,10 @@ int test_gameplay_flight_recorder() {
 
     // Enter live battle: P1 = Wolverine (0x00), P2 = Zangief (0x1A)
     bus.write8(0x00FF5100u, 1u);       // InGame = 1
-    bus.write16(0x00FF0080u, 0x0008u); // Battle
+    bus.write16(0x00FF5104u, 0x0008u); // Battle (verified -$2EFC(A5))
     bus.write8(0x00FF5000u, 0x08u);    // Live fight
+    // Terminate OBJ RAM cleanly at entry 0 so normal frames don't trigger OBJ_RAM_CORRUPT
+    bus.write16(0x00700002u, 0x8000u);
     bus.write16(0x00FF5108u, 99u);     // Timer = 99
     bus.write8(0x00FF4000u, 1u);       // P1 active
     bus.write16(0x00FF4052u, 0x0000u); // Wolverine
@@ -4198,16 +4200,27 @@ int test_gameplay_flight_recorder() {
     }
     CHECK(rec.freeze_count() == 1u);
 
+    // 4. OBJ RAM corruption (1024 un-terminated sprites, 0 fighter sprites) triggers immediately on 1st frame!
+    bus.write8(0x00FF500Au, 0u);
+    for (u32 i = 0u; i < 1024u; ++i) {
+        bus.write16(0x00700000u + i * 8u + 2u, 0x0100u);
+        bus.write16(0x00700000u + i * 8u + 6u, 0x7078u);
+    }
+    rec.record_frame(300u, bus, 0x00ABCDu, 16.0);
+    CHECK(rec.freeze_count() == 2u);
+
     rec.flush();
     CHECK(std::filesystem::exists(tmp_log));
     std::ifstream ifs(tmp_log);
     const std::string content((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    CHECK(content.find("[MODE] Battle(0x0008)") != std::string::npos);
     CHECK(content.find("[INPUT] P1: R+LB") != std::string::npos);
     CHECK(content.find("[SPECIAL] P1(Wolverine)") != std::string::npos);
     CHECK(content.find("Thrown/Grab(0x0008)") != std::string::npos);
     CHECK(content.find("[HAL] P1(Wolverine) AIR_DASH") != std::string::npos);
     CHECK(content.find("[STALL] frame_ms=85.5") != std::string::npos);
     CHECK(content.find("[FREEZE] SUPER_FREEZE_STUCK") != std::string::npos);
+    CHECK(content.find("[FREEZE] OBJ_RAM_CORRUPT") != std::string::npos);
 
     std::filesystem::remove(tmp_log);
 
