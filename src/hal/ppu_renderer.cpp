@@ -448,9 +448,17 @@ PpuRenderStats PpuRenderer::render_frame(
         if (base_x >= 0x300) base_x -= 0x400;
         if (base_y >= 0x300) base_y -= 0x400;
 
+        const int screen_x = base_x - origin_x;
+        const int screen_y = base_y - origin_y;
+
+        // Whole-sprite screen-bounds early-out (avoids looping over off-screen 16x128 tiles
+        // during 1,024-sprite OBJ RAM spikes while remaining 100% bit-exact).
+        if (screen_x >= width || screen_x + nx * 16 <= 0 ||
+            screen_y >= height || screen_y + ny * 16 <= 0) {
+            continue;
+        }
+
         if (!suppress_objs.empty()) {
-            const int screen_x = base_x - origin_x;
-            const int screen_y = base_y - origin_y;
             bool suppressed = false;
             for (const auto& r : suppress_objs) {
                 const bool pal_match = (r.pal == 0xFFu) ||
@@ -466,38 +474,51 @@ PpuRenderStats PpuRenderer::render_frame(
             if (suppressed) continue;
         }
 
+        const std::size_t gfx_size = gfx_4bpp.size();
+        const u8* gfx_ptr = gfx_4bpp.data();
+        const u16 pal_hi = static_cast<u16>(static_cast<u16>(pal) << 8);
         bool drew_any = false;
         for (int ty = 0; ty < ny; ++ty) {
-            const int sy = (base_y + ty * 16) - origin_y;
+            const int sy = screen_y + ty * 16;
             if (sy >= height || sy + 16 <= 0) continue;
 
             const int tile_row_idx = flip_y ? (ny - 1 - ty) : ty;
+            const int py_start = std::max(0, -sy);
+            const int py_end   = std::min(16, height - sy);
+
             for (int tx = 0; tx < nx; ++tx) {
-                const int sx = (base_x + tx * 16) - origin_x;
+                const int sx = screen_x + tx * 16;
                 if (sx >= width || sx + 16 <= 0) continue;
 
                 const int tile_col_idx = flip_x ? (nx - 1 - tx) : tx;
                 // Exact CPS-2 multi-tile sprite code progression: wraps within 16-tile row, +0x10 per row
                 const u32 tile_code = (code & ~0x0Fu) + ((code + static_cast<u32>(tile_col_idx)) & 0x0Fu) +
                                       static_cast<u32>(tile_row_idx) * 0x10u;
+                const std::size_t tile_base = static_cast<std::size_t>(tile_code) * 128u;
+                if (tile_base + 128u > gfx_size) continue;
 
-                for (int py = 0; py < 16; ++py) {
+                const int px_start = std::max(0, -sx);
+                const int px_end   = std::min(16, width - sx);
+
+                for (int py = py_start; py < py_end; ++py) {
                     const int dy = sy + py;
-                    if (dy < 0 || dy >= height) continue;
                     const int src_y = flip_y ? (15 - py) : py;
                     const std::size_t row_dst = static_cast<std::size_t>(dy) * static_cast<std::size_t>(width);
+                    const u8* tile_row = gfx_ptr + tile_base + static_cast<std::size_t>(src_y) * 8u;
 
-                    for (int px = 0; px < 16; ++px) {
+                    for (int px = px_start; px < px_end; ++px) {
                         const int dx = sx + px;
-                        if (dx < 0 || dx >= width) continue;
-                        const int src_x = flip_x ? (15 - px) : px;
-
-                        const u8 color_idx = sample_sprite_tile16(gfx_4bpp, tile_code, src_x, src_y);
-                        if (color_idx == 15u) continue;
-
                         const std::size_t pidx = row_dst + static_cast<std::size_t>(dx);
                         const u8 cell = prio_buf_[pidx];
                         if ((cell & 0x80u) != 0) continue; // Already claimed by a later (higher-idx) sprite
+
+                        const int src_x = flip_x ? (15 - px) : px;
+                        const u8 byte = tile_row[static_cast<std::size_t>(src_x >> 1)];
+                        const u8 color_idx = ((src_x & 1) == 0)
+                            ? static_cast<u8>((byte >> 4) & 0x0Fu)
+                            : static_cast<u8>(byte & 0x0Fu);
+                        if (color_idx == 15u) continue;
+
                         prio_buf_[pidx] = static_cast<u8>(cell | 0x80u);
                         // Exact CPS-2 hardware priority (MAME cps1.cpp):
                         // At each priority level p (0..7), OBJ(p) is rendered before Scroll(p), so
@@ -505,7 +526,7 @@ PpuRenderStats PpuRenderer::render_frame(
                         // backdrop pixels (0x00) always allow any OBJ (including spr_prio == 0).
                         const bool behind_scroll = ((cell & 0x40u) != 0) && (spr_prio <= (cell & 0x07u));
                         if (!behind_scroll) {
-                            out_indexed_fb[pidx] = static_cast<u16>((static_cast<u16>(pal) << 8) | color_idx);
+                            out_indexed_fb[pidx] = static_cast<u16>(pal_hi | color_idx);
                             stats.sprite_pixels++;
                             drew_any = true;
                         }
