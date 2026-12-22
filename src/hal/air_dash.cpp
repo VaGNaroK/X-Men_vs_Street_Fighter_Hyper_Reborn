@@ -96,12 +96,31 @@ void restore_gravity(MemoryBus& bus, u32 slot_base, AirDashSystem::PlayerState& 
     ps.saved_acc_y = 0u;
 }
 
+[[nodiscard]] bool uses_ground_dash_air_anim(u16 char_id) noexcept {
+    switch (char_id) {
+        case 0x0000u: // Wolverine
+        case 0x0006u: // Rogue
+        case 0x0008u: // Gambit
+        case 0x000Au: // Sabretooth
+        case 0x000Cu: // Juggernaut
+        case 0x0012u: // Ryu
+        case 0x0014u: // Ken
+        case 0x0018u: // Dhalsim
+        case 0x001Cu: // M. Bison
+        case 0x001Eu: // Akuma
+        case 0x0020u: // Charlie / Shadow
+            return true;
+        default:
+            return false;
+    }
+}
+
 // Stamp Capcom's official ground Forward/Back Dash animation (Bank 0x04, D1=0x00 Fwd / 0x02 Back;
-// verified at recomp_part_10.cpp 012AF8 / 012B70) during Air Dash for M. Bison (0x1C) and Rogue (0x06),
-// so they fly in their authentic Capcom dash pose instead of a stiff neutral jump sprite!
+// verified at recomp_part_10.cpp 012AF8 / 012B70) during Air Dash so fighters fly in their
+// authentic Capcom dash pose instead of a stiff neutral jump sprite!
 void stamp_ground_dash_anim(
     MemoryBus& bus, u32 slot_base, u16 char_id, const AirDashSystem::PlayerState& ps, bool restore_jump) noexcept {
-    if (char_id != 0x001Cu && char_id != 0x0006u) return;
+    if (!uses_ground_dash_air_anim(char_id)) return;
 
     const u32 root = bus.read32(kRomAnimTable + static_cast<u32>(char_id) * 2u);
     if (root < 0x00010000u || root >= kRomLimit) return;
@@ -131,7 +150,9 @@ void stamp_ground_dash_anim(
 
     const u16 kf_idx = restore_jump
         ? static_cast<u16>(count > 1u ? count - 1u : 0u)
-        : static_cast<u16>(std::min<u32>(static_cast<u32>(count - 1u), static_cast<u32>(ps.elapsed / 3u)));
+        : static_cast<u16>(std::min<u32>(
+            static_cast<u32>(count - 1u),
+            (static_cast<u32>(ps.elapsed) * static_cast<u32>(count)) / 12u));
     const u32 frame_addr = seq + static_cast<u32>(kf_idx) * 16u;
     const u32 spr_ptr = bus.read32(frame_addr + 4u);
     if (spr_ptr < 0x00010000u || spr_ptr >= kRomLimit) return;
