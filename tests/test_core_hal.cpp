@@ -3532,8 +3532,8 @@ int test_air_dash_phase1() {
     CHECK(!bus.input().p1.lp && !bus.input().p1.mp && !bus.input().p1.hp);
     CHECK(bus.input().p1.assist1);
 
-    // 8. Universal Air Dash pulses last_launch_mask() on even burst frames (0, 2, 4...) to spawn
-    //    Capcom's native Super Jump sparkling cyan/blue particles ($24=0x38, $26=0x02).
+    // 8. Universal Air Dash pulses last_launch_mask() once on launch to spawn Capcom's native
+    //    Super Jump sparkling cyan/blue pixel emitter (sub_065A20 -> $24=0x34).
     ad.reset();
     setup_p1(0x0012u, 4u);
     bus.input().p1.right = true;
@@ -3546,7 +3546,7 @@ int test_air_dash_phase1() {
     CHECK(ad.last_launch_mask() == 0x00u);
     ad.post_frame(bus); // elapsed -> 2
     ad.pre_frame(bus);
-    CHECK(ad.last_launch_mask() == 0x01u);
+    CHECK(ad.last_launch_mask() == 0x00u);
 
     // 9. Diagonal air dash also triggers native Super Jump blue particles (last_launch_mask() bit 0)
     ad.reset();

@@ -415,7 +415,6 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 apply_burst_velocity(bus, slot_base, ps);
                 step_horizontal_air_dash_pos(bus, p, ps);
                 stamp_ground_dash_anim(bus, slot_base, char_id, ps, false);
-                if ((ps.elapsed & 1u) == 0u) last_launch_mask_ |= static_cast<u8>(1u << p);
             } else if (ps.elapsed >= kCancelMinFrame && rising_atk != 0u) {
                 // Cancel cleanly into ANY air normal/special (including j.LP!), resetting Capcom's
                 // Magic Series chain level ($A7), attack flags ($64), and lockout ($147) so
@@ -438,7 +437,6 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 apply_burst_velocity(bus, slot_base, ps);
                 step_horizontal_air_dash_pos(bus, p, ps);
                 stamp_ground_dash_anim(bus, slot_base, char_id, ps, false);
-                if ((ps.elapsed & 1u) == 0u) last_launch_mask_ |= static_cast<u8>(1u << p);
             }
             ps.prev_dir_x = cur_dir_x;
             ps.prev_dir_y = cur_dir_y;
@@ -496,8 +494,9 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 ps.dir_y         = trig_y;
                 ps.active_frames = is_back_only ? kBackFrames : kForwardFrames;
                 ps.elapsed       = 0u;
-                // Trigger Capcom's native Super Jump sparkling cyan/blue particles ($24=0x38, $26=0x02)
-                // across all 8 directions instead of hand-drawn white overlay streaks!
+                // Trigger Capcom's native Super Jump sparkling cyan/blue pixel emitter (sub_065A20)
+                // ONCE on Air Dash launch across all 8 directions!
+                last_launch_mask_ |= static_cast<u8>(1u << p);
                 ps.vfx_timer     = 0u;
                 ps.vfx_x         = bus.read16(slot_base + kOffPosX);
                 ps.vfx_y         = bus.read16(slot_base + kOffPosY);
@@ -530,7 +529,6 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 apply_burst_velocity(bus, slot_base, ps);
                 step_horizontal_air_dash_pos(bus, p, ps);
                 stamp_ground_dash_anim(bus, slot_base, char_id, ps, false);
-                if ((ps.elapsed & 1u) == 0u) last_launch_mask_ |= static_cast<u8>(1u << p);
             }
         }
 
