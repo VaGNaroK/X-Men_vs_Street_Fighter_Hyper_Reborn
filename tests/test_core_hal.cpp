@@ -4390,6 +4390,23 @@ int test_custom_palette() {
     CHECK(cp.color_for(0, 0x0002u) == 1u);
     CHECK(bus.input().p1.lk && !bus.input().p1.lp);
 
+    // 2b. VS / Loading screen (mode=4, loop_phase != 0) & Victory Quote screen (mode > 8)
+    //     use multi-palette big portrait illustrations across pal 4..21 — MUST NOT be overwritten!
+    {
+        bus.write16(0xFF5104u, 0x0004u);
+        bus.write16(0xFF5146u, 0x0002u); // VS transition
+        std::array<hal::Rgba8, hal::kCps2PaletteColors> vs_pal{};
+        vs_pal[12u * 16u + 3u] = hal::Rgba8{238, 238, 0, 255};
+        vs_pal[15u * 16u + 8u] = hal::Rgba8{255, 204, 136, 255};
+        cp.apply_palette_overrides(bus, vs_pal);
+        CHECK(vs_pal[12u * 16u + 3u].r == 238u && vs_pal[12u * 16u + 3u].g == 238u && vs_pal[12u * 16u + 3u].b == 0u);
+        CHECK(vs_pal[15u * 16u + 8u].r == 255u && vs_pal[15u * 16u + 8u].g == 204u && vs_pal[15u * 16u + 8u].b == 136u);
+
+        bus.write16(0xFF5104u, 0x000Cu); // Post-battle quote screen
+        cp.apply_palette_overrides(bus, vs_pal);
+        CHECK(vs_pal[12u * 16u + 3u].r == 238u && vs_pal[12u * 16u + 3u].g == 238u && vs_pal[12u * 16u + 3u].b == 0u);
+    }
+
     // 3. Palette override in Battle (mode=8): transforms Wolverine's C3 clothing ([2..5]/[7..10]),
     //    keeps outline ([0]) and skin ([11..14]) 100% bit-exact untouched!
     bus.write16(0xFF5104u, 0x0008u);
