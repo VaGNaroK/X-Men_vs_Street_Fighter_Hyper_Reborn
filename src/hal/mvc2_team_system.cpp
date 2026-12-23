@@ -3671,8 +3671,8 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
     constexpr u32 kRomVsPortPalP2 = 0x0011AE9Cu; // Verified recomp_part_39.cpp (067404): alt 5 pals (160B) per char
     constexpr int kMaxSrcW        = 256;
     constexpr int kMaxSrcH        = 256;
-    constexpr int kScaleNum       = 5; // 62.5% crisp pixel-art scale so all 3 faces fit cleanly per side
-    constexpr int kScaleDen       = 8;
+    constexpr int kScaleNum       = 7; // ~78% crisp arcade scale — large & bold, all 3 faces unobstructed!
+    constexpr int kScaleDen       = 9;
 
     const int ox = (canvas_w - kCps2NativeWidth) / 2;
     const bool has_vs_mask = (indexed_fb.size() == static_cast<std::size_t>(canvas_w) * static_cast<std::size_t>(canvas_h));
@@ -3733,7 +3733,7 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
     // Reusable scratch buffer for decoding one 5-palette VS portrait at a time (0 = transparent)
     std::vector<u32> src_rgba(static_cast<std::size_t>(kMaxSrcW * kMaxSrcH), 0u);
 
-    const auto draw_vs_portrait = [&](const VsMemberSpec& spec, int dst_x0, int dst_y0, bool flip_x) {
+    const auto draw_vs_portrait = [&](const VsMemberSpec& spec, int slide_px, int dst_y0, bool is_p1) {
         if (spec.char_id > 0x0024u || (spec.char_id & 1u) != 0u) return;
         const u32 anim_ptr = bus.read32(kRomVsPortAnim + static_cast<u32>(spec.char_id) * 2u);
         if (anim_ptr == 0u || anim_ptr >= 0x0037FF00u) return;
@@ -3871,11 +3871,16 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
         }
         if (vis_min_x > vis_max_x || vis_min_y > vis_max_y) return;
 
-        // Pass 3: crisp scaled blit (62.5%) into out_rgba, keeping native VS logo (pal 24) in front!
+        // Pass 3: crisp scaled blit (~78%) flush against outer screen edge (zero floating crop line!),
+        // keeping Capcom's native VS logo (pal 24) in front!
         const int crop_w = vis_max_x - vis_min_x + 1;
         const int crop_h = vis_max_y - vis_min_y + 1;
         const int dst_w  = std::max(1, (crop_w * kScaleNum) / kScaleDen);
         const int dst_h  = std::max(1, (crop_h * kScaleNum) / kScaleDen);
+        const int dst_x0 = is_p1
+            ? (ox - slide_px)
+            : (ox + kCps2NativeWidth - dst_w + slide_px);
+        const bool flip_x = is_p1;
 
         for (int dy = 0; dy < dst_h; ++dy) {
             const int y = dst_y0 + dy;
@@ -3905,11 +3910,11 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
         }
     };
 
-    // 3-tier staggered comic cascade per side (Point top-inner, Assist 1 mid-outer, Assist 2 bottom-center)
-    static constexpr std::array<int, 3> kSlotY      = {2, 54, 102};
-    static constexpr std::array<int, 3> kSlotInnerX = {36, 2, 24};
+    // 3-tier vertical cascade anchored flush to left (P1) and right (P2) screen edges:
+    // Slot 0 (Point) top, Slot 1 (Assist 1) middle, Slot 2 (Assist 2) bottom — zero floating crop edges!
+    static constexpr std::array<int, 3> kSlotY      = {-8, 52, 122};
     static constexpr int kSlideTotalFrames          = 14;
-    static constexpr int kSlideDistancePx           = 150;
+    static constexpr int kSlideDistancePx           = 170;
 
     const auto full_name_for = [](u16 cid, bool shadow) noexcept -> const char* {
         if (shadow && cid == 0x20u) return "SHADOW";
@@ -3948,10 +3953,7 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
             const int rem = kSlideTotalFrames - local_f;
             // Smooth quadratic ease-out slide-in from outer screen edge
             const int slide = (kSlideDistancePx * rem * rem) / (kSlideTotalFrames * kSlideTotalFrames);
-            const int base_x = is_p1
-                ? (ox + kSlotInnerX[static_cast<std::size_t>(s)] - slide)
-                : (ox + kCps2NativeWidth - kSlotInnerX[static_cast<std::size_t>(s)] - 128 + slide);
-            draw_vs_portrait(members[static_cast<std::size_t>(s)], base_x, kSlotY[static_cast<std::size_t>(s)], is_p1);
+            draw_vs_portrait(members[static_cast<std::size_t>(s)], slide, kSlotY[static_cast<std::size_t>(s)], is_p1);
         }
 
         // Stacked 3-fighter arcade names in bottom corner (Spec 022 typography)
