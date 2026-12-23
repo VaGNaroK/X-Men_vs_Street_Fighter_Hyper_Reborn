@@ -1685,19 +1685,28 @@ int test_mvc2_team_hyper_combo() {
     CHECK(mvc.team(0).team_hyper_active == 1u);
     CHECK(mvc.team(0).team_hyper_participants == 2u);
     CHECK(mvc.team(0).team_hyper_flash_timer == hal::Mvc2TeamSystem::kTeamHyperFlashFrames);
+    CHECK(mvc.team(0).team_hyper_enter_frames == hal::Mvc2TeamSystem::kAssistEnterFrames);
     CHECK(bus.read8(0xFF4214u) == 0u); // 2 stocks consumed (native drain is clamped at 0)
     CHECK(bus.read8(0xFF4800u) == 1u);
     CHECK(bus.read8(0xFE0000u) == 0u); // No virtual Partner 2 on a 2-bar Hyper
     CHECK(mvc.active_assist_mask() == 1u);
     CHECK(mvc.active_team_hyper_p2_mask() == 0u);
-    CHECK(bus.read16(0xFF480Cu) == static_cast<u16>(320u - 35u));
-    CHECK(bus.read8(0xFF4A59u) == 0x0Cu); // hardware partner joins the native VarCombo Hyper state
+    // Partner 1 starts in MvC2 jump-in arc (behind & above target_x = 320 - 35)
+    CHECK(bus.read16(0xFF480Cu) == static_cast<u16>(320u - 35u - hal::Mvc2TeamSystem::kAssistEnterFrames * 4u));
     CHECK(bus.read8(0xFF4906u) == hal::Mvc2TeamSystem::kTeamHyperInvulnFrames);
-    CHECK(bus.read8(0xFF48D6u) == 0x04u); // Cyclops Mega Optic Blast hyper (0x011EDE)
-    CHECK(bus.read8(0xFF48A0u) == 0x2Au); // partner runs the native hyper action
     CHECK(bus.read8(0xFF40D6u) == 0x0Au); // Ryu Shinku Hadoken
     mvc.post_frame(bus);
     bus.input().p1 = hal::PlayerInput{};
+    // Finish the 8-frame jump-in arc -> lands at 320-35 and ignites Cyclops Mega Optic Blast!
+    for (int f = 1; f < static_cast<int>(hal::Mvc2TeamSystem::kAssistEnterFrames); ++f) {
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+    }
+    CHECK(mvc.team(0).team_hyper_enter_frames == 0u);
+    CHECK(bus.read16(0xFF480Cu) == static_cast<u16>(320u - 35u));
+    CHECK(bus.read8(0xFF4A59u) == 0x0Cu); // hardware partner joins the native VarCombo Hyper state
+    CHECK(bus.read8(0xFF48D6u) == 0x04u); // Cyclops Mega Optic Blast hyper (0x011EDE)
+    CHECK(bus.read8(0xFF48A0u) == 0x2Au); // partner runs the native hyper action
 
     // 2a. HP+HK must stay native Tag-In swap — it must NEVER steal the Team Hyper trigger.
     setup_battle();
@@ -1735,16 +1744,11 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFF4214u) == 0u);
     CHECK(bus.read8(0xFE0000u) == 1u);
     CHECK(mvc.active_team_hyper_p2_mask() == 1u);
-    CHECK(bus.read16(0xFE000Cu) == static_cast<u16>(320u - 70u));
+    CHECK(bus.read16(0xFE000Cu) == static_cast<u16>(320u - 70u - hal::Mvc2TeamSystem::kAssistEnterFrames * 4u)); // Jump-in arc start
     CHECK(bus.read8(0xFE0046u) == 0x0Cu); // OBJ priority copied from Point (never 0 behind stage!)
     CHECK(bus.read8(0xFE0048u) == 9u);   // P1 Partner 2 borrows P2 Partner 1 OBJ palette slot 21..23 (0x9142A0, zero stage prop overlap!)
     CHECK(bus.read8(0xFE004Au) == 0xFFu);
     CHECK(bus.read32(0xFE0228u) == 0x9142A0u);
-    // Virtual Partner 2 executes its own ROM non-throw Hyper Combo ($A0=0x2A, $259=0x0C, $4=2 live combat)!
-    CHECK(bus.read8(0xFE00A0u) == 0x2Au);
-    CHECK(bus.read8(0xFE0259u) == 0x0Cu);
-    CHECK(bus.read8(0xFE00D6u) != 0u);    // Real 0x011EDE hyper move ID installed!
-    CHECK(bus.read16(0xFE0004u) == 2u);   // $4=2 (L_00C1C4 live combat, NOT $4=0 round-start intro!)
     // Native neutral init: zeroed input latches would be decoded as "hold back" -> walk away!
     CHECK(bus.read8(0xFE0082u) == 0x80u); // $82 neutral
     CHECK(bus.read8(0xFE0083u) == 0x80u); // $83 neutral
@@ -1757,12 +1761,24 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFF4259u) == 0x00u);      // Point uses normal Hyper flag so Capcom's sub_01140C triggers 44f Super Freeze + giant charbar!
     mvc.post_frame(bus);
     bus.input().p1 = hal::PlayerInput{};
+    // Complete 8-frame MvC2 jump-in arc -> Partner 2 lands at 320-70 and ignites its Hyper Combo!
+    for (int f = 1; f < static_cast<int>(hal::Mvc2TeamSystem::kAssistEnterFrames); ++f) {
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+    }
+    CHECK(bus.read16(0xFE000Cu) == static_cast<u16>(320u - 70u));
+    CHECK(bus.read8(0xFE00A0u) == 0x2Au);
+    CHECK(bus.read8(0xFE0259u) == 0x0Cu);
+    CHECK(bus.read8(0xFE00D6u) != 0u);    // Real 0x011EDE hyper move ID installed!
+    CHECK(bus.read16(0xFE0004u) == 2u);   // $4=2 (L_00C1C4 live combat, NOT $4=0 round-start intro!)
 
     // 2c. Initial ROM pose seeded before native tick runs; attack counter increments while $A0==0x2A,
-    //     and Partner 1 ($48=6) stays distinct from Virtual Partner 2 ($48=12) during Triple Hyper.
+    //     and Partner 1 ($48=6) stays distinct from Virtual Partner 2 ($48=9) during Triple Hyper.
     CHECK(bus.read32(0xFE008Cu) != 0u);
     CHECK(bus.read8(0xFF4848u) == 6u);
     CHECK(bus.read8(0xFE0048u) == 9u);
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
     CHECK(mvc.team(0).team_hyper_p2_attack_frames == 1u);
     mvc.pre_frame(bus);
     mvc.post_frame(bus);
@@ -1787,8 +1803,7 @@ int test_mvc2_team_hyper_combo() {
     CHECK(mvc.team(0).team_hyper_hit_count >= 10u);
     CHECK(bus.read8(0xFF46D5u) < 18u); // hitstun decayed below base after 8+ hits
 
-    // 4. Partners leap out; Point never swaps out and both masks clear.
-    //    Virtual Partner 2 has a fixed 96f lifetime because its $A0 is never ticked.
+    // 4. Partners finish Hyper and perform 14-frame MvC2 leap-out off-screen; both masks clear.
     for (int f = 0; f < 45; ++f) { // let the 42f Super Flash banner expire
         mvc.pre_frame(bus);
         mvc.post_frame(bus);
@@ -1802,12 +1817,15 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFE0000u) == 1u); // still alive before 96f
     CHECK(bus.read16(0xFE0004u) == 4u); // frozen at $4=4 (L_00E46A bare RTS) once $A0 leaves 0x2A!
     CHECK(mvc.active_team_hyper_p2_mask() == 1u);
-    for (int f = 0; f < 96; ++f) {
+    bool saw_leap_out = false;
+    for (int f = 0; f < 120; ++f) {
         mvc.pre_frame(bus);
         mvc.post_frame(bus);
+        if (mvc.team(0).team_hyper_leap_out_frames > 0u) saw_leap_out = true;
         if (bus.read8(0xFE0000u) == 0u) break;
     }
-    CHECK(bus.read8(0xFF4800u) == 0u); // HW partner cleanly gone at 96f
+    CHECK(saw_leap_out);
+    CHECK(bus.read8(0xFF4800u) == 0u); // HW partner cleanly leaped out & deactivated!
     CHECK(bus.read8(0xFE0000u) == 0u); // virtual partner cleanly gone at 96f (no lingering walk!)
     CHECK(mvc.team(0).team_hyper_active == 0u);
     CHECK(mvc.team(0).team_hyper_p2_active == 0u);
@@ -1933,11 +1951,17 @@ int test_mvc2_team_hyper_combo() {
     bus.input().p1.assist2 = true;
     mvc.pre_frame(bus);
     CHECK(mvc.team(0).team_hyper_participants == 2u);
-    CHECK(bus.read8(0xFF48D6u) == 0x08u); // Wolverine Berserker Barrage hyper installed
+    CHECK(bus.read8(0xFF4800u) == 1u);
+    mvc.post_frame(bus);
+    bus.input().p1 = hal::PlayerInput{};
+    for (int f = 1; f < static_cast<int>(hal::Mvc2TeamSystem::kAssistEnterFrames); ++f) {
+        mvc.pre_frame(bus);
+        mvc.post_frame(bus);
+    }
+    CHECK(bus.read8(0xFF48D6u) == 0x08u); // Wolverine Berserker Barrage hyper installed on landing
     CHECK(bus.read8(0xFF4A59u) == 0x0Cu); // native VarCombo Hyper state
     CHECK(bus.read8(0xFF48A0u) == 0x2Au); // native action state advances the hyper
-    CHECK(bus.read8(0xFF4800u) == 1u);
-    for (int f = 0; f < static_cast<int>(hal::Mvc2TeamSystem::kTeamHyperVirtualExitFrames) + 12; ++f) {
+    for (int f = 0; f < static_cast<int>(hal::Mvc2TeamSystem::kTeamHyperVirtualExitFrames + hal::Mvc2TeamSystem::kAssistExitFrames) + 12; ++f) {
         mvc.pre_frame(bus);
         mvc.post_frame(bus);
         if (f == static_cast<int>(hal::Mvc2TeamSystem::kTeamHyperPartnerAttackFrames) + 2) {
@@ -1946,7 +1970,7 @@ int test_mvc2_team_hyper_combo() {
             CHECK(bus.read8(0xFF4A59u) == 0u);
         }
     }
-    CHECK(bus.read8(0xFF4800u) == 0u); // clean timed exit, no infinite hit loop
+    CHECK(bus.read8(0xFF4800u) == 0u); // clean leap-out exit, no infinite hit loop
 
     // 8. Live-trace regression: outgoing partner HP/cid must be saved BEFORE the $A0..$21F
     //    clear, and a stale member $52=0 must be repaired (otherwise 3rd fighter spawns dead).

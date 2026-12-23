@@ -85,6 +85,8 @@ public:
         u8  team_hyper_hit_count = 0u;         // Landed hits during current Team Hyper (hitstun decay after 8)
         u16 team_hyper_prev_opp_hp = 0x0090u;  // Opponent Point HP at frame start (0.45x damage scaling)
         u8  team_hyper_prev_chord = 0u;        // Rising-edge detector for LB+LT / HP+HK hyper input
+        u8  team_hyper_enter_frames = 0u;      // MvC2-style jump-in arc frames before partners fire Hyper
+        u8  team_hyper_leap_out_frames = 0u;   // MvC2-style leap-out arc frames after partners finish Hyper
         u8  team_hyper_exit_timer = 0u;        // Safety timeout (frames) before partners leap off-screen
         u8  team_hyper_partner_frames = 0u;    // Frames the hardware partner spent in $A0=0x2A (re-fire cap)
         u8  team_hyper_p2_attack_frames = 0u;  // Frames virtual Partner 2 spent in $A0=0x2A (re-fire cap)
