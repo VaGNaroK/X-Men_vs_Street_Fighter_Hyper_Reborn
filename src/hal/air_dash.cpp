@@ -496,7 +496,7 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
                 ps.dir_y         = trig_y;
                 ps.active_frames = is_back_only ? kBackFrames : kForwardFrames;
                 ps.elapsed       = 0u;
-                // Trigger Capcom's native Super Jump sparkling cyan/blue particle cloud (sub_065D58)
+                // Trigger Capcom's native Super Jump sparkling cyan/blue particles ($24=0x38, $26=0x02)
                 // across all 8 directions instead of hand-drawn white overlay streaks!
                 ps.vfx_timer     = 0u;
                 ps.vfx_x         = bus.read16(slot_base + kOffPosX);

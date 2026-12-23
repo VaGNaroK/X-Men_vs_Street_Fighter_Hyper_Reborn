@@ -3533,7 +3533,7 @@ int test_air_dash_phase1() {
     CHECK(bus.input().p1.assist1);
 
     // 8. Universal Air Dash pulses last_launch_mask() on even burst frames (0, 2, 4...) to spawn
-    //    Capcom's native Super Jump sparkling cyan/blue particle clouds (sub_065D58).
+    //    Capcom's native Super Jump sparkling cyan/blue particles ($24=0x38, $26=0x02).
     ad.reset();
     setup_p1(0x0012u, 4u);
     bus.input().p1.right = true;
