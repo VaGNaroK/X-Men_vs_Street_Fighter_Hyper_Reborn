@@ -1781,6 +1781,19 @@ int test_mvc2_team_hyper_combo() {
     mvc.post_frame(bus);
     bus.input().p1 = hal::PlayerInput{};
 
+    // 2a-bis. Native Variable Combination (QCF + HP+HK -> $259 == 0x08) in 3v3 promotes to 2-char
+    //         Team Hyper with $259 = 0x00 on Point so ALL 19 fighters play their Hyper voice lines!
+    setup_battle();
+    bus.write8(0xFF4214u, 3u); // Even with 3 stocks, QCF+HP+HK launches a 2-bar Double Hyper!
+    bus.write8(0xFF40A0u, 0x2Au);
+    bus.write8(0xFF4000u + 0x0259u, 0x08u); // Capcom native Variable Combination flag
+    bus.write8(0xFF4000u + 0x0257u, 0x00u); // Before sub_011470 freeze
+    mvc.post_frame(bus);
+    CHECK(mvc.team(0).team_hyper_active == 1u);
+    CHECK(mvc.team(0).team_hyper_participants == 2u);
+    CHECK(bus.read8(0xFF4000u + 0x0259u) == 0x00u); // Full solo startup + voice ("Let's go, bub!")
+    CHECK(bus.read8(0xFF4214u) == 1u); // Deducted exactly 2 stocks (3 - 2 = 1)
+
     // 2b. Three-bar Team Hyper via staggered LB -> LT chord (2 frames apart):
     //     validates 4-frame Xbox 360 digital LB / analog LT chord tolerance!
     setup_battle();

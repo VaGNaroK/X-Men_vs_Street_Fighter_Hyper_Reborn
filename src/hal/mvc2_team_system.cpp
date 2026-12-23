@@ -1069,9 +1069,6 @@ void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexce
     }
 
     auto& pinp = player_input_for(bus, t);
-    const u32 point_base   = kAddrPointBase[static_cast<std::size_t>(t)];
-    const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
-    const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
 
     // LB + LT chord ONLY (with 4-frame tolerance between digital LB and analog LT trigger).
     // HP + HK belongs to Capcom's native Tag-In swap and must never be stolen!
@@ -1092,6 +1089,19 @@ void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexce
     tm.team_hyper_prev_chord = chord ? 1u : 0u;
     if (!rising) return;
 
+    launch_team_hyper_combo(bus, t, 3u);
+}
+
+void Mvc2TeamSystem::launch_team_hyper_combo(MemoryBus& bus, int team_idx, u8 max_participants) noexcept {
+    const int t = team_idx & 1;
+    auto& tm = state_.teams[static_cast<std::size_t>(t)];
+    if (tm.team_hyper_active != 0u || tm.active_assist_index < 3u) return;
+
+    auto& pinp = player_input_for(bus, t);
+    const u32 point_base   = kAddrPointBase[static_cast<std::size_t>(t)];
+    const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
+    const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
+
     const u8 meter = bus.read8(point_base + kOffSuperLevel);
     if (meter < 2u) return;
     const int living = living_count(t);
@@ -1107,8 +1117,8 @@ void Mvc2TeamSystem::check_team_hyper_combo(MemoryBus& bus, int team_idx) noexce
         return;
     }
 
-    // 3 living members + 3 stocks -> 3 fighters; otherwise 2 stocks -> 2 fighters.
-    const u8 participants = (living >= 3 && meter >= 3u) ? 3u : 2u;
+    // 3 living members + 3 stocks + max_participants>=3 -> 3 fighters; otherwise 2 stocks -> 2 fighters.
+    const u8 participants = (max_participants >= 3u && living >= 3 && meter >= 3u) ? 3u : 2u;
     auto find_reserve = [&](u8 skip) -> u8 {
         for (u8 k = 0u; k < 3u; ++k) {
             const u8 idx = static_cast<u8>((tm.point_index + 1u + k) % 3u);
@@ -2355,6 +2365,21 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
                 tm.members[tm.slot_member[1]].green_hp > 0u) {
                 tm.members[tm.slot_member[1]].role = static_cast<u8>(FighterRoleState::Inactive);
             }
+        }
+
+        // 1b. Promote Capcom's native Variable Combination (QCF + HP+HK -> $259 == 0x08) into our
+        //     2-character Team Hyper ($259 = 0x00 for Point) BEFORE sub_011470 runs so ALL 19
+        //     characters play their iconic Hyper startup animation & voice ("Let's go, bub!",
+        //     "Messatsu!", "Mega Optic Blast!", etc.) + 44f 2-character orange bar + Partner jump-in!
+        if (tm.team_hyper_active == 0u &&
+            tm.active_assist_index == 0xFFu &&
+            bus.read8(partner_base + kOffActive) == 0u &&
+            bus.read8(point_base + kOffActionState) == 0x2Au &&
+            bus.read8(point_base + kOffSpecialFlag) == 0x08u &&
+            bus.read8(point_base + 0x0257u) == 0u &&
+            bus.read8(point_base + kOffSuperLevel) >= 2u &&
+            living_count(t) >= 2) {
+            launch_team_hyper_combo(bus, t, 2u);
         }
 
         // 2. Step Assist FSM first (so 1.35x punish damage & KO state are reflected before HP sync)

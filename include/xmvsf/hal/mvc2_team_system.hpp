@@ -227,6 +227,7 @@ private:
 
     // --- 008: Team Hyper Combo state machine (zero-recomp_out C++20 hooks) ---
     void check_team_hyper_combo(MemoryBus& bus, int team_idx) noexcept;
+    void launch_team_hyper_combo(MemoryBus& bus, int team_idx, u8 max_participants) noexcept;
     void update_team_hyper_post(MemoryBus& bus, int team_idx) noexcept;
     void spawn_team_hyper_fighter(
         MemoryBus& bus, int team_idx, u8 member_idx,
