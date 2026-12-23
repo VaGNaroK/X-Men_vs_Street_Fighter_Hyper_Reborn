@@ -3973,32 +3973,6 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
     static constexpr int kSlideTotalFrames          = 14;
     static constexpr int kSlideDistancePx           = 170;
 
-    const auto full_name_for = [](u16 cid, bool shadow) noexcept -> const char* {
-        if (shadow && cid == 0x20u) return "SHADOW";
-        switch (cid) {
-            case 0x00u: return "WOLVERINE";
-            case 0x02u: return "CYCLOPS";
-            case 0x04u: return "STORM";
-            case 0x06u: return "ROGUE";
-            case 0x08u: return "GAMBIT";
-            case 0x0Au: return "SABRETOOTH";
-            case 0x0Cu: return "JUGGERNAUT";
-            case 0x0Eu: return "MAGNETO";
-            case 0x10u: return "APOCALYPSE";
-            case 0x12u: return "RYU";
-            case 0x14u: return "KEN";
-            case 0x16u: return "CHUN-LI";
-            case 0x18u: return "DHALSIM";
-            case 0x1Au: return "ZANGIEF";
-            case 0x1Cu: return "M.BISON";
-            case 0x1Eu: return "AKUMA";
-            case 0x20u: return "CHARLIE";
-            case 0x22u: return "CAMMY";
-            case 0x24u: return "CHUN-LI";
-            default:    return "FIGHTER";
-        }
-    };
-
     const int cur_frame = static_cast<int>(state_.vs_screen_frames);
     // Capcom's authentic slow inward drift (L_0674C4: +-0x1C00 ~= 0.11 px/f):
     // start 8px tucked behind the screen edge and drift smoothly to 0px flush over ~72 frames!
@@ -4018,20 +3992,9 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
             const int slide = (kSlideDistancePx * rem * rem) / (kSlideTotalFrames * kSlideTotalFrames) + (8 - drift_in);
             draw_vs_portrait(members[static_cast<std::size_t>(s)], slide, kSlotY[static_cast<std::size_t>(s)], is_p1);
         }
-
-        // Stacked 3-fighter arcade names in bottom corner (Spec 022 typography)
-        for (int s = 0; s < 3; ++s) {
-            const auto& m = members[static_cast<std::size_t>(s)];
-            const char* label = full_name_for(m.char_id, m.is_shadow != 0u);
-            const int tw = measure_xmvsf_arcade_text_w(label, 1);
-            const int nx = is_p1 ? (ox + 8) : (ox + kCps2NativeWidth - 8 - tw);
-            const int ny = 176 + s * 14;
-            const ArcadeTextPalette pal = (s == 0) ? ArcadeTextPalette::GoldFire : ArcadeTextPalette::ElectricCyan;
-            draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, nx, ny, label, pal, 1, -1, 255u);
-        }
     }
 
-    // Apply Capcom's live CRAM fade brightness uniformly across all 6 portraits + 3 names
+    // Apply Capcom's live CRAM fade brightness uniformly across all 6 portraits
     // (including Shadow tinting) so fade-in and fade-out match Capcom's background & VS logo 1:1!
     if (live_bright < 0x0Fu) {
         for (std::size_t i = 0u; i + 3u < out_rgba.size(); i += 4u) {

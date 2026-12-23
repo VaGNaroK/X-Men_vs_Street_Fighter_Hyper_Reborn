@@ -1652,16 +1652,16 @@ int test_mvc2_3v3_system() {
         vmvc.pre_frame(vb);
         CHECK(vmvc.capture().vs_screen_frames == 2u);
 
-        // Render 3v3 VS overlay (with empty gfx_4bpp -> still renders 6 stacked arcade names safely!)
+        // Render 3v3 VS overlay (portraits-only, no text clutter; empty gfx_4bpp must stay clean & transparent!)
         std::vector<u16> fb(384u * 224u, 0x000Fu);
         std::vector<u8> rgba;
         vmvc.render_vs_3v3_overlay_rgba(vb, {}, 384, 224, fb, rgba, true);
         CHECK(rgba.size() == 384u * 224u * 4u);
-        bool drew_name_pixels = false;
+        bool any_opaque = false;
         for (std::size_t i = 3u; i < rgba.size(); i += 4u) {
-            if (rgba[i] != 0u) { drew_name_pixels = true; break; }
+            if (rgba[i] != 0u) { any_opaque = true; break; }
         }
-        CHECK(drew_name_pixels);
+        CHECK(!any_opaque);
 
         // Apocalypse solo boss (0x10) must stay 100% native Capcom VS screen
         vb.write16(0xFF4452u, 0x0010u);
