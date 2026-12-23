@@ -1643,10 +1643,14 @@ int test_mvc2_3v3_system() {
         vb.write16(0xFF4452u, 0x0012u); // P2 Point = Ryu
         vb.write16(0xFF4C52u, 0x0014u); // P2 Partner = Ken
 
-        CHECK(!vmvc.is_vs_screen_active(vb)); // Inactive while still on Select Grid!
+        CHECK(!vmvc.is_vs_screen_active(vb)); // Inactive while still on Select Grid (loop=0)!
 
-        // Transition to VS screen (loop_phase = 2)
+        // 1P Arcade Stage Map ("STAGE 01 DEATH VALLEY", loop_phase = 2) must stay 100% native!
         vb.write16(0xFF5146u, 2u);
+        CHECK(!vmvc.is_vs_screen_active(vb));
+
+        // Transition to actual VS screen (loop_phase = 4)
+        vb.write16(0xFF5146u, 4u);
         CHECK(vmvc.is_vs_screen_active(vb));
         vmvc.pre_frame(vb);
         vmvc.pre_frame(vb);

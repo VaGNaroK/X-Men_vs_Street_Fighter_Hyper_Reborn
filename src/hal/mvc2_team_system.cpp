@@ -2214,7 +2214,7 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
         if (state_.in_char_select != 0u) {
             state_.vs_screen_frames = 0u;
             handle_char_select_pre(bus);
-        } else if (sub_phase == 2u && loop_st != 0u) {
+        } else if (sub_phase == 2u && loop_st >= 4u) {
             if (state_.vs_screen_frames < 255u) {
                 ++state_.vs_screen_frames;
             }
@@ -3687,7 +3687,8 @@ bool Mvc2TeamSystem::is_vs_screen_active(const MemoryBus& bus) const noexcept {
     if (bus.read8(kAddrInGame) != 1u) return false;
     if (bus.read16(kAddrGameMode) != 0x0004u) return false;
     if (bus.read16(kAddrSelectSubPhase) != 2u) return false;
-    if (bus.read16(kAddrSelectLoop) == 0u) return false;
+    // loop_phase: 0 = CharSelect Grid, 2 = 1P Arcade Stage Map ("STAGE 01 DEATH VALLEY"), >=4 = actual VS Screen!
+    if (bus.read16(kAddrSelectLoop) < 4u) return false;
 
     // Keep Apocalypse solo boss VS screen 100% native Capcom
     for (int t = 0; t < 2; ++t) {
