@@ -3872,7 +3872,33 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
         if (vis_min_x > vis_max_x || vis_min_y > vis_max_y) return;
 
         // Pass 3: crisp scaled blit (~78%) flush against outer screen edge (zero floating crop line!),
-        // keeping Capcom's native VS logo (pal 24) in front!
+        // aligned by each character's actual face/forehead top so tall ears/capes/fur collars
+        // (Wolverine, Gambit, Magneto, Sabretooth) lift cleanly and leave room for big teammates!
+        static constexpr std::array<int, 19> kVsFaceTopPx = {
+            26, // 0x00 Wolverine (mask ears & claws above head)
+             5, // 0x02 Cyclops
+             7, // 0x04 Storm
+             7, // 0x06 Rogue
+            21, // 0x08 Gambit (spiky hair above head)
+            56, // 0x0A Sabretooth (tall white fur collar above face)
+            12, // 0x0C Juggernaut
+            34, // 0x0E Magneto (tall purple cape above helmet)
+             4, // 0x10 Apocalypse
+             2, // 0x12 Ryu
+             2, // 0x14 Ken
+             2, // 0x16 Chun-Li
+             2, // 0x18 Dhalsim
+            14, // 0x1A Zangief (mohawk)
+             6, // 0x1C M. Bison
+             4, // 0x1E Akuma
+             4, // 0x20 Charlie
+             2, // 0x22 Cammy
+             2  // 0x24 Zero Chun-Li
+        };
+        const std::size_t cid_slot = static_cast<std::size_t>(spec.char_id >> 1u);
+        const int face_top_src = (cid_slot < kVsFaceTopPx.size()) ? kVsFaceTopPx[cid_slot] : 4;
+        const int face_top_dst = (face_top_src * kScaleNum) / kScaleDen;
+
         const int crop_w = vis_max_x - vis_min_x + 1;
         const int crop_h = vis_max_y - vis_min_y + 1;
         const int dst_w  = std::max(1, (crop_w * kScaleNum) / kScaleDen);
@@ -3880,10 +3906,11 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
         const int dst_x0 = is_p1
             ? (ox - slide_px)
             : (ox + kCps2NativeWidth - dst_w + slide_px);
+        const int draw_y0 = dst_y0 - face_top_dst;
         const bool flip_x = is_p1;
 
         for (int dy = 0; dy < dst_h; ++dy) {
-            const int y = dst_y0 + dy;
+            const int y = draw_y0 + dy;
             if (y < 0 || y >= canvas_h) continue;
             const int sy = vis_min_y + (dy * kScaleDen) / kScaleNum;
             if (sy < vis_min_y || sy > vis_max_y) continue;
@@ -3912,7 +3939,7 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
 
     // 3-tier vertical cascade anchored flush to left (P1) and right (P2) screen edges:
     // Slot 0 (Point) top, Slot 1 (Assist 1) middle, Slot 2 (Assist 2) bottom — zero floating crop edges!
-    static constexpr std::array<int, 3> kSlotY      = {-8, 52, 122};
+    static constexpr std::array<int, 3> kSlotY      = {-4, 62, 134};
     static constexpr int kSlideTotalFrames          = 14;
     static constexpr int kSlideDistancePx           = 170;
 
