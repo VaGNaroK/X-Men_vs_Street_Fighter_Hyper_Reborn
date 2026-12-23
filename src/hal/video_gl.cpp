@@ -769,9 +769,17 @@ void VideoGL::present() noexcept {
         }
 
         if (overlay_visible_ && sdl_overlay_tex_ && overlay_w_ > 0 && overlay_h_ > 0 && vp.w > 0 && vp.h > 0) {
-            const ViewportRect ov_vp = compute_display_viewport(
-                vp.w, vp.h, overlay_w_, overlay_h_, AspectMode::Native);
-            const SDL_Rect ov_dst{vp.x + ov_vp.x, vp.y + ov_vp.y, ov_vp.w, ov_vp.h};
+            const bool is_game_overlay = (overlay_w_ == config_.logical_width && overlay_h_ == config_.logical_height);
+            SDL_SetTextureScaleMode(
+                sdl_overlay_tex_,
+                (is_game_overlay && filter_mode_ == FilterMode::Bilinear) ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+            const SDL_Rect ov_dst = is_game_overlay
+                ? SDL_Rect{vp.x, vp.y, vp.w, vp.h}
+                : [&]() {
+                    const ViewportRect ov_vp = compute_display_viewport(
+                        vp.w, vp.h, overlay_w_, overlay_h_, AspectMode::Native);
+                    return SDL_Rect{vp.x + ov_vp.x, vp.y + ov_vp.y, ov_vp.w, ov_vp.h};
+                }();
             SDL_RenderCopy(renderer_, sdl_overlay_tex_, nullptr, &ov_dst);
         }
 
@@ -808,15 +816,24 @@ void VideoGL::present() noexcept {
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
     if (overlay_visible_ && overlay_program_ != 0 && tex_overlay_ != 0) {
-        // Composite crisp RGBA8 Pause Menu / OSD centered inside active viewport
-        const ViewportRect ov_vp = compute_display_viewport(
-            vp.w, vp.h, overlay_w_, overlay_h_, AspectMode::Native);
-        glViewport(vp.x + ov_vp.x, vp.y + ov_vp.y, ov_vp.w, ov_vp.h);
+        // Match active game filter (Bilinear/Nearest) & aspect viewport for game-res overlays
+        // (3v3 VS screen, arcade callouts), while keeping the 640x480 Pause Menu crisp & native!
+        const bool is_game_overlay = (overlay_w_ == config_.logical_width && overlay_h_ == config_.logical_height);
+        if (is_game_overlay) {
+            glViewport(vp.x, vp.y, vp.w, vp.h);
+        } else {
+            const ViewportRect ov_vp = compute_display_viewport(
+                vp.w, vp.h, overlay_w_, overlay_h_, AspectMode::Native);
+            glViewport(vp.x + ov_vp.x, vp.y + ov_vp.y, ov_vp.w, ov_vp.h);
+        }
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         gl_->glUseProgram(overlay_program_);
         gl_->glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, tex_overlay_);
+        const GLint ov_filter = (is_game_overlay && filter_mode_ == FilterMode::Bilinear) ? GL_LINEAR : GL_NEAREST;
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, ov_filter);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, ov_filter);
         gl_->glBindVertexArray(vao_);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         glDisable(GL_BLEND);

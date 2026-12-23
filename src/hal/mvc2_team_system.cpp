@@ -3677,6 +3677,36 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
     const int ox = (canvas_w - kCps2NativeWidth) / 2;
     const bool has_vs_mask = (indexed_fb.size() == static_cast<std::size_t>(canvas_w) * static_cast<std::size_t>(canvas_h));
 
+    // Sync with Capcom's hardware CRAM fade-in / fade-out brightness (top 4 bits of pal 24 VS logo
+    // and Scroll2 pal 64 golden sunrays) so all 6 portraits & 3 names fade smoothly to/from black
+    // in 100% frame-exact lockstep instead of popping out abruptly!
+    u8 live_bright = 0x0Fu;
+    {
+        const auto vram = bus.vram();
+        const u32 pal_base = bus.ppu().palette_vram_offset();
+        u8 max_b = 0u;
+        bool found_nonzero = false;
+        static constexpr std::array<u32, 2> kProbePals = {24u, 64u};
+        for (const u32 pp : kProbePals) {
+            for (u32 c = 0u; c < 15u; ++c) {
+                const u32 voff = pal_base + (pp * 16u + c) * 2u;
+                if (voff + 1u >= vram.size()) continue;
+                const u16 w = static_cast<u16>((static_cast<u16>(vram[voff]) << 8u) | vram[voff + 1u]);
+                if (w != 0u) {
+                    found_nonzero = true;
+                    const u8 b = static_cast<u8>((w >> 12u) & 0x0Fu);
+                    if (b > max_b) max_b = b;
+                }
+            }
+        }
+        if (found_nonzero) {
+            live_bright = max_b;
+        } else if (state_.vs_screen_frames > 20u) {
+            // Capcom cleared CRAM to pure black at end of fade-out -> stay black!
+            live_bright = 0u;
+        }
+    }
+
     const auto sample_tile_px = [&](u32 tile_code, int px, int py) noexcept -> u8 {
         const std::size_t off = static_cast<std::size_t>(tile_code) * 128u +
                                 static_cast<std::size_t>(py) * 8u +
@@ -3970,6 +4000,12 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
     };
 
     const int cur_frame = static_cast<int>(state_.vs_screen_frames);
+    // Capcom's authentic slow inward drift (L_0674C4: +-0x1C00 ~= 0.11 px/f):
+    // start 8px tucked behind the screen edge and drift smoothly to 0px flush over ~72 frames!
+    const int drift_in = (cur_frame > kSlideTotalFrames)
+        ? std::min(8, (cur_frame - kSlideTotalFrames) / 9)
+        : 0;
+
     for (int t = 0; t < 2; ++t) {
         const auto members = resolve_team_members(t);
         const bool is_p1 = (t == 0);
@@ -3978,8 +4014,8 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
         for (int s = 0; s < 3; ++s) {
             const int local_f = std::clamp(cur_frame - s * 2, 0, kSlideTotalFrames);
             const int rem = kSlideTotalFrames - local_f;
-            // Smooth quadratic ease-out slide-in from outer screen edge
-            const int slide = (kSlideDistancePx * rem * rem) / (kSlideTotalFrames * kSlideTotalFrames);
+            // Smooth quadratic ease-out slide-in from outer screen edge + Capcom slow inward drift
+            const int slide = (kSlideDistancePx * rem * rem) / (kSlideTotalFrames * kSlideTotalFrames) + (8 - drift_in);
             draw_vs_portrait(members[static_cast<std::size_t>(s)], slide, kSlotY[static_cast<std::size_t>(s)], is_p1);
         }
 
@@ -3992,6 +4028,17 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
             const int ny = 176 + s * 14;
             const ArcadeTextPalette pal = (s == 0) ? ArcadeTextPalette::GoldFire : ArcadeTextPalette::ElectricCyan;
             draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, nx, ny, label, pal, 1, -1, 255u);
+        }
+    }
+
+    // Apply Capcom's live CRAM fade brightness uniformly across all 6 portraits + 3 names
+    // (including Shadow tinting) so fade-in and fade-out match Capcom's background & VS logo 1:1!
+    if (live_bright < 0x0Fu) {
+        for (std::size_t i = 0u; i + 3u < out_rgba.size(); i += 4u) {
+            if (out_rgba[i + 3u] == 0u) continue;
+            out_rgba[i + 0u] = static_cast<u8>((static_cast<u32>(out_rgba[i + 0u]) * live_bright) / 15u);
+            out_rgba[i + 1u] = static_cast<u8>((static_cast<u32>(out_rgba[i + 1u]) * live_bright) / 15u);
+            out_rgba[i + 2u] = static_cast<u8>((static_cast<u32>(out_rgba[i + 2u]) * live_bright) / 15u);
         }
     }
 }
