@@ -1321,26 +1321,41 @@ int test_mvc2_3v3_system() {
     CHECK(mvc.team(0).slot_member[1] == 0u); // Ryu in 0xFF4800
     CHECK(mvc.team(0).tag_pulse_frames == 0u); // Cleared immediately on swap confirmation!
 
-    // 5. LB Quick Tap (< 12f) -> 3P Macro (LP+MP+HP = Forward Dash) & LT Quick Tap -> 3K Macro (LK+MK+HK = Super Jump)!
+    // 5. LB Ground Press (Frame 1, 0-latency) -> crisp 1-frame 3P pulse (Wave-Dash / Advancing Guard)
+    //    without sticky follow-up frames or duplicate release pulse, & LT Quick Tap -> 3K Macro (Super Jump)!
     bus.input().p1 = hal::PlayerInput{};
     bus.input().p1.assist1 = true;
-    for (int f = 0; f < 4; ++f) {
-        mvc.pre_frame(bus);
-        mvc.post_frame(bus);
-    }
-    bus.input().p1.assist1 = false; // Release LB tap -> immediate 3P pulse!
-    mvc.pre_frame(bus);
+    mvc.pre_frame(bus); // Frame 1 of LB press -> immediate 3P pulse!
     CHECK(bus.input().p1.lp && bus.input().p1.mp && bus.input().p1.hp);
     CHECK(!bus.input().p1.lk && !bus.input().p1.mk && !bus.input().p1.hk);
-    CHECK(mvc.team(0).active_assist_index == 0xFFu); // Must NOT call Assist on LB tap!
+    CHECK(mvc.team(0).active_assist_index == 0xFFu); // Must NOT call Assist on LB press!
+    CHECK(mvc.team(0).macro_3p_frames == 0u);        // Crisp 1-frame ground pulse (no sticky punch frames!)
     mvc.post_frame(bus);
-    // Drain remaining 2 frames of 3P pulse
-    for (int f = 0; f < 2; ++f) {
-        bus.input().p1 = hal::PlayerInput{};
-        mvc.pre_frame(bus);
-        CHECK(bus.input().p1.lp && bus.input().p1.mp && bus.input().p1.hp);
-        mvc.post_frame(bus);
-    }
+
+    // Frame 2 while still holding LB -> NO sticky 3P (cleanly allows Down crouch-cancel or Hold-to-Tag!)
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p1.assist1 = true;
+    bus.input().p1.down = true;
+    mvc.pre_frame(bus);
+    CHECK(!bus.input().p1.lp && !bus.input().p1.mp && !bus.input().p1.hp);
+    CHECK(bus.input().p1.down);
+    mvc.post_frame(bus);
+
+    // Release LB -> must NOT fire a duplicate 3P pulse on release!
+    bus.input().p1 = hal::PlayerInput{};
+    mvc.pre_frame(bus);
+    CHECK(!bus.input().p1.lp && !bus.input().p1.mp && !bus.input().p1.hp);
+    mvc.post_frame(bus);
+
+    // Wave-dash loop: immediate second LB press fires 3P again on Frame 1!
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p1.assist1 = true;
+    mvc.pre_frame(bus);
+    CHECK(bus.input().p1.lp && bus.input().p1.mp && bus.input().p1.hp);
+    mvc.post_frame(bus);
+    bus.input().p1 = hal::PlayerInput{};
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
 
     bus.input().p1 = hal::PlayerInput{};
     bus.input().p1.assist2 = true;

@@ -1216,8 +1216,8 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                 --tm.tag_pulse_frames;
             }
         } else if (tm.macro_3p_frames > 0u) {
-            if (pinp.lk || pinp.mk || pinp.hk) {
-                // Cancel remaining 3P macro pulse the instant a kick is pressed (Magneto Tri-Dash -> j.LK -> j.MK)
+            if (pinp.lk || pinp.mk || pinp.hk || pinp.down) {
+                // Cancel remaining 3P macro pulse the instant a kick or crouch (wave-dash) is pressed
                 tm.macro_3p_frames = 0u;
             } else {
                 pinp.lp = true;
@@ -1320,8 +1320,8 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         //    - MK + HK (rising edge, !LK)  -> MvC2 Assist 2 (A2) Call
         //    - Hold LB (>= 36f, ~0.60s)    -> Direct Manual Tag-In to A1
         //    - Hold LT (>= 36f, ~0.60s)    -> Direct Manual Tag-In to A2
-        //    - Quick Tap LB (< 12f release)-> 3P Macro (LP+MP+HP: Forward Dash / Advancing Guard)
-        //    - Quick Tap LT (< 12f release)-> 3K Macro (LK+MK+HK: Super Jump)
+        //    - Press LB (Frame 1, 0-lat)   -> 3P Macro (LP+MP+HP: Ground Wave-Dash / Air Dash / Advancing Guard)
+        //    - Quick Tap LT (< 36f release)-> 3K Macro (LK+MK+HK: Super Jump)
         const std::array<bool, 2> btn_held = {pinp.assist1, pinp.assist2};
         const bool point_active = (bus.read8(point_base + kOffActive) != 0u);
         const u16 point_hp      = bus.read16(point_base + kOffFighterHp);
@@ -1398,11 +1398,13 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                 if (tm.assist_hold_frames[bi] < kHoldTagFrames) {
                     ++tm.assist_hold_frames[bi];
                 }
-                // Airborne LB press (e.g. Magneto / Storm 8-way Tri-Dash) cannot Tag-In anyway:
-                // fire 3P (LP+MP+HP) INSTANTLY on Frame 1 of press (0-frame latency!) so
-                // Jump -> Down-Forward+LB -> j.LK -> j.MK combos with authentic arcade timing.
+                // Fire 3P (LP+MP+HP) INSTANTLY on Frame 1 of LB press (0-frame latency!) for both
+                // ground (wave-dash / Advancing Guard) and air (8-way Tri-Dash):
+                // - Airborne: 2-frame pulse (this frame + 1) and consume hold (cannot Tag-In in mid-air).
+                // - Grounded: crisp 1-frame pulse (macro_3p_frames = 0) so LB -> Down -> LB wave-dashing
+                //   has identical 0-latency fluidity to real 3P without polluting crouch frames, while
+                //   keeping assist_consumed[0] == 0 so Hold LB (>= 36f) still triggers Direct Tag-In!
                 if (b == 0 &&
-                    point_air == 4u &&
                     tm.assist_hold_frames[0] == 1u &&
                     tm.assist_consumed[0] == 0u &&
                     tm.tag_pulse_frames == 0u &&
@@ -1410,8 +1412,10 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                     pinp.lp = true;
                     pinp.mp = true;
                     pinp.hp = true;
-                    tm.macro_3p_frames = 1u;
-                    tm.assist_consumed[0] = 1u;
+                    if (point_air == 4u) {
+                        tm.macro_3p_frames = 1u;
+                        tm.assist_consumed[0] = 1u;
+                    }
                 }
                 // Held >= kHoldTagFrames (~0.60s) -> Direct Manual Tag-In to target_m!
                 // Note: check $06(A6) (point_hurt == 0), NOT $D5(A6) which Capcom can leave stale after special hits.
@@ -1429,24 +1433,18 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                     tm.assist_consumed[bi] = 1u;
                 }
             } else {
-                // Button just released! If quick tap (< kHoldTagFrames) and not consumed -> 3P (LB) or 3K (LT)!
-                if (tm.assist_hold_frames[bi] > 0u &&
+                // Button just released! For LT (b == 1), quick tap (< kHoldTagFrames) -> 3K Super Jump.
+                // (LB already fired its 0-latency 3P pulse on Frame 1 of press, so do NOT fire a second 3P on release.)
+                if (b == 1 &&
+                    tm.assist_hold_frames[bi] > 0u &&
                     tm.assist_hold_frames[bi] < kHoldTagFrames &&
                     tm.assist_consumed[bi] == 0u &&
                     tm.tag_pulse_frames == 0u) {
-                    if (b == 0) {
-                        // LB quick tap -> 3P (Forward Dash / Advancing Guard) immediately on this frame + next 2 frames
-                        pinp.lp = true;
-                        pinp.mp = true;
-                        pinp.hp = true;
-                        tm.macro_3p_frames = 2u;
-                    } else {
-                        // LT quick tap -> 3K (Super Jump) immediately on this frame + next 2 frames
-                        pinp.lk = true;
-                        pinp.mk = true;
-                        pinp.hk = true;
-                        tm.macro_3k_frames = 2u;
-                    }
+                    // LT quick tap -> 3K (Super Jump) immediately on this frame + next 2 frames
+                    pinp.lk = true;
+                    pinp.mk = true;
+                    pinp.hk = true;
+                    tm.macro_3k_frames = 2u;
                 }
                 tm.assist_hold_frames[bi] = 0u;
                 tm.assist_consumed[bi]    = 0u;
