@@ -669,6 +669,7 @@ void CustomPaletteSystem::apply_palette_overrides(
     // 2. Live Battle & Victory Screen: follow every active fighter slot (Point & Partner/Assist/3v3)
     if (mode >= 0x0008u) {
         for (std::size_t fslot = 0u; fslot < 4u; ++fslot) {
+            if (fslot >= 2u && bus.read8(kAddrFighterBase[fslot]) == 0u) continue;
             const std::size_t team = fslot & 1u;
             const u16 cid = bus.read16(kAddrFighterBase[fslot] + kOffCharId2);
             const u8 col = state_.team_char_color[team][char_id_to_slot(cid)];

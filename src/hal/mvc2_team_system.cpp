@@ -34,14 +34,16 @@ constexpr std::array<u32, 2> kAddrPartnerBase  = {0xFF4800u, 0xFF4C00u};
 constexpr std::array<u32, 2> kAddrPartnerCram  = {0x914240u, 0x9142A0u};
 
 // 008: Virtual 3rd Fighter hardware slots & dedicated CRAM OBJ palette blocks (sub_0100E2).
-// P1 Partner 2 uses Palettes 28..30 (0x914380..0x9143DF, $48 = 16) which are 100% free of
-// Capcom's battle VFX / floor impact craters / Super Flash / TV Studio cameraman (Pal 24..27)!
+// P1 Partner 2 borrows P2 Partner 1's hardware fighter slot (Pal 21..23, 0x9142A0, $48 = 9),
+// P2 Partner 2 borrows P1 Partner 1's hardware fighter slot (Pal 18..20, 0x914240, $48 = 6) —
+// 100% free of ALL stage foreground props on all 11 stages (Savage Land waterfall Pal 29 & left
+// fern Pal 30, TV Studio cameraman Pal 26, etc.), and cleanly backed up & restored on exit!
 constexpr std::array<u32, 2> kAddrExtPartnerBase = {0x00FE0000u, 0x00FE0400u};
-constexpr std::array<u32, 2> kAddrExtPartnerCram = {0x00914380u, 0x00914360u};
+constexpr std::array<u32, 2> kAddrExtPartnerCram = {0x009142A0u, 0x00914240u};
 constexpr u32 kOffPaletteSlot = 0x0048u; // byte: OBJ palette index ($48)
 constexpr u32 kOffPaletteFlag = 0x004Au; // byte: $4A (0xFF = dedicated palette)
-constexpr u8 kPaletteSlotP1Partner2 = 16u;
-constexpr u8 kPaletteSlotP2Partner2 = 15u;
+constexpr u8 kPaletteSlotP1Partner2 = 9u;
+constexpr u8 kPaletteSlotP2Partner2 = 6u;
 // Mirror table verified in sub_00FF98: P1=[0xFF50B0, 0xFF50B2], P2=[0xFF50B4, 0xFF50B6]
 constexpr u32 kAddrTeamCharMirrorBase = 0xFF50B0u;
 
