@@ -974,8 +974,14 @@ int main(int argc, char** argv) {
                         case hal::MenuAction::SettingsChanged: {
                             apply_and_save_cfg();
                             // Live re-render frozen frame so Widescreen/Filter/CRT/Secret palette changes preview immediately!
-                            std::array<hal::ObjSuppressRegion, 2> supp{};
-                            const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
+                            std::array<hal::ObjSuppressRegion, 2> sr_supp{};
+                            const std::size_t sr_n = secret_roster.get_suppress_regions(logical_w, sr_supp);
+                            std::array<hal::ObjSuppressRegion, 3> supp{};
+                            std::size_t nsupp = 0u;
+                            for (std::size_t si = 0u; si < sr_n; ++si) supp[nsupp++] = sr_supp[si];
+                            if (mvc2_team.is_vs_screen_active(bus)) {
+                                supp[nsupp++] = hal::ObjSuppressRegion{-256, -256, logical_w + 256, logical_h + 256, 0xFDu};
+                            }
                             renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
                                                   std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
                             bus.ppu().extract_live_palette(bus.vram(), live_pal);
@@ -1001,8 +1007,14 @@ int main(int argc, char** argv) {
                                 parry_sys.set_mode(rt_cfg.parry_mode);
                                 frame = saved_full->frame_number;
                                 flight_rec.record_note(frame, "LOAD_STATE", "Menu LoadState -> frame " + std::to_string(frame));
-                                std::array<hal::ObjSuppressRegion, 2> supp{};
-                                const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
+                                std::array<hal::ObjSuppressRegion, 2> sr_supp{};
+                                const std::size_t sr_n = secret_roster.get_suppress_regions(logical_w, sr_supp);
+                                std::array<hal::ObjSuppressRegion, 3> supp{};
+                                std::size_t nsupp = 0u;
+                                for (std::size_t si = 0u; si < sr_n; ++si) supp[nsupp++] = sr_supp[si];
+                                if (mvc2_team.is_vs_screen_active(bus)) {
+                                    supp[nsupp++] = hal::ObjSuppressRegion{-256, -256, logical_w + 256, logical_h + 256, 0xFDu};
+                                }
                                 renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
                                                       std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
                                 bus.ppu().extract_live_palette(bus.vram(), live_pal);
@@ -1262,8 +1274,14 @@ int main(int argc, char** argv) {
                         if ((frame % 60u) == 0u) {
                             flush_eeprom_if_dirty(true);
                         }
-                        std::array<hal::ObjSuppressRegion, 2> supp{};
-                        const std::size_t nsupp = secret_roster.get_suppress_regions(logical_w, supp);
+                        std::array<hal::ObjSuppressRegion, 2> sr_supp{};
+                        const std::size_t sr_n = secret_roster.get_suppress_regions(logical_w, sr_supp);
+                        std::array<hal::ObjSuppressRegion, 3> supp{};
+                        std::size_t nsupp = 0u;
+                        for (std::size_t si = 0u; si < sr_n; ++si) supp[nsupp++] = sr_supp[si];
+                        if (mvc2_team.is_vs_screen_active(bus)) {
+                            supp[nsupp++] = hal::ObjSuppressRegion{-256, -256, logical_w + 256, logical_h + 256, 0xFDu};
+                        }
                         renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
                                               std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
                         bus.ppu().extract_live_palette(bus.vram(), live_pal);
@@ -1288,6 +1306,7 @@ int main(int argc, char** argv) {
                 } else if (secret_roster.needs_overlay() || custom_palette.needs_overlay() ||
                            parry_sys.needs_overlay() ||
                            training_sys.needs_overlay() || mvc2_team.needs_overlay() ||
+                           mvc2_team.is_vs_screen_active(bus) ||
                            air_dash_sys.needs_overlay() || roll_sys.needs_overlay() ||
                            combo_breaker_sys.needs_overlay() ||
                            patch_sys.any_active() || obj_inspector_on ||
@@ -1299,6 +1318,10 @@ int main(int argc, char** argv) {
                     }
                     if (custom_palette.needs_overlay()) {
                         custom_palette.render_overlay_rgba(bus, logical_w, logical_h, overlay_rgba, !cleared);
+                        cleared = true;
+                    }
+                    if (mvc2_team.is_vs_screen_active(bus)) {
+                        mvc2_team.render_vs_3v3_overlay_rgba(bus, gfx_4bpp, logical_w, logical_h, fb, overlay_rgba, !cleared);
                         cleared = true;
                     }
                     if (mvc2_team.needs_overlay()) {

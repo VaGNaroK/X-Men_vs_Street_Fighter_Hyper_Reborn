@@ -1626,6 +1626,53 @@ int test_mvc2_3v3_system() {
         CHECK(ab.read8(0xFF4800u) == 0u); // Partner cleanly deactivated off-stage!
     }
 
+    // 10. 3v3 VS / Loading screen detection, deterministic slide-in counter & Apocalypse boss guard
+    {
+        hal::MemoryBus vb;
+        std::vector<u8> vrom(0x4000u, 0u);
+        vb.load_program_rom(vrom, vrom);
+        hal::Mvc2TeamSystem vmvc;
+        vmvc.set_mode(hal::TeamMode::Mvc2_3v3);
+
+        vb.write8(0xFF5100u, 1u);     // in_game = 1
+        vb.write16(0xFF5104u, 0x0004u); // CharSelect / VS mode
+        vb.write16(0xFF5144u, 2u);    // sub_phase = 2
+        vb.write16(0xFF5146u, 0u);    // loop_phase = 0 (still picking)
+        vb.write16(0xFF4052u, 0x0002u); // P1 Point = Cyclops
+        vb.write16(0xFF4852u, 0x0000u); // P1 Partner = Wolverine
+        vb.write16(0xFF4452u, 0x0012u); // P2 Point = Ryu
+        vb.write16(0xFF4C52u, 0x0014u); // P2 Partner = Ken
+
+        CHECK(!vmvc.is_vs_screen_active(vb)); // Inactive while still on Select Grid!
+
+        // Transition to VS screen (loop_phase = 2)
+        vb.write16(0xFF5146u, 2u);
+        CHECK(vmvc.is_vs_screen_active(vb));
+        vmvc.pre_frame(vb);
+        vmvc.pre_frame(vb);
+        CHECK(vmvc.capture().vs_screen_frames == 2u);
+
+        // Render 3v3 VS overlay (with empty gfx_4bpp -> still renders 6 stacked arcade names safely!)
+        std::vector<u16> fb(384u * 224u, 0x000Fu);
+        std::vector<u8> rgba;
+        vmvc.render_vs_3v3_overlay_rgba(vb, {}, 384, 224, fb, rgba, true);
+        CHECK(rgba.size() == 384u * 224u * 4u);
+        bool drew_name_pixels = false;
+        for (std::size_t i = 3u; i < rgba.size(); i += 4u) {
+            if (rgba[i] != 0u) { drew_name_pixels = true; break; }
+        }
+        CHECK(drew_name_pixels);
+
+        // Apocalypse solo boss (0x10) must stay 100% native Capcom VS screen
+        vb.write16(0xFF4452u, 0x0010u);
+        CHECK(!vmvc.is_vs_screen_active(vb));
+        vb.write16(0xFF4452u, 0x0012u);
+
+        // 2v2 Arcade mode must stay 100% native Capcom VS screen
+        vmvc.set_mode(hal::TeamMode::Arcade2v2);
+        CHECK(!vmvc.is_vs_screen_active(vb));
+    }
+
     return 0;
 }
 

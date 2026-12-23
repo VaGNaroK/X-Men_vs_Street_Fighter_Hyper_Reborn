@@ -2202,12 +2202,20 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
         const u16 loop_st   = bus.read16(kAddrSelectLoop);
         state_.in_char_select = (sub_phase == 2u && loop_st == 0u) ? 1u : 0u;
         if (state_.in_char_select != 0u) {
+            state_.vs_screen_frames = 0u;
             handle_char_select_pre(bus);
+        } else if (sub_phase == 2u && loop_st != 0u) {
+            if (state_.vs_screen_frames < 255u) {
+                ++state_.vs_screen_frames;
+            }
+        } else {
+            state_.vs_screen_frames = 0u;
         }
         return;
     }
 
     state_.in_char_select = 0u;
+    state_.vs_screen_frames = 0u;
 
     const u8 round_state = bus.read8(kAddrRoundState);
     if (game_mode == 0x0008u && round_state == 0x08u) {
@@ -3623,6 +3631,338 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 const int nx = (t == 0) ? (x_base + 5) : (x_base + bar_span - 5 - name_w);
                 draw_hud_name(nx, 44, name, is_ko);
             }
+        }
+    }
+}
+
+bool Mvc2TeamSystem::is_vs_screen_active(const MemoryBus& bus) const noexcept {
+    if (!is_3v3()) return false;
+    if (bus.read8(kAddrInGame) != 1u) return false;
+    if (bus.read16(kAddrGameMode) != 0x0004u) return false;
+    if (bus.read16(kAddrSelectSubPhase) != 2u) return false;
+    if (bus.read16(kAddrSelectLoop) == 0u) return false;
+
+    // Keep Apocalypse solo boss VS screen 100% native Capcom
+    for (int t = 0; t < 2; ++t) {
+        const u16 hw_c0 = bus.read16(kAddrPointBase[static_cast<std::size_t>(t)] + kOffCharId2);
+        const u16 hw_c1 = bus.read16(kAddrPartnerBase[static_cast<std::size_t>(t)] + kOffCharId2);
+        if (hw_c0 == kCharApocalypse || hw_c1 == kCharApocalypse) return false;
+    }
+    return true;
+}
+
+void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
+    const MemoryBus& bus,
+    std::span<const u8> gfx_4bpp,
+    int canvas_w,
+    int canvas_h,
+    std::span<const u16> indexed_fb,
+    std::vector<u8>& out_rgba,
+    bool clear_canvas) const {
+    if (canvas_w <= 0 || canvas_h <= 0) return;
+    const std::size_t needed = static_cast<std::size_t>(canvas_w) * static_cast<std::size_t>(canvas_h) * 4u;
+    if (clear_canvas || out_rgba.size() != needed) {
+        out_rgba.assign(needed, 0u);
+    }
+    if (!is_vs_screen_active(bus)) return;
+
+    constexpr u32 kRomVsPortAnim  = 0x000F9DE6u; // Verified recomp_part_39.cpp (06744A)
+    constexpr u32 kRomVsPortPalP1 = 0x0011A27Cu; // Verified recomp_part_39.cpp (0673FA): 5 pals (160B) per char
+    constexpr u32 kRomVsPortPalP2 = 0x0011AE9Cu; // Verified recomp_part_39.cpp (067404): alt 5 pals (160B) per char
+    constexpr int kMaxSrcW        = 256;
+    constexpr int kMaxSrcH        = 256;
+    constexpr int kScaleNum       = 5; // 62.5% crisp pixel-art scale so all 3 faces fit cleanly per side
+    constexpr int kScaleDen       = 8;
+
+    const int ox = (canvas_w - kCps2NativeWidth) / 2;
+    const bool has_vs_mask = (indexed_fb.size() == static_cast<std::size_t>(canvas_w) * static_cast<std::size_t>(canvas_h));
+
+    const auto sample_tile_px = [&](u32 tile_code, int px, int py) noexcept -> u8 {
+        const std::size_t off = static_cast<std::size_t>(tile_code) * 128u +
+                                static_cast<std::size_t>(py) * 8u +
+                                static_cast<std::size_t>(px >> 1);
+        if (off >= gfx_4bpp.size()) return 15u;
+        const u8 packed = gfx_4bpp[off];
+        return (px & 1) ? static_cast<u8>((packed >> 4u) & 0x0Fu) : static_cast<u8>(packed & 0x0Fu);
+    };
+
+    struct VsMemberSpec {
+        u16 char_id = 0u;
+        u8  alt_color = 0u;
+        u8  is_shadow = 0u;
+    };
+
+    const auto resolve_team_members = [&](int t) noexcept -> std::array<VsMemberSpec, 3> {
+        const auto& tm = state_.teams[static_cast<std::size_t>(t)];
+        const u32 point_base   = kAddrPointBase[static_cast<std::size_t>(t)];
+        const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
+        const u16 hw_c0 = bus.read16(point_base + kOffCharId2);
+        const u16 hw_c1 = bus.read16(partner_base + kOffCharId2);
+
+        std::array<VsMemberSpec, 3> out{};
+        out[0] = {hw_c0, bus.read8(point_base + kOffAltColor), 0u};
+        out[1] = {hw_c1, bus.read8(partner_base + kOffAltColor), 0u};
+
+        // Preserve Shadow flag for picked human slots
+        for (int m = 0; m < 3; ++m) {
+            const auto& mem = tm.members[static_cast<std::size_t>(m)];
+            if (mem.initialized == 0u) continue;
+            if (mem.char_id == hw_c0 && mem.is_shadow != 0u) out[0].is_shadow = 1u;
+            if (mem.char_id == hw_c1 && mem.is_shadow != 0u) out[1].is_shadow = 1u;
+        }
+
+        // Exact same 3rd-fighter resolution as init_battle_teams() so CPU/human 3rd matches battle 100%!
+        bool found_c2 = false;
+        if (tm.pick3_stage == 3u) {
+            static constexpr std::array<std::size_t, 3> kSearchOrder = {2u, 1u, 0u};
+            for (const std::size_t idx : kSearchOrder) {
+                const auto& cand = tm.members[idx];
+                if (cand.initialized != 0u && cand.char_id != hw_c0 && cand.char_id != hw_c1) {
+                    out[2] = {cand.char_id, cand.alt_color, cand.is_shadow};
+                    found_c2 = true;
+                    break;
+                }
+            }
+        }
+        if (!found_c2) {
+            out[2] = {pick_distinct_fallback_char(hw_c0, hw_c1, t), static_cast<u8>(t), 0u};
+        }
+        return out;
+    };
+
+    // Reusable scratch buffer for decoding one 5-palette VS portrait at a time (0 = transparent)
+    std::vector<u32> src_rgba(static_cast<std::size_t>(kMaxSrcW * kMaxSrcH), 0u);
+
+    const auto draw_vs_portrait = [&](const VsMemberSpec& spec, int dst_x0, int dst_y0, bool flip_x) {
+        if (spec.char_id > 0x0024u || (spec.char_id & 1u) != 0u) return;
+        const u32 anim_ptr = bus.read32(kRomVsPortAnim + static_cast<u32>(spec.char_id) * 2u);
+        if (anim_ptr == 0u || anim_ptr >= 0x0037FF00u) return;
+        const u32 spr_ptr = bus.read32(anim_ptr + 4u);
+        if (spr_ptr == 0u || spr_ptr >= 0x0037FF00u) return;
+
+        const int cnt = std::min<int>(80, static_cast<int>(bus.read16(spr_ptr + 4u)) + 1);
+        const u32 pos_ptr = bus.read32(spr_ptr + 6u);
+        if (pos_ptr == 0u || pos_ptr >= 0x0037FF00u) return;
+        const u16 pos_hdr = bus.read16(pos_ptr);
+
+        // Load all 5 palettes (80 colors) from Capcom's verified VS portrait palette table
+        const u32 pal_tbl  = (spec.alt_color != 0u) ? kRomVsPortPalP2 : kRomVsPortPalP1;
+        const u32 char_off = static_cast<u32>(spec.char_id) * 0x50u;
+        std::array<Rgba8, 80> pal5{};
+        for (u32 p = 0u; p < 5u; ++p) {
+            for (u32 c = 0u; c < 16u; ++c) {
+                if (c == 15u) {
+                    pal5[p * 16u + c] = Rgba8{0, 0, 0, 0};
+                    continue;
+                }
+                const u16 w = bus.read16(pal_tbl + char_off + (p * 16u + c) * 2u);
+                Rgba8 col = decode_cps2_color(static_cast<u16>(0xF000u | (w & 0x0FFFu)), false);
+                if (spec.is_shadow != 0u) {
+                    const int lum = (static_cast<int>(col.r) * 77 + static_cast<int>(col.g) * 150 + static_cast<int>(col.b) * 29) >> 8;
+                    if (col.r >= 210u && col.g >= 210u && col.b >= 190u) {
+                        col = Rgba8{255, 224, 64, 255};
+                    } else if (lum >= 150) {
+                        col = Rgba8{static_cast<u8>(lum / 5), static_cast<u8>(lum / 4),
+                                    static_cast<u8>(std::min(255, (lum * 3) / 5 + 16)), 255};
+                    } else {
+                        col = Rgba8{static_cast<u8>(lum / 7), static_cast<u8>(lum / 6),
+                                    static_cast<u8>(std::min(255, lum / 3 + 8)), 255};
+                    }
+                }
+                pal5[p * 16u + c] = col;
+            }
+        }
+
+        // Pass 1: tile-level bounding box
+        int cx = 0;
+        int cy = 0;
+        int min_x = 9999;
+        int min_y = 9999;
+        int max_x = -9999;
+        int max_y = -9999;
+        u32 p_off = pos_ptr + 2u;
+        for (int i = 0; i < cnt; ++i) {
+            const u8 sz = bus.read8(spr_ptr + 10u + static_cast<u32>(i) * 4u + 2u);
+            const int w = (static_cast<int>(sz & 0x0Fu) + 1) * 16;
+            const int h = (static_cast<int>((sz >> 4u) & 0x0Fu) + 1) * 16;
+            int dx = 0;
+            int dy = 0;
+            if (pos_hdr == 0u || i == 0) {
+                dx = static_cast<int>(static_cast<i16>(bus.read16(p_off)));
+                dy = static_cast<int>(static_cast<i16>(bus.read16(p_off + 2u)));
+                p_off += 4u;
+            } else {
+                dx = static_cast<int>(static_cast<i8>(bus.read8(p_off)));
+                dy = static_cast<int>(static_cast<i8>(bus.read8(p_off + 1u)));
+                p_off += 2u;
+            }
+            cx += dx;
+            cy += dy;
+            min_x = std::min(min_x, cx);
+            min_y = std::min(min_y, cy);
+            max_x = std::max(max_x, cx + w);
+            max_y = std::max(max_y, cy + h);
+        }
+        if (min_x >= max_x || min_y >= max_y) return;
+        const int src_w = std::min<int>(kMaxSrcW, max_x - min_x);
+        const int src_h = std::min<int>(kMaxSrcH, max_y - min_y);
+        std::fill(src_rgba.begin(), src_rgba.end(), 0u);
+
+        // Pass 2: decode all tiles into src_rgba and measure tight visible pixel bounds
+        int vis_min_x = src_w;
+        int vis_min_y = src_h;
+        int vis_max_x = -1;
+        int vis_max_y = -1;
+        cx = 0;
+        cy = 0;
+        p_off = pos_ptr + 2u;
+        for (int i = 0; i < cnt; ++i) {
+            const u32 ent = spr_ptr + 10u + static_cast<u32>(i) * 4u;
+            const u32 code = 0x10000u + static_cast<u32>(bus.read16(ent));
+            const u8 sz = bus.read8(ent + 2u);
+            const u8 pal_off = bus.read8(ent + 3u) & 0x07u;
+            const u32 pal_base = static_cast<u32>(pal_off < 5u ? pal_off : 0u) * 16u;
+            const int nx = static_cast<int>(sz & 0x0Fu) + 1;
+            const int ny = static_cast<int>((sz >> 4u) & 0x0Fu) + 1;
+
+            int dx = 0;
+            int dy = 0;
+            if (pos_hdr == 0u || i == 0) {
+                dx = static_cast<int>(static_cast<i16>(bus.read16(p_off)));
+                dy = static_cast<int>(static_cast<i16>(bus.read16(p_off + 2u)));
+                p_off += 4u;
+            } else {
+                dx = static_cast<int>(static_cast<i8>(bus.read8(p_off)));
+                dy = static_cast<int>(static_cast<i8>(bus.read8(p_off + 1u)));
+                p_off += 2u;
+            }
+            cx += dx;
+            cy += dy;
+
+            for (int ty = 0; ty < ny; ++ty) {
+                const int base_y = (cy - min_y) + ty * 16;
+                if (base_y >= src_h || base_y + 16 <= 0) continue;
+                for (int tx = 0; tx < nx; ++tx) {
+                    const u32 tile_code = (code & ~0x0Fu) + ((code + static_cast<u32>(tx)) & 0x0Fu) +
+                                          static_cast<u32>(ty) * 0x10u;
+                    const int base_x = (cx - min_x) + tx * 16;
+                    for (int py = 0; py < 16; ++py) {
+                        const int sy = base_y + py;
+                        if (sy < 0 || sy >= src_h) continue;
+                        for (int px = 0; px < 16; ++px) {
+                            const int sx = base_x + px;
+                            if (sx < 0 || sx >= src_w) continue;
+                            const u8 cidx = sample_tile_px(tile_code, px, py);
+                            if (cidx == 15u) continue;
+                            const Rgba8 col = pal5[pal_base + cidx];
+                            const u32 packed = static_cast<u32>(col.r) |
+                                               (static_cast<u32>(col.g) << 8u) |
+                                               (static_cast<u32>(col.b) << 16u) |
+                                               0xFF000000u;
+                            src_rgba[static_cast<std::size_t>(sy * kMaxSrcW + sx)] = packed;
+                            vis_min_x = std::min(vis_min_x, sx);
+                            vis_min_y = std::min(vis_min_y, sy);
+                            vis_max_x = std::max(vis_max_x, sx);
+                            vis_max_y = std::max(vis_max_y, sy);
+                        }
+                    }
+                }
+            }
+        }
+        if (vis_min_x > vis_max_x || vis_min_y > vis_max_y) return;
+
+        // Pass 3: crisp scaled blit (62.5%) into out_rgba, keeping native VS logo (pal 24) in front!
+        const int crop_w = vis_max_x - vis_min_x + 1;
+        const int crop_h = vis_max_y - vis_min_y + 1;
+        const int dst_w  = std::max(1, (crop_w * kScaleNum) / kScaleDen);
+        const int dst_h  = std::max(1, (crop_h * kScaleNum) / kScaleDen);
+
+        for (int dy = 0; dy < dst_h; ++dy) {
+            const int y = dst_y0 + dy;
+            if (y < 0 || y >= canvas_h) continue;
+            const int sy = vis_min_y + (dy * kScaleDen) / kScaleNum;
+            if (sy < vis_min_y || sy > vis_max_y) continue;
+            for (int dx = 0; dx < dst_w; ++dx) {
+                const int x = dst_x0 + dx;
+                if (x < 0 || x >= canvas_w) continue;
+                const std::size_t fb_idx = static_cast<std::size_t>(y * canvas_w + x);
+                // Preserve Capcom's native VS logo (OBJ pal 24) on top of all portraits!
+                if (has_vs_mask) {
+                    const u16 fb_px = indexed_fb[fb_idx];
+                    if ((fb_px >> 8u) == 24u && (fb_px & 0x0Fu) != 15u) continue;
+                }
+                const int sx_rel = (dx * kScaleDen) / kScaleNum;
+                const int sx = flip_x ? (vis_max_x - sx_rel) : (vis_min_x + sx_rel);
+                if (sx < vis_min_x || sx > vis_max_x) continue;
+                const u32 px_val = src_rgba[static_cast<std::size_t>(sy * kMaxSrcW + sx)];
+                if (px_val == 0u) continue;
+                const std::size_t out_off = fb_idx * 4u;
+                out_rgba[out_off + 0u] = static_cast<u8>(px_val & 0xFFu);
+                out_rgba[out_off + 1u] = static_cast<u8>((px_val >> 8u) & 0xFFu);
+                out_rgba[out_off + 2u] = static_cast<u8>((px_val >> 16u) & 0xFFu);
+                out_rgba[out_off + 3u] = 255u;
+            }
+        }
+    };
+
+    // 3-tier staggered comic cascade per side (Point top-inner, Assist 1 mid-outer, Assist 2 bottom-center)
+    static constexpr std::array<int, 3> kSlotY      = {2, 54, 102};
+    static constexpr std::array<int, 3> kSlotInnerX = {36, 2, 24};
+    static constexpr int kSlideTotalFrames          = 14;
+    static constexpr int kSlideDistancePx           = 150;
+
+    const auto full_name_for = [](u16 cid, bool shadow) noexcept -> const char* {
+        if (shadow && cid == 0x20u) return "SHADOW";
+        switch (cid) {
+            case 0x00u: return "WOLVERINE";
+            case 0x02u: return "CYCLOPS";
+            case 0x04u: return "STORM";
+            case 0x06u: return "ROGUE";
+            case 0x08u: return "GAMBIT";
+            case 0x0Au: return "SABRETOOTH";
+            case 0x0Cu: return "JUGGERNAUT";
+            case 0x0Eu: return "MAGNETO";
+            case 0x10u: return "APOCALYPSE";
+            case 0x12u: return "RYU";
+            case 0x14u: return "KEN";
+            case 0x16u: return "CHUN-LI";
+            case 0x18u: return "DHALSIM";
+            case 0x1Au: return "ZANGIEF";
+            case 0x1Cu: return "M.BISON";
+            case 0x1Eu: return "AKUMA";
+            case 0x20u: return "CHARLIE";
+            case 0x22u: return "CAMMY";
+            case 0x24u: return "CHUN-LI";
+            default:    return "FIGHTER";
+        }
+    };
+
+    const int cur_frame = static_cast<int>(state_.vs_screen_frames);
+    for (int t = 0; t < 2; ++t) {
+        const auto members = resolve_team_members(t);
+        const bool is_p1 = (t == 0);
+
+        // Draw back-to-front: Slot 0 (top/back) -> Slot 1 (mid) -> Slot 2 (bottom/front)
+        for (int s = 0; s < 3; ++s) {
+            const int local_f = std::clamp(cur_frame - s * 2, 0, kSlideTotalFrames);
+            const int rem = kSlideTotalFrames - local_f;
+            // Smooth quadratic ease-out slide-in from outer screen edge
+            const int slide = (kSlideDistancePx * rem * rem) / (kSlideTotalFrames * kSlideTotalFrames);
+            const int base_x = is_p1
+                ? (ox + kSlotInnerX[static_cast<std::size_t>(s)] - slide)
+                : (ox + kCps2NativeWidth - kSlotInnerX[static_cast<std::size_t>(s)] - 128 + slide);
+            draw_vs_portrait(members[static_cast<std::size_t>(s)], base_x, kSlotY[static_cast<std::size_t>(s)], is_p1);
+        }
+
+        // Stacked 3-fighter arcade names in bottom corner (Spec 022 typography)
+        for (int s = 0; s < 3; ++s) {
+            const auto& m = members[static_cast<std::size_t>(s)];
+            const char* label = full_name_for(m.char_id, m.is_shadow != 0u);
+            const int tw = measure_xmvsf_arcade_text_w(label, 1);
+            const int nx = is_p1 ? (ox + 8) : (ox + kCps2NativeWidth - 8 - tw);
+            const int ny = 176 + s * 14;
+            const ArcadeTextPalette pal = (s == 0) ? ArcadeTextPalette::GoldFire : ArcadeTextPalette::ElectricCyan;
+            draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, nx, ny, label, pal, 1, -1, 255u);
         }
     }
 }

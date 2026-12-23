@@ -32,3 +32,12 @@ This feature renders **all 3 team members' life bars and authentic character por
    - Does NOT modify `FullMachineState`, VRAM, or CRAM; GGPO rollback CRC remains 100% bit-exact.
 4. **Widescreen & Aspect Support:**
    - Anchors horizontally around `ox = (width - 384) / 2` so `384×224` and `480×224` widescreen align cleanly with Capcom's native HUD.
+
+## 3v3 VS / Loading Screen Extension
+
+In **3v3 MvC2 mode**, the VS / Loading screen (`game_mode == 0x0004`, `sub_phase == 2`, `loop_phase != 0`, non-boss) displays **all 3 fighters per team** using Capcom's official multi-palette VS illustrations directly from ROM:
+
+- **VS Portrait Table:** `0x000F9DE6 + char_id * 2` (`0x00..0x24`, all 19 fighters) → compressed CPS-2 tile list (`0x002A6872..0x002A744A`) with per-tile `pal_offset (0..4)`.
+- **VS Multi-Palette Banks (5 palettes / 160 bytes per fighter):** `0x0011A27C + char_id * 0x50` (P1) and `0x0011AE9C + char_id * 0x50` (P2 alt), plus Shadow tinting when `is_shadow != 0`.
+- **Clean Z-Order:** PPU suppresses only the native 2v2 portraits (`pal 4..21`) and 2v2 names (`pal 1`) via `ObjSuppressRegion` sentinel `0xFD`, preserving Capcom's animated golden sunrays (`Scroll2`/`Scroll3`) behind and the native **`VS` logo (`pal 24`)** in front of all 6 portraits.
+- **Deterministic Animation & Boss Safety:** Staggered 14-frame slide-in driven by `Mvc2TeamSystem::Snapshot::vs_screen_frames` (in `FullMachineState`); Apocalypse (`0x10`) and 2v2 Arcade mode remain 100% native Capcom.

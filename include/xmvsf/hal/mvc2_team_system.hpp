@@ -104,7 +104,7 @@ public:
         u8 in_char_select = 0u;
         u8 in_battle = 0u;
         u8 battle_initialized = 0u;
-        u8 pad = 0u;
+        u8 vs_screen_frames = 0u; // Deterministic frame counter on 3v3 VS / Loading screen
     };
 
     Mvc2TeamSystem() = default;
@@ -129,10 +129,25 @@ public:
     /// True when the 3-Pick Select strip or Stacked 3v3 Battle HUD should be composited.
     [[nodiscard]] bool needs_overlay() const noexcept;
 
+    /// True while in 3v3 mode on the VS / Loading screen (`mode == 0x0004, loop_phase != 0`, non-boss).
+    [[nodiscard]] bool is_vs_screen_active(const MemoryBus& bus) const noexcept;
+
     /// Renders either the 3-Pick Character Select team bar OR the Team Hyper Combo Super Flash banner.
     void render_overlay_rgba(
         int canvas_w,
         int canvas_h,
+        std::vector<u8>& out_rgba,
+        bool clear_canvas = true) const;
+
+    /// Renders the 3v3 VS / Loading screen using Capcom's official multi-palette VS portraits
+    /// from ROM (`0x000F9DE6`, `0x0011A27C`, `0x0011AE9C`) for all 3 fighters per team, preserving
+    /// Capcom's animated golden sunrays behind and the native `VS` logo (`pal 24`) in front!
+    void render_vs_3v3_overlay_rgba(
+        const MemoryBus& bus,
+        std::span<const u8> gfx_4bpp,
+        int canvas_w,
+        int canvas_h,
+        std::span<const u16> indexed_fb,
         std::vector<u8>& out_rgba,
         bool clear_canvas = true) const;
 

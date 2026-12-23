@@ -463,6 +463,7 @@ PpuRenderStats PpuRenderer::render_frame(
             for (const auto& r : suppress_objs) {
                 const bool pal_match = (r.pal == 0xFFu) ||
                                        (r.pal == 0xFEu && (pal == 3u || pal == 26u)) ||
+                                       (r.pal == 0xFDu && (pal == 1u || (pal >= 4u && pal <= 21u))) ||
                                        (pal == r.pal);
                 if (pal_match &&
                     screen_x >= r.x0 && screen_x < r.x1 &&
