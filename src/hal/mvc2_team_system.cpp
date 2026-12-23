@@ -3121,23 +3121,38 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     // with ZERO CPS-2 CRAM collision.
     // ------------------------------------------------------------------------
     const bool super_freeze_live = (bus.read8(0x00FF500Au) != 0u);
+    auto is_native_var_combo_flash = [&](int t) noexcept -> bool {
+        const u32 pbase = kAddrPointBase[static_cast<std::size_t>(t)];
+        return (bus.read8(pbase + kOffSpecialFlag) == 0x08u) &&
+               (bus.read8(pbase + 0x0257u) != 0u);
+    };
     auto team_can_show_cutin = [&](int t) noexcept -> bool {
         const auto& tm = state_.teams[static_cast<std::size_t>(t)];
-        if (tm.team_hyper_active == 0u || tm.team_hyper_flash_timer == 0u || tm.team_hyper_participants < 2u) {
-            return false;
+        if (tm.team_hyper_active != 0u && tm.team_hyper_flash_timer != 0u && tm.team_hyper_participants >= 2u) {
+            // Never override the opponent's solo Super portrait if the opponent owns the Super Freeze!
+            const bool opp_flash = (bus.read8(kAddrPointBase[static_cast<std::size_t>(1 - t)] + 0x0257u) != 0u);
+            const bool own_flash = (bus.read8(kAddrPointBase[static_cast<std::size_t>(t)] + 0x0257u) != 0u);
+            return own_flash || !opp_flash;
         }
-        // Never override the opponent's solo Super portrait if the opponent owns the Super Freeze!
-        const bool opp_flash = (bus.read8(kAddrPointBase[static_cast<std::size_t>(1 - t)] + 0x0257u) != 0u);
-        const bool own_flash = (bus.read8(kAddrPointBase[static_cast<std::size_t>(t)] + 0x0257u) != 0u);
-        return own_flash || !opp_flash;
+        // Also display the 2-character orange-bar cut-in for Capcom's native Variable Combination
+        // (QCF + HP+HK -> $259 == 0x08 -> sub_011470 28-frame freeze, which had no portrait in 1996 XMVSF)!
+        return is_native_var_combo_flash(t);
     };
     const int flash_team = (super_freeze_live && team_can_show_cutin(0)) ? 0
                          : ((super_freeze_live && team_can_show_cutin(1)) ? 1 : -1);
     if (flash_team >= 0) {
         const auto& tm = state_.teams[static_cast<std::size_t>(flash_team)];
-        const int timer   = static_cast<int>(tm.team_hyper_flash_timer);
-        const int elapsed = std::max(0, static_cast<int>(kTeamHyperFlashFrames) - timer);
-        const int max_chars = (tm.team_hyper_participants >= 3u) ? 3 : 2;
+        const bool is_team_hyper_flash = (tm.team_hyper_active != 0u && tm.team_hyper_flash_timer != 0u && tm.team_hyper_participants >= 2u);
+        int elapsed = 0;
+        if (is_team_hyper_flash) {
+            const int timer = static_cast<int>(tm.team_hyper_flash_timer);
+            elapsed = std::max(0, static_cast<int>(kTeamHyperFlashFrames) - timer);
+        } else {
+            // Native Variable Combination (sub_011470, 28-frame freeze tracked in 0xFF53EA)
+            const int rem = static_cast<int>(bus.read16(0x00FF53EAu));
+            elapsed = (rem > 0 && rem <= 28) ? (28 - rem) : 28;
+        }
+        const int max_chars = (is_team_hyper_flash && tm.team_hyper_participants >= 3u) ? 3 : 2;
         const bool facing_right = (bus.read8(kAddrPointBase[static_cast<std::size_t>(flash_team)] + kOffFacing) != 0u);
 
         // Gather participating fighters FIRST; if fewer than 2 are alive, leave Capcom's native
@@ -3147,8 +3162,15 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         if (tm.point_index < 3u) {
             order[static_cast<std::size_t>(count++)] = tm.point_index;
         }
+        if (!is_team_hyper_flash && tm.slot_member[1] < 3u && tm.slot_member[1] != tm.point_index) {
+            const u8 p1_idx = tm.slot_member[1];
+            if (tm.members[p1_idx].role != static_cast<u8>(FighterRoleState::Ko) && tm.members[p1_idx].green_hp > 0u) {
+                order[static_cast<std::size_t>(count++)] = p1_idx;
+            }
+        }
         for (u8 k = 1u; k <= 2u && count < max_chars; ++k) {
             const u8 idx = static_cast<u8>((tm.point_index + k) % 3u);
+            if (idx == order[0] || idx == order[1]) continue;
             if (tm.members[idx].role != static_cast<u8>(FighterRoleState::Ko) && tm.members[idx].green_hp > 0u) {
                 order[static_cast<std::size_t>(count++)] = idx;
             }
