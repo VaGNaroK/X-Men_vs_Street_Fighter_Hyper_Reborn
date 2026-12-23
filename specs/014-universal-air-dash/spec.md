@@ -80,3 +80,21 @@ All offsets below are verified against `recomp_out/` and `src/hal/mvc2_team_syst
    - Wire `air_dash_sys` into `src/runtime/main.cpp` and verify `xmvsf_rollback_bench` remains 100% bit-exact.
 3. **Phase 3 — Output-Only Speed-Burst VFX & Live Feel Tuning:**
    - Render crisp directional cyan/gold air-dash burst ring + speed lines in `render_overlay_rgba()` (output-only) and play-test live across Ryu, Ken, Akuma, Wolverine, and Sabretooth.
+
+---
+
+## 7. Histórico de VFX, Animações & Referências de Rollback Git
+
+Referência dos commits-chave que documentam a evolução do Dash Aéreo Universal e permitem retorno rápido (`git revert` / `git checkout`) caso seja necessário comparar ou restaurar o comportamento anterior:
+
+| Commit | Descrição | Papel para Rollback / Referência |
+| :--- | :--- | :--- |
+| `43774c9` | `fix(runtime): log Pause Menu config changes in FlightRecorder and preserve toggles on manual F7/LoadState` | Telemetria `[MENU]` no `FlightRecorder` + proteção do `air_dash_mode` ao restaurar SaveState manual (`F7`/`LoadState`). |
+| `fd83b6c` | `fix(stage-select): gate Stage Select override to active human game (0xFF5100 == 1) so Attract Intro is never glitched` | Base estável pré-mudança de VFX, com Attract Mode limpo e `7.552` funções nativas recompiladas. |
+| `c77bd53` | `fix(air-dash): align forward air-dash streak VFX to upper back (-64 px) instead of legs (-46 px)` | **Último estado dos rastros brancos em overlay** (`render_overlay_rgba` com `body_y - 64` no dash frontal e `-46` no backdash) — ponto exato de retorno caso deseje voltar dos sprites nativos para os rastros brancos. |
+| `43a9901` | `fix(air-dash): spawn Capcom's Super Jump sparkling cyan/blue pixel emitter (sub_065A20 -> 0x34) on Air Dash launch` | **Estado atual ativo:** substitui os rastros em overlay pelo emissor nativo de partículas azuis/ciano cintilantes do Super Jump da Capcom (`sub_065A20`, objeto `$24 = 0x0034`, `$4 = 2`, `$4E = 1`, `$50 = 14`), funcionando nas 8 direções com 100% de determinismo GGPO Rollback. |
+
+### Elenco Coberto (Estado Atual)
+- **Exclusões nativas (8-Way Capcom):** Storm (`0x04`) e Magneto (`0x0E`).
+- **Híbridos (mantêm Air Dash frontal nativo + ganham Universal trás/diagonais/verticais):** Rogue (`0x06`), Chun-Li (`0x16`) e Zero Chun-Li (`0x24`, sem animação de cambalhota no backdash).
+- **8-Way Universal Completo:** M. Bison (`0x1C`, poses de dash frente+trás) e todos os demais lutadores (Wolverine `kf[0..1]`, Ryu/Ken `kf[1..2]`, Gambit, Sabretooth, Juggernaut, Dhalsim, Akuma, Charlie/Shadow com backdash oficial `Bank 0x04 D1=0x02` apenas no dash para trás).
