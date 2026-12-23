@@ -5,6 +5,40 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.13] — 2026-12-23
+
+### Adicionado
+- **Tela de VS / Loading 3v3 com os 3 Personagens Oficiais por Time (`include/xmvsf/hal/mvc2_team_system.hpp`, `src/hal/mvc2_team_system.cpp`, `src/hal/ppu_renderer.cpp`, `src/runtime/main.cpp`, `specs/012-native-3v3-hud/spec.md`):**
+  - No modo **3v3**, a tela de VS / Loading exibe todas as **6 ilustrações multi-paleta oficiais da Capcom** (3 por time: Point, Assist 1 e Assist 2) decodificadas diretamente da ROM (`0x000F9DE6`, bancos de 5 paletas `0x0011A27C` / `0x0011AE9C`, com suporte a Shadow), escaladas a ~78% e ancoradas rente às bordas laterais (sem linha reta flutuante).
+  - Alinhamento individual por topo real do rosto (`kVsFaceTopPx` para todos os 19 personagens) para dar espaço limpo entre personagens menores (Wolverine, Gambit) e grandes (Magneto, Sabretooth, M. Bison, Zangief, Juggernaut).
+  - Animação determinística de slide-in escalonado + deriva lenta para o centro (`±0,11 px/f`), fade-out sincronizado em tempo real com o brilho CRAM da Capcom, preservação do logo **`VS`** (`pal 24`) na frente e oclusão pixel a pixel pelas **duas metades da porta metálica "X-MEN vs STREET FIGHTER"** (`Scroll1 pal 32..63` + `Scroll2 pal 64..95`, `prio >= 6`) ao fechar. Modo **2v2** e chefe **Apocalypse (`0x10`)** permanecem 100% nativos.
+- **Animações de Pulo de Entrada e Saída estilo MvC2 nos Especiais Duplos e Triplos (`src/hal/mvc2_team_system.cpp`):**
+  - Parceiros (`Partner 1` e `Partner 2`) agora saltam de fora para dentro da tela com pose oficial de pulo da Capcom (`Bank 0x02`) antes de disparar o Hyper e saltam para fora da tela ao finalizar, em vez de aparecer/desaparecer instantaneamente.
+- **Especial Duplo (`↓ ↘ → + HP+HK`) no Modo 3v3 com Vozes Oficiais de Todos os 19 Lutadores + Barra Laranja Dupla (`src/hal/mvc2_team_system.cpp`):**
+  - No modo **3v3**, `↓ ↘ → + HP+HK` (com 2+ barras) agora dispara o Especial Duplo de 2 barras com `$259 = 0x00` no Point — restaurando as falas icônicas de startup (*"Let's go, bub!"*, *"Messatsu!"*, *"Mega Optic Blast!"*, *"Shinku Hadoken!"*, *"Yoga Inferno!"*, etc.) para todo o elenco, acompanhado da barra laranja dupla de 44 frames e do pulo de entrada/saída do parceiro.
+- **Partículas Azuis Oficiais do Super Pulo no Air Dash Universal (`src/hal/air_dash.cpp`, `src/runtime/main.cpp`, `specs/014-universal-air-dash/spec.md`):**
+  - Substituídos os traços brancos de overlay pelo emissor nativo de partículas azuis cintilantes do Super Pulo da Capcom (**`sub_065A20`**, objeto `$24 = 0x0034`) em todas as 8 direções, com histórico de commits de referência documentado na Spec 014.
+
+### Melhorado
+- **Wave-Dash no Chão com `LB` em Latência Zero (`src/hal/mvc2_team_system.cpp`):**
+  - No modo 3v3, pressionar `LB` no chão agora injeta um pulso limpo de **1 frame de `3P (LP+MP+HP)` no Frame 1 do aperto** (sem esperar soltar o botão e sem frames residuais ao agachar), deixando o wave-dash (`LB → Baixo → LB → Baixo`) e o Advancing Guard idênticos à fluidez do `3P` nativo, mantendo **Segurar LB (0,60s) = Tag-In** e **`LB + LT` = Team Hyper**.
+- **Filtro Bilinear Aplicado aos Overlays de Jogo (`src/hal/video_gl.cpp`):**
+  - Overlays na resolução do jogo (`384×224` / `480×224`, incluindo a tela de VS 3v3 e callouts arcade) agora respeitam o filtro ativo (**`GL_LINEAR` no Bilinear**, `GL_NEAREST` no Nearest/Sharp) e o viewport de aspecto (`Native` / `4:3` / `Stretch`), mantendo o Menu de Pausa `640×480` sempre nítido.
+- **Cobertura Nativa C++20 ampliada para `7.552` funções (`302.240` instruções, `2.484` jump tables):**
+  - `+170` novos seeds incorporados (`7.141` seeds únicas), mantendo **100.00% de execução nativa** e determinismo GGPO bit-exact.
+
+### Corrigido
+- **Corrupção de Cores no Cenário (Cachoeira e Samambaia da Savage Land) Durante Especial Triplo (`src/hal/mvc2_team_system.cpp`, `src/hal/custom_palette.cpp`):**
+  - Realocado o bloco CRAM do Virtual Partner 2 de `Pal 28..30` para o slot ocioso do Partner adversário (`Pal 21..23` para P1 / `Pal 18..20` para P2) com backup/restore automático, eliminando qualquer conflito com props de cenário em todas as 11 fases.
+- **Paletas Quebradas na Tela de VS / Loading com Cores Customizadas (`src/hal/custom_palette.cpp`):**
+  - Restringido o override de cores customizadas à grade de seleção (`mode == 0x04, loop_phase == 0`) e à batalha ativa (`mode == 0x08`), deixando intactos os retratos multi-paleta da tela de VS e telas pós-luta.
+- **Glitch na Apresentação (Attract Mode) com Seletor de Fase Fixo (`src/runtime/main.cpp`):**
+  - O override de `stage_select` (`0x00FF5113`) agora só atua quando há partida humana ativa (`0x00FF5100 == 1`), preservando 100% da introdução/Attract Mode.
+- **Preservação de Toggles no Restore Manual (`F7` / Menu LoadState) e Logs de Menu (`src/runtime/main.cpp`, `src/debug/flight_recorder.cpp`):**
+  - Restores manuais preservam os toggles ativos do usuário (`air_dash_mode`, `roll_mode`, `combo_breaker_mode`, `parry_mode`) sem afetar `net::restore_full_state` do GGPO, e alterações no Menu de Pausa agora são registradas com `[MENU]` no Flight Recorder.
+
+---
+
 ## [v0.2.0-alpha.12] — 2026-12-22
 
 ### Adicionado
