@@ -3723,6 +3723,10 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
 
     const int ox = (canvas_w - kCps2NativeWidth) / 2;
     const bool has_vs_mask = (indexed_fb.size() == static_cast<std::size_t>(canvas_w) * static_cast<std::size_t>(canvas_h));
+    // Capcom's "X-MEN vs STREET FIGHTER" metal shutter uses Scroll2 (pal 64..95) with priority raised
+    // from 3 -> 6 (in front of OBJ prio 5) as it slams shut over the VS screen!
+    const u8 sc2_prio = static_cast<u8>((bus.ppu().obj_out_raw()[0x04 / 2] >> 8u) & 7u);
+    const bool shutter_in_front = (sc2_prio >= 6u);
 
     // Sync with Capcom's hardware CRAM fade-in / fade-out brightness (top 4 bits of pal 24 VS logo
     // and Scroll2 pal 64 golden sunrays) so all 6 portraits & 3 names fade smoothly to/from black
@@ -3995,10 +3999,16 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
                 const int x = dst_x0 + dx;
                 if (x < 0 || x >= canvas_w) continue;
                 const std::size_t fb_idx = static_cast<std::size_t>(y * canvas_w + x);
-                // Preserve Capcom's native VS logo (OBJ pal 24) on top of all portraits!
+                // Preserve Capcom's native VS logo (OBJ pal 24) AND the closing X-MEN metal shutter
+                // (Scroll2 pal 64..95 when sc2_prio >= 6) IN FRONT OF all 6 portraits pixel-for-pixel!
                 if (has_vs_mask) {
-                    const u16 fb_px = indexed_fb[fb_idx];
-                    if ((fb_px >> 8u) == 24u && (fb_px & 0x0Fu) != 15u) continue;
+                    const u16 fb_px  = indexed_fb[fb_idx];
+                    const u16 fb_pal = static_cast<u16>(fb_px >> 8u);
+                    const u16 fb_col = static_cast<u16>(fb_px & 0x0Fu);
+                    if (fb_col != 15u &&
+                        (fb_pal == 24u || (shutter_in_front && fb_pal >= 64u && fb_pal < 96u))) {
+                        continue;
+                    }
                 }
                 const int sx_rel = (dx * kScaleDen) / kScaleNum;
                 const int sx = flip_x ? (vis_max_x - sx_rel) : (vis_min_x + sx_rel);
