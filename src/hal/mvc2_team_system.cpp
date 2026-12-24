@@ -2946,13 +2946,42 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 return false;
             };
 
-            auto draw_standing_snap = [&](int p, const SelectStandingSnap& snap, int dx_off, int dy_off,
+            auto draw_standing_snap = [&](int p, const SelectStandingSnap& snap, const TeamMember& member,
+                                          bool refresh_confirmed_pal, int dx_off, int dy_off,
                                           u8 front_pal, bool front_has_claws, bool behind_front) noexcept {
                 if (!snap.valid || snap.sprite_count == 0u) return;
                 const u8 dst_pal0 = static_cast<u8>(kPalSavedStandingBase + static_cast<u8>(p * 2));
-                for (u32 c = 0u; c < 16u; ++c) {
-                    live_pal[static_cast<std::size_t>(dst_pal0) * 16u + c]      = snap.pals[0][c];
-                    live_pal[static_cast<std::size_t>(dst_pal0 + 1u) * 16u + c] = snap.pals[1][c];
+                const u16 cid = member.char_id;
+                const u32 pal_rom = (refresh_confirmed_pal && cid <= 0x0024u && (cid & 1u) == 0u)
+                    ? (bus.read32(kRomTblPalettes + static_cast<u32>(cid) * 2u) +
+                       (member.alt_color != 0u ? 0x60u : 0u))
+                    : 0u;
+                if (pal_rom >= 0x00010000u && pal_rom + 0x40u < 0x00380000u) {
+                    for (u32 subp = 0u; subp < 2u; ++subp) {
+                        for (u32 c = 0u; c < 16u; ++c) {
+                            if (c == 15u) {
+                                live_pal[static_cast<std::size_t>(dst_pal0 + subp) * 16u + c] = Rgba8{0, 0, 0, 0};
+                                continue;
+                            }
+                            const u16 w = bus.read16(pal_rom + (subp * 16u + c) * 2u);
+                            Rgba8 col = decode_cps2_color(static_cast<u16>(0xF000u | (w & 0x0FFFu)), false);
+                            if (member.is_shadow != 0u) {
+                                const int lum = (static_cast<int>(col.r) * 77 + static_cast<int>(col.g) * 150 +
+                                                 static_cast<int>(col.b) * 29) >> 8;
+                                col = Rgba8{static_cast<u8>(lum / 6), static_cast<u8>(lum / 5),
+                                            static_cast<u8>(std::min(255, (lum * 2) / 5 + 8)), 255u};
+                            }
+                            live_pal[static_cast<std::size_t>(dst_pal0 + subp) * 16u + c] = col;
+                        }
+                    }
+                    if (custom_palette != nullptr && member.is_shadow == 0u) {
+                        custom_palette->apply_host_palette(bus, dst_pal0, cid, p, 0x0Fu, live_pal);
+                    }
+                } else {
+                    for (u32 c = 0u; c < 16u; ++c) {
+                        live_pal[static_cast<std::size_t>(dst_pal0) * 16u + c]      = snap.pals[0][c];
+                        live_pal[static_cast<std::size_t>(dst_pal0 + 1u) * 16u + c] = snap.pals[1][c];
+                    }
                 }
                 // Iterate forward so later sprites in the captured list win over earlier ones (matching CPS-2 OBJ order)
                 for (u8 si = 0u; si < snap.sprite_count; ++si) {
@@ -3010,10 +3039,11 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                         capture_partner_standing(p, c0, c_partner, pick3_snap_[pi]);
                     }
                     const bool f3_claws = (c_partner == 0x0000u && c0 != 0x0000u);
-                    draw_standing_snap(p, pick2_snap_[pi], (p == 0 ? +22 : -22), -28, pal_partner, f3_claws, true);
+                    draw_standing_snap(p, pick2_snap_[pi], tm.members[1], false, (p == 0 ? +22 : -22), -28, pal_partner, f3_claws, true);
                 } else if (tm.pick3_stage == 3u) {
-                    // All 3 picked (Capcom restored Pick #2 to HW slot): composite Pick #3 in front!
-                    draw_standing_snap(p, pick3_snap_[pi], (p == 0 ? +10 : -10), +4, pal_partner, false, false);
+                    // All 3 picked (Capcom restored Pick #2 to HW slot): composite Pick #3 in front
+                    // with its confirmed Kick/Alt, Shadow, or Custom (C3..C6) palette!
+                    draw_standing_snap(p, pick3_snap_[pi], tm.members[2], true, (p == 0 ? +10 : -10), +4, pal_partner, false, false);
                 }
             }
         }
