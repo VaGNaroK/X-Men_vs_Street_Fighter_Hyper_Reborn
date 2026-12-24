@@ -81,6 +81,26 @@ std::optional<NetAddress> parse_net_address(std::string_view text) {
     std::string ip_str(host);
     if (ip_str == "localhost") {
         ip_str = "127.0.0.1";
+    } else {
+        // Resolve domain names (e.g. mylobby.ddns.net) to IPv4 via getaddrinfo
+        in_addr test_addr{};
+        if (::inet_pton(AF_INET, ip_str.c_str(), &test_addr) != 1) {
+            addrinfo hints{};
+            hints.ai_family = AF_INET;
+            hints.ai_socktype = SOCK_DGRAM;
+            addrinfo* res = nullptr;
+            if (::getaddrinfo(ip_str.c_str(), nullptr, &hints, &res) == 0 && res != nullptr) {
+                char resolved[INET_ADDRSTRLEN]{};
+                const auto* sin = reinterpret_cast<const sockaddr_in*>(res->ai_addr);
+                if (::inet_ntop(AF_INET, &sin->sin_addr, resolved, sizeof(resolved)) != nullptr) {
+                    ip_str = resolved;
+                }
+                ::freeaddrinfo(res);
+            } else {
+                if (res != nullptr) ::freeaddrinfo(res);
+                return std::nullopt;
+            }
+        }
     }
     return NetAddress{std::move(ip_str), static_cast<u16>(port_val)};
 }

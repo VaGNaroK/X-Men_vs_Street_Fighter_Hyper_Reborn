@@ -330,9 +330,18 @@ void NetplaySession::poll(u64 now_ms) {
         }
     }
 
-    if (state_ == NetplayState::Handshaking && !is_host_ &&
-        (now_ms - last_handshake_tx_ms_) >= 200u) {
-        send_handshake(NetPacketType::HandshakeReq, now_ms);
+    if (state_ == NetplayState::Handshaking && (now_ms - last_handshake_tx_ms_) >= 120u) {
+        // Both Host & Guest send periodic NAT Punch packets so symmetric/restricted NAT
+        // pinholes open reliably even if peers receive MATCH_START at slightly different times.
+        NetPacket punch;
+        punch.type = NetPacketType::Punch;
+        punch.session_id = session_id_;
+        send_packet(punch, now_ms);
+        if (!is_host_) {
+            send_handshake(NetPacketType::HandshakeReq, now_ms);
+        } else {
+            last_handshake_tx_ms_ = now_ms;
+        }
     }
 
     if (state_ == NetplayState::Running) {

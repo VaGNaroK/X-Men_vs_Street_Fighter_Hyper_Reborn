@@ -49,6 +49,7 @@ class OnlinePlayer:
     accept: int = 1      # 1 = accepting Arcade challenges
     status: int = 0      # 0 = Lobby/Free, 1 = Arcade (Accepting), 2 = In Match
     p2p_port: int = 0
+    p2p_addr: Optional[Tuple[str, int]] = None  # Exact NAT-mapped public (ip, port) from P2P_PROBE
     last_seen: float = field(default_factory=time.monotonic)
     is_bot: bool = False
     bot_ping: int = 0
@@ -198,6 +199,14 @@ class LobbyServer:
             })
             return
 
+        if mtype == "P2P_PROBE":
+            pid = str(msg.get("pid", "")).upper()
+            if pid in self.online:
+                self.online[pid].p2p_addr = addr
+                self.online[pid].p2p_port = addr[1]
+            self._send(addr, {"t": "P2P_OK", "pub_ip": addr[0], "pub_port": addr[1]})
+            return
+
         if mtype == "LIST":
             pid = str(msg.get("pid", "")).upper()
             if pid in self.online:
@@ -264,15 +273,19 @@ class LobbyServer:
             if p2p_port > 0:
                 target.p2p_port = p2p_port
             delay = pending[2]
-            chal_port = challenger.p2p_port if challenger.p2p_port > 0 else challenger.addr[1]
-            tgt_port = target.p2p_port if target.p2p_port > 0 else target.addr[1]
+            chal_ip, chal_port = challenger.p2p_addr if challenger.p2p_addr else (
+                challenger.addr[0], challenger.p2p_port if challenger.p2p_port > 0 else challenger.addr[1]
+            )
+            tgt_ip, tgt_port = target.p2p_addr if target.p2p_addr else (
+                target.addr[0], target.p2p_port if target.p2p_port > 0 else target.addr[1]
+            )
             challenger.status = 2
             target.status = 2
             # Challenger = Host (role 0, P1), Accepter = Guest (role 1, P2)
             self._send(challenger.addr, {
                 "t": "MATCH_START",
                 "role": 0,
-                "peer_ip": target.addr[0],
+                "peer_ip": tgt_ip,
                 "peer_port": tgt_port,
                 "peer_pid": target.pid,
                 "peer_nick": target.nick,
@@ -282,7 +295,7 @@ class LobbyServer:
             self._send(target.addr, {
                 "t": "MATCH_START",
                 "role": 1,
-                "peer_ip": challenger.addr[0],
+                "peer_ip": chal_ip,
                 "peer_port": chal_port,
                 "peer_pid": challenger.pid,
                 "peer_nick": challenger.nick,

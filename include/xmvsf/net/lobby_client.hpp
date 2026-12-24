@@ -89,6 +89,12 @@ public:
     /// Consumes a ready `MATCH_START` event (once) when both peers accepted.
     [[nodiscard]] std::optional<LobbyMatchStart> consume_match_start();
 
+    /// Transfers ownership of the NAT-probed P2P UDP socket for `NetplaySession::start_punched()`.
+    [[nodiscard]] UdpSocket take_p2p_socket() noexcept;
+
+    /// Ensures a fresh P2P socket is bound & NAT-probed (called after a P2P match ends).
+    void ensure_p2p_socket(u64 now_ms);
+
     [[nodiscard]] bool is_connected() const noexcept { return sock_.is_open() && server_addr_.valid(); }
     [[nodiscard]] bool is_registered() const noexcept { return registered_; }
     [[nodiscard]] bool nick_in_use_error() const noexcept { return nick_in_use_; }
@@ -96,14 +102,17 @@ public:
     [[nodiscard]] const std::vector<LobbyPlayerInfo>& players() const noexcept { return players_; }
     [[nodiscard]] const std::optional<IncomingChallenge>& incoming_challenge() const noexcept { return incoming_; }
     [[nodiscard]] u16 bound_port() const noexcept { return sock_.local_port(); }
+    [[nodiscard]] u16 p2p_local_port() const noexcept { return p2p_sock_.local_port(); }
 
 private:
     void send_json(const std::string& json, u64 now_ms);
     void send_register(u64 now_ms);
     void send_list(u64 now_ms);
+    void send_p2p_probe(u64 now_ms);
     void handle_json(const std::string& msg, u64 now_ms);
 
     UdpSocket sock_;
+    UdpSocket p2p_sock_;
     NetAddress server_addr_;
     PlayerIdentity identity_;
     u8 team_mode_ = 1u;
@@ -115,6 +124,7 @@ private:
     bool nick_in_use_ = false;
     u64 last_reg_tx_ms_ = 0u;
     u64 last_list_tx_ms_ = 0u;
+    u64 last_p2p_probe_ms_ = 0u;
     u32 lobby_rtt_ms_ = 0u;
     std::string status_msg_;
 

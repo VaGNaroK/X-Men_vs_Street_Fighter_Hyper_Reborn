@@ -1233,12 +1233,8 @@ int main(int argc, char** argv) {
                             const bool acc_now = bus.input().p1.start;
                             const bool dec_now = bus.input().p1.coin;
                             if (acc_now && !prev_chal_accept) {
-                                // Pre-bind a local UDP port for direct P2P hole punching
-                                net::UdpSocket pre_sock;
-                                (void)pre_sock.bind(0u);
-                                const u16 p2p_p = pre_sock.local_port();
-                                pre_sock.close();
-                                lobby_client.accept_challenge(p2p_p, now_ms);
+                                lobby_client.ensure_p2p_socket(now_ms);
+                                lobby_client.accept_challenge(lobby_client.p2p_local_port(), now_ms);
                             } else if (dec_now && !prev_chal_decline) {
                                 lobby_client.decline_challenge(now_ms);
                             }
@@ -1266,7 +1262,12 @@ int main(int argc, char** argv) {
 
                             auto ncfg = make_netplay_cfg();
                             ncfg.input_delay = ms->input_delay;
-                            if (ms->is_host) {
+                            // Hand off the exact NAT-probed UDP socket so home routers keep
+                            // the symmetric pinhole open between both real-internet peers!
+                            auto p2p_sock = lobby_client.take_p2p_socket();
+                            if (p2p_sock.is_open()) {
+                                (void)netplay_sess.start_punched(std::move(p2p_sock), ms->peer_addr, ms->is_host, ncfg);
+                            } else if (ms->is_host) {
                                 (void)netplay_sess.start_host(0u, ncfg);
                             } else {
                                 (void)netplay_sess.start_connect(ms->peer_addr, 0u, ncfg);

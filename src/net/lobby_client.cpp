@@ -63,16 +63,21 @@ bool LobbyClient::connect(
     team_mode_ = team_mode;
     accept_challenges_ = accept_challenges;
     status_ = status;
-    p2p_port_ = p2p_port;
+    (void)p2p_sock_.bind(p2p_port);
+    p2p_port_ = p2p_sock_.local_port();
     registered_ = false;
     nick_in_use_ = false;
+    last_p2p_probe_ms_ = 0u;
     status_msg_ = "CONNECTING LOBBY...";
-    send_register(monotonic_time_ms());
+    const u64 now = monotonic_time_ms();
+    send_register(now);
+    send_p2p_probe(now);
     return true;
 }
 
 void LobbyClient::disconnect() noexcept {
     sock_.close();
+    p2p_sock_.close();
     server_addr_ = NetAddress{};
     registered_ = false;
     nick_in_use_ = false;
@@ -80,6 +85,28 @@ void LobbyClient::disconnect() noexcept {
     incoming_.reset();
     match_start_.reset();
     status_msg_.clear();
+}
+
+UdpSocket LobbyClient::take_p2p_socket() noexcept {
+    return std::move(p2p_sock_);
+}
+
+void LobbyClient::ensure_p2p_socket(u64 now_ms) {
+    if (!p2p_sock_.is_open() && is_connected()) {
+        if (p2p_sock_.bind(0u)) {
+            p2p_port_ = p2p_sock_.local_port();
+            send_p2p_probe(now_ms);
+        }
+    }
+}
+
+void LobbyClient::send_p2p_probe(u64 now_ms) {
+    if (!p2p_sock_.is_open() || !server_addr_.valid()) return;
+    const std::string probe = "{\"t\":\"P2P_PROBE\",\"pid\":\"" + json_escape(identity_.player_id_hex) + "\"}";
+    const auto bytes = std::span<const u8>(
+        reinterpret_cast<const u8*>(probe.data()), probe.size());
+    (void)p2p_sock_.send_to(server_addr_, bytes, now_ms);
+    last_p2p_probe_ms_ = now_ms;
 }
 
 void LobbyClient::set_presence(u8 team_mode, bool accept_challenges, LobbyPlayerStatus status, u16 p2p_port) noexcept {
@@ -185,6 +212,7 @@ void LobbyClient::handle_json(const std::string& msg, u64 now_ms) {
         registered_ = true;
         nick_in_use_ = false;
         status_msg_ = "ONLINE AS " + identity_.nickname + " [" + identity_.country + "]";
+        send_p2p_probe(now_ms);
         send_list(now_ms);
         return;
     }
@@ -281,6 +309,16 @@ void LobbyClient::poll(u64 now_ms) {
         if (n == 0u) break;
         std::string msg(reinterpret_cast<const char*>(buf.data()), n);
         handle_json(msg, now_ms);
+    }
+
+    // Drain any P2P_OK replies on the NAT-probed P2P socket
+    if (p2p_sock_.is_open()) {
+        for (int guard = 0; guard < 8; ++guard) {
+            if (p2p_sock_.recv_from(buf, src) == 0u) break;
+        }
+        if (registered_ && (now_ms - last_p2p_probe_ms_) >= 15000u) {
+            send_p2p_probe(now_ms);
+        }
     }
 
     if (incoming_.has_value() && now_ms >= incoming_->expires_at_ms) {
