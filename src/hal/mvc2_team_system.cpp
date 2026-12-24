@@ -1,6 +1,7 @@
 #include "xmvsf/hal/mvc2_team_system.hpp"
 #include "xmvsf/debug/machine_trace.hpp"
 #include "xmvsf/hal/arcade_text.hpp"
+#include "xmvsf/hal/custom_palette.hpp"
 #include "xmvsf/hal/ppu_regs.hpp"
 #include "xmvsf/hal/xmvsf_ram_map.hpp"
 
@@ -2653,7 +2654,8 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     int height,
     std::vector<u16>& fb,
     std::span<Rgba8, kCps2PaletteColors> live_pal,
-    std::span<const u8> obj_mask) const noexcept {
+    std::span<const u8> obj_mask,
+    const CustomPaletteSystem* custom_palette) const noexcept {
     const bool in_stage_map =
         (bus.read16(kAddrGameMode) == 0x0004u) &&
         (bus.read16(kAddrSelectSubPhase) == 2u) &&
@@ -2662,6 +2664,9 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         (bus.read16(kAddrPartnerBase[0] + kOffCharId2) != kCharApocalypse) &&
         (bus.read16(kAddrPointBase[1] + kOffCharId2) != kCharApocalypse) &&
         (bus.read16(kAddrPartnerBase[1] + kOffCharId2) != kCharApocalypse);
+    if (!in_stage_map) {
+        stage_map_anim_tick_ = 0u;
+    }
     if (mode_ != TeamMode::Mvc2_3v3 || (state_.in_battle == 0u && state_.in_char_select == 0u && !in_stage_map) || gfx_4bpp.empty()) return;
     if (width < kCps2NativeWidth || height < kCps2NativeHeight) return;
     const std::size_t expected_px = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
@@ -3146,13 +3151,12 @@ void Mvc2TeamSystem::render_native_3v3_hud(
 
     // ------------------------------------------------------------------------
     // Stage Presentation Map (1P Arcade / 2P Versus, mode=4, sub=2, loop=2):
-    // Keep ALL 3 standing fighters visible on BOTH sides (P1 left, P2/CPU right)!
-    // - Human team: reuses captured `pick3_snap_` (preserving custom colors & Shadow),
-    //   or decodes Bank 0 standing idle pose from ROM if continuing into Stage 2+.
-    // - CPU team: decodes Bank 0 standing idle pose of the exact deterministic 3rd
-    //   fighter (`pick_distinct_fallback_char`) that appears on VS & enters Battle!
+    // Render the 3rd fighter on BOTH sides playing Capcom's authentic animated
+    // presentation pose (Bank 0x32, Seq 0x06 — verified recomp_part_31.cpp 04B49A)
+    // with exact custom C3..C6 / Shadow / P1/P2 colors & live CRAM fade sync!
     // ------------------------------------------------------------------------
     if (in_stage_map) {
+        if (stage_map_anim_tick_ < 60000u) ++stage_map_anim_tick_;
         constexpr u8 kPalStageMapBase = 232u; // 232..233 = P1 3rd, 234..235 = P2 3rd
         const auto vram = bus.vram();
         const u32 pal_vram_base = bus.ppu().palette_vram_offset();
@@ -3173,18 +3177,45 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             return any_nz ? max_b : 0x0Fu;
         };
 
-        auto draw_rom_standing_idle = [&](int team, u16 cid, u8 alt_color, u8 is_shadow,
-                                          int foot_x, int foot_y, bool flip_x, u8 bright) noexcept {
+        auto draw_rom_presentation_pose = [&](int team, u16 cid, u8 alt_color, u8 is_shadow,
+                                              int foot_x, int foot_y, bool flip_x, u8 bright) noexcept {
             if (cid > 0x0024u || (cid & 1u) != 0u) return;
             const u32 root = bus.read32(kRomTblAnimFrames + static_cast<u32>(cid) * 2u);
             if (root < 0x00010000u || root >= 0x0037FF00u) return;
-            const i32 bank_s = static_cast<i32>(root) + static_cast<i32>(static_cast<i16>(bus.read16(root)));
-            if (bank_s < 0x00010000 || bank_s >= 0x0037FF00) return;
-            const u32 bank = static_cast<u32>(bank_s);
-            const u32 seq = bank + static_cast<u32>(bus.read16(bank));
-            if (seq < 0x00010000u || seq + 8u >= 0x0037FF00u) return;
-            const u32 spr = bus.read32(seq + 4u);
-            if (spr < 0x00010000u || spr + 12u >= 0x0037FF00u) return;
+
+            // Resolve Bank 0x32, Seq 0x06 (Capcom's Select/Stage-Map presentation animation!)
+            // and advance keyframes using Capcom's exact per-keyframe durations until the final hold frame.
+            u32 spr = 0u;
+            const i32 bank32_s = static_cast<i32>(root) + static_cast<i32>(static_cast<i16>(bus.read16(root + 0x32u)));
+            if (bank32_s >= 0x00010000 && bank32_s < 0x0037FF00) {
+                const u32 bank32 = static_cast<u32>(bank32_s);
+                const u32 seq = bank32 + static_cast<u32>(bus.read16(bank32 + 0x06u));
+                if (seq >= 0x00010000u && seq + 16u < 0x0037FF00u) {
+                    u32 acc_ticks = 0u;
+                    const u32 target_tick = static_cast<u32>(stage_map_anim_tick_);
+                    for (u32 k = 0u; k < 24u; ++k) {
+                        const u32 kf = seq + k * 16u;
+                        if (kf + 8u >= 0x0037FF00u) break;
+                        const u16 dur = bus.read16(kf + 2u);
+                        const u32 cand_spr = bus.read32(kf + 4u);
+                        if (cand_spr < 0x00010000u || cand_spr + 12u >= 0x0037FF00u) break;
+                        spr = cand_spr;
+                        if ((dur & 0x8000u) != 0u || dur == 0u) break; // Final pose hold!
+                        acc_ticks += static_cast<u32>(dur);
+                        if (target_tick < acc_ticks) break;
+                    }
+                }
+            }
+            // Fallback to Bank 0x00 standing idle if Bank 0x32 wasn't available
+            if (spr == 0u) {
+                const i32 bank_s = static_cast<i32>(root) + static_cast<i32>(static_cast<i16>(bus.read16(root)));
+                if (bank_s < 0x00010000 || bank_s >= 0x0037FF00) return;
+                const u32 bank = static_cast<u32>(bank_s);
+                const u32 seq = bank + static_cast<u32>(bus.read16(bank));
+                if (seq < 0x00010000u || seq + 8u >= 0x0037FF00u) return;
+                spr = bus.read32(seq + 4u);
+                if (spr < 0x00010000u || spr + 12u >= 0x0037FF00u) return;
+            }
 
             const int cnt = std::min<int>(40, static_cast<int>(bus.read16(spr + 4u)) + 1);
             const u32 pos_ptr = bus.read32(spr + 6u);
@@ -3213,6 +3244,10 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                     }
                     live_pal[static_cast<std::size_t>(dst_pal0 + subp) * 16u + c] = col;
                 }
+            }
+            // Apply player's chosen custom color (C3..C6: BROWN/NOIR/VIOLET/SILVER) cleanly!
+            if (custom_palette != nullptr && is_shadow == 0u) {
+                custom_palette->apply_host_palette(bus, dst_pal0, cid, team, bright, live_pal);
             }
 
             int cx = 0;
@@ -3275,6 +3310,9 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             }
         };
 
+        const u16 p1_hw0 = bus.read16(kAddrPointBase[0] + kOffCharId2);
+        const u16 p1_hw1 = bus.read16(kAddrPartnerBase[0] + kOffCharId2);
+        u16 p1_c2_resolved = pick_distinct_fallback_char(p1_hw0, p1_hw1, 0);
         for (int t = 0; t < 2; ++t) {
             const std::size_t ti = static_cast<std::size_t>(t);
             const auto& tm = state_.teams[ti];
@@ -3284,8 +3322,9 @@ void Mvc2TeamSystem::render_native_3v3_hud(
 
             // Resolve 3rd fighter identically to VS screen & Battle
             u16 c2 = pick_distinct_fallback_char(hw_c0, hw_c1, t);
-            u8 alt2 = static_cast<u8>(t);
+            u8 alt2 = 0u;
             u8 shd2 = 0u;
+            bool human_picked = false;
             if (tm.pick3_stage == 3u) {
                 static constexpr std::array<std::size_t, 3> kSearchOrder = {2u, 1u, 0u};
                 for (const std::size_t idx : kSearchOrder) {
@@ -3294,68 +3333,21 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                         c2 = cand.char_id;
                         alt2 = cand.alt_color;
                         shd2 = cand.is_shadow;
+                        human_picked = true;
                         break;
                     }
                 }
             }
-
-            const auto& snap = pick3_snap_[ti];
-            if (snap.valid && snap.sprite_count > 0u && snap.char_id == c2) {
-                // Draw captured standing snapshot (preserves custom C3..C6 colors & Shadow!)
-                const u8 dst_pal0 = static_cast<u8>(kPalStageMapBase + static_cast<u8>(t * 2));
-                for (u32 subp = 0u; subp < 2u; ++subp) {
-                    for (u32 c = 0u; c < 16u; ++c) {
-                        Rgba8 col = snap.pals[subp][c];
-                        if (bright < 0x0Fu && c != 15u) {
-                            col.r = static_cast<u8>((static_cast<u32>(col.r) * bright) / 15u);
-                            col.g = static_cast<u8>((static_cast<u32>(col.g) * bright) / 15u);
-                            col.b = static_cast<u8>((static_cast<u32>(col.b) * bright) / 15u);
-                        }
-                        live_pal[static_cast<std::size_t>(dst_pal0 + subp) * 16u + c] = col;
-                    }
-                }
-                const int dx_off = (t == 0) ? +26 : -26;
-                const int dy_off = -4;
-                for (u8 si = 0u; si < snap.sprite_count; ++si) {
-                    const auto& sp = snap.sprites[si];
-                    const u8 pal_out = static_cast<u8>(dst_pal0 + sp.pal_rel);
-                    for (int ty = 0; ty < static_cast<int>(sp.ny); ++ty) {
-                        const int sy = static_cast<int>(sp.y) + dy_off + ty * 16;
-                        if (sy >= height || sy + 16 <= 0) continue;
-                        const int trow = sp.flip_y ? (static_cast<int>(sp.ny) - 1 - ty) : ty;
-                        for (int tx = 0; tx < static_cast<int>(sp.nx); ++tx) {
-                            const int sx = static_cast<int>(sp.x) + dx_off + tx * 16;
-                            if (sx >= width || sx + 16 <= 0) continue;
-                            const int tcol = sp.flip_x ? (static_cast<int>(sp.nx) - 1 - tx) : tx;
-                            const u32 tcode = (sp.code & ~0x0Fu) + ((sp.code + static_cast<u32>(tcol)) & 0x0Fu) +
-                                              static_cast<u32>(trow) * 0x10u;
-                            for (int py = 0; py < 16; ++py) {
-                                const int dy_px = sy + py;
-                                if (dy_px < 20 || dy_px >= height) continue;
-                                const int src_y = sp.flip_y ? (15 - py) : py;
-                                const std::size_t row_off = static_cast<std::size_t>(dy_px) * static_cast<std::size_t>(width);
-                                for (int px = 0; px < 16; ++px) {
-                                    const int dx_px = sx + px;
-                                    if (dx_px < 0 || dx_px >= width) continue;
-                                    const int src_x = sp.flip_x ? (15 - px) : px;
-                                    const u8 cidx = sample_tile_px(tcode, src_x, src_y);
-                                    if (cidx == 15u) continue;
-                                    const std::size_t pidx = row_off + static_cast<std::size_t>(dx_px);
-                                    const u8 ep = static_cast<u8>((fb[pidx] >> 8u) & 0xFFu);
-                                    const u8 ec = static_cast<u8>(fb[pidx] & 0x0Fu);
-                                    if (ec != 15u && dy_px >= 206 && ep <= 3u) continue;
-                                    fb[pidx] = static_cast<u16>((static_cast<u16>(pal_out) << 8u) | cidx);
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                // CPU team (or Stage 2+ continuation): render Bank 0 standing idle sprite from ROM!
-                const int foot_x = (t == 0) ? (ox + 84) : (ox + kCps2NativeWidth - 84);
-                const int foot_y = 204;
-                draw_rom_standing_idle(t, c2, alt2, shd2, foot_x, foot_y, (t == 1), bright);
+            if (t == 0) {
+                p1_c2_resolved = c2;
+            } else if (!human_picked) {
+                // CPU 3rd fighter uses authentic P1 color unless mirror-matching P1's team!
+                alt2 = (c2 == p1_hw0 || c2 == p1_hw1 || c2 == p1_c2_resolved) ? 1u : 0u;
             }
+
+            const int foot_x = (t == 0) ? (ox + 76) : (ox + kCps2NativeWidth - 76);
+            const int foot_y = 206;
+            draw_rom_presentation_pose(t, c2, alt2, shd2, foot_x, foot_y, (t == 1), bright);
         }
         return;
     }

@@ -722,6 +722,66 @@ u8 CustomPaletteSystem::color_for(int team, u16 char_id) const noexcept {
     return state_.team_char_color[static_cast<std::size_t>(team & 1)][char_id_to_slot(char_id)];
 }
 
+void CustomPaletteSystem::apply_host_palette(
+    const MemoryBus& bus,
+    u32 host_pal_slot,
+    u16 char_id,
+    int team,
+    u8 bright,
+    std::span<Rgba8, kCps2PaletteColors> live_pal) const noexcept {
+    if (!enabled_) return;
+    const u8 color_idx = color_for(team, char_id);
+    if (color_idx < 2u || color_idx >= kColorCount) return;
+
+    const std::size_t cslot = char_id_to_slot(char_id);
+    const std::size_t extra_idx = static_cast<std::size_t>(color_idx - 2u);
+    const std::size_t color_base = static_cast<std::size_t>(host_pal_slot) * 16u;
+    if (color_base + 16u > live_pal.size()) return;
+
+    const u16 brightness = static_cast<u16>(static_cast<u16>(bright & 0x0Fu) << 12u);
+    const auto& user_ov = user_overrides_[cslot][extra_idx];
+    if (user_ov.valid) {
+        for (u32 c = 0u; c < 15u; ++c) {
+            live_pal[color_base + c] = decode_cps2_color(static_cast<u16>(brightness | user_ov.rgb12[c]), false);
+        }
+        return;
+    }
+
+    const ThemeSpec& th = kCharThemes[cslot][extra_idx];
+    const CharClothMasks& cm = kCharClothMasks[cslot];
+    constexpr u32 kRomPalPtrTable = 0x001145A8u;
+    constexpr u32 kRomLimit       = 0x00380000u;
+    const u32 p1_rom_base = bus.read32(kRomPalPtrTable + static_cast<u32>(char_id) * 2u);
+    const bool has_rom_p1 = (p1_rom_base >= 0x00010000u && p1_rom_base < kRomLimit - 30u);
+
+    for (u32 c = 0u; c < 15u; ++c) {
+        const u16 bit = static_cast<u16>(1u << c);
+        const bool is_pri = (cm.primary_mask & bit) != 0u;
+        const bool is_sec = (cm.secondary_mask & bit) != 0u;
+        if (!is_pri && !is_sec) {
+            if (has_rom_p1) {
+                const u16 p1_rgb12 = static_cast<u16>(bus.read16(p1_rom_base + c * 2u) & 0x0FFFu);
+                live_pal[color_base + c] = decode_cps2_color(static_cast<u16>(brightness | p1_rgb12), false);
+            }
+            continue;
+        }
+        const Rgba8 src = has_rom_p1
+            ? decode_cps2_color(static_cast<u16>(0xF000u | (bus.read16(p1_rom_base + c * 2u) & 0x0FFFu)), false)
+            : live_pal[color_base + c];
+        if (src.r == 0u && src.g == 0u && src.b == 0u && cm.base_v_boost <= 1.05f) {
+            live_pal[color_base + c] = src;
+            continue;
+        }
+        const Rgba8 remapped = remap_cloth_pixel(src, is_sec ? th.secondary : th.primary, cm.base_v_boost);
+        if (brightness != 0xF000u) {
+            const u16 remapped_rgb12 = rgb8_to_cps2_rgb12(remapped.r, remapped.g, remapped.b);
+            live_pal[color_base + c] = decode_cps2_color(static_cast<u16>(brightness | remapped_rgb12), false);
+        } else {
+            live_pal[color_base + c] = remapped;
+        }
+    }
+}
+
 const char* CustomPaletteSystem::theme_name(u16 char_id, u8 color_idx) noexcept {
     if (color_idx == 0u) return "P1";
     if (color_idx == 1u) return "P2";

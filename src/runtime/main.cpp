@@ -989,7 +989,7 @@ int main(int argc, char** argv) {
                             secret_roster.apply_palette_overrides(bus, live_pal);
                             parry_sys.apply_palette_overrides(bus, live_pal);
                             secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
-                            mvc2_team.render_native_3v3_hud(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal, renderer.prio_buffer());
+                            mvc2_team.render_native_3v3_hud(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal, renderer.prio_buffer(), &custom_palette);
                             video.upload_palette(live_pal);
                             video.upload_indexed_frame(fb, logical_w, logical_h);
                             menu.set_toast(hal::ui_toast_label(rt_cfg.language, hal::UiToast::SettingsSaved));
@@ -1022,7 +1022,7 @@ int main(int argc, char** argv) {
                                 secret_roster.apply_palette_overrides(bus, live_pal);
                                 parry_sys.apply_palette_overrides(bus, live_pal);
                                 secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
-                                mvc2_team.render_native_3v3_hud(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal, renderer.prio_buffer());
+                                mvc2_team.render_native_3v3_hud(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal, renderer.prio_buffer(), &custom_palette);
                                 video.upload_palette(live_pal);
                                 video.upload_indexed_frame(fb, logical_w, logical_h);
                                 menu.set_toast(std::string(hal::ui_toast_label(rt_cfg.language, hal::UiToast::LoadedFrame)) + std::to_string(frame));
@@ -1289,7 +1289,7 @@ int main(int argc, char** argv) {
                         secret_roster.apply_palette_overrides(bus, live_pal);
                         parry_sys.apply_palette_overrides(bus, live_pal);
                         secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
-                        mvc2_team.render_native_3v3_hud(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal, renderer.prio_buffer());
+                        mvc2_team.render_native_3v3_hud(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal, renderer.prio_buffer(), &custom_palette);
                         video.upload_palette(live_pal);
                         video.upload_indexed_frame(fb, logical_w, logical_h);
                     }

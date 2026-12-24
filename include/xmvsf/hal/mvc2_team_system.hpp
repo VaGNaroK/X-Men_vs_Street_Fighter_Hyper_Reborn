@@ -10,6 +10,8 @@
 
 namespace xmvsf::hal {
 
+class CustomPaletteSystem;
+
 /// Team Battle mode selectable in Pause Menu / INI config.
 enum class TeamMode : u8 {
     Arcade2v2 = 0, // Pure Arcade XMVSF (2v2 Tag)
@@ -162,7 +164,8 @@ public:
         int height,
         std::vector<u16>& fb,
         std::span<Rgba8, kCps2PaletteColors> live_pal,
-        std::span<const u8> obj_mask = {}) const noexcept;
+        std::span<const u8> obj_mask = {},
+        const CustomPaletteSystem* custom_palette = nullptr) const noexcept;
 
     /// Helper: returns short uppercase arcade name for any XMVSF doubled character ID (`$52`).
     [[nodiscard]] static const char* char_short_name(u16 char_id2, bool is_shadow = false) noexcept;
@@ -258,6 +261,7 @@ private:
     Snapshot state_{};
     mutable std::array<SelectStandingSnap, 2> pick2_snap_{};
     mutable std::array<SelectStandingSnap, 2> pick3_snap_{};
+    mutable u16 stage_map_anim_tick_ = 0u;
 };
 
 /// Happy Birthday (FR-005) collision matrix bridge.

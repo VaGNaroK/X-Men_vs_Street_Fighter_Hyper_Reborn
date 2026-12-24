@@ -79,6 +79,17 @@ public:
         const MemoryBus& bus,
         std::span<Rgba8, kCps2PaletteColors> live_pal) const noexcept;
 
+    /// Applies `(team, char_id)`'s custom C3..C6 color directly to an arbitrary host LUT slot
+    /// (e.g. `live_pal[232]` / `live_pal[234]` for the 3rd fighter on the Stage Presentation Map)
+    /// using Capcom's official P1 ROM palette + `bright` (0..15) fade level.
+    void apply_host_palette(
+        const MemoryBus& bus,
+        u32 host_pal_slot,
+        u16 char_id,
+        int team,
+        u8 bright,
+        std::span<Rgba8, kCps2PaletteColors> live_pal) const noexcept;
+
     /// True when a compact `C1..C6` Spec 022 color badge should be drawn on Character Select.
     [[nodiscard]] bool needs_overlay() const noexcept;
 
