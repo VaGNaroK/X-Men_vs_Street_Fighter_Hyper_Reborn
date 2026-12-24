@@ -4378,10 +4378,11 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
         }
     };
 
-    // 3-tier pyramid cascade from top-center down to bottom-outer edges:
-    // Slot 0 (Point) top-inner (+56), Slot 1 (Assist 1) mid-stepped (+28), Slot 2 (Assist 2) bottom-outer (-10)!
+    // 3-tier VS cascade:
+    // Slot 0 (Point) flush to Capcom's original screen edges (0) so back-edge artwork crops stay hidden;
+    // Slot 1 (Assist 1) mid-stepped (+28), Slot 2 (Assist 2) bottom-outer (-10)!
     static constexpr std::array<int, 3> kSlotY        = {-4, 62, 134};
-    static constexpr std::array<int, 3> kSlotInwardPx = {56, 28, -10};
+    static constexpr std::array<int, 3> kSlotInwardPx = {0, 28, -10};
     static constexpr int kSlideTotalFrames            = 14;
     static constexpr int kSlideDistancePx             = 170;
 
