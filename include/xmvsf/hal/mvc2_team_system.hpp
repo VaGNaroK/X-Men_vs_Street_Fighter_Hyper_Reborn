@@ -107,6 +107,7 @@ public:
         u8 in_battle = 0u;
         u8 battle_initialized = 0u;
         u8 vs_screen_frames = 0u; // Deterministic frame counter on 3v3 VS / Loading screen
+        u8 stage_map_extended = 0u; // Preserves original Capcom Stage Map duration after instant P2 sync
     };
 
     Mvc2TeamSystem() = default;

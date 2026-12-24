@@ -2214,14 +2214,24 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
         state_.in_char_select = (sub_phase == 2u && loop_st == 0u) ? 1u : 0u;
         if (state_.in_char_select != 0u) {
             state_.vs_screen_frames = 0u;
+            state_.stage_map_extended = 0u;
             handle_char_select_pre(bus);
         } else if (sub_phase == 2u && loop_st == 2u) {
             state_.vs_screen_frames = 0u;
             const u16 stage_sub = bus.read16(0x00FF5148u); // $8(A6): 0=init, 2=30f wait, 4=32f wait, 6=reveal+hold
             // Skip Capcom's 30f+32f delay before revealing CPU P2 ($8=2,4 -> $12(A6)=0) so
-            // BOTH teams (all 6 fighters: 3 left + 3 right) appear & animate on the EXACT same frame!
-            if (stage_sub == 2u || stage_sub == 4u) {
+            // BOTH teams (all 6 fighters: 3 left + 3 right) appear & animate on the EXACT same frame,
+            // then add the 61 skipped frames to $12(A6) on $8==6 so the Stage Map screen keeps
+            // the EXACT original Capcom duration (95f / ~1.59s on Stage 1, 155f when $1(A6)!=0).
+            if (stage_sub == 0u) {
+                state_.stage_map_extended = 0u;
+            } else if (stage_sub == 2u || stage_sub == 4u) {
                 bus.write16(0x00FF5152u, 0u);
+                state_.stage_map_extended = 0u;
+            } else if (stage_sub == 6u && state_.stage_map_extended == 0u) {
+                const u16 cur_hold = bus.read16(0x00FF5152u);
+                bus.write16(0x00FF5152u, static_cast<u16>(cur_hold + 61u));
+                state_.stage_map_extended = 1u;
             }
             if (stage_sub == 4u) {
                 u32 node = bus.read32(0x00FFDF00u);
@@ -2236,17 +2246,20 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
                 }
             }
         } else if (sub_phase == 2u && loop_st >= 4u) {
+            state_.stage_map_extended = 0u;
             if (state_.vs_screen_frames < 255u) {
                 ++state_.vs_screen_frames;
             }
         } else {
             state_.vs_screen_frames = 0u;
+            state_.stage_map_extended = 0u;
         }
         return;
     }
 
     state_.in_char_select = 0u;
     state_.vs_screen_frames = 0u;
+    state_.stage_map_extended = 0u;
 
     const u8 round_state = bus.read8(kAddrRoundState);
     if (game_mode == 0x0008u && round_state == 0x08u) {
