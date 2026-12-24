@@ -108,10 +108,10 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
         {"VIOLET", {278.0f, 0.72f, 0.66f}, {278.0f, 0.72f, 0.66f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}},
     }},
-    // 0x06: Rogue
+    // 0x06: Rogue (NOIR keeps original Capcom yellow suit & tan jacket [-1] with dark charcoal accents!)
     {{
         {"BROWN",  { 38.0f, 0.78f, 0.96f}, { 22.0f, 0.72f, 0.46f}},
-        {"NOIR",   { 38.0f, 0.78f, 0.96f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   { -1.0f, 0.00f, 1.00f}, {220.0f, 0.14f, 0.52f}},
         {"VIOLET", { 38.0f, 0.78f, 0.96f}, {278.0f, 0.82f, 0.60f}},
         {"SILVER", { 38.0f, 0.78f, 0.96f}, {215.0f, 0.12f, 0.88f}},
     }},
@@ -129,10 +129,10 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
         {"VIOLET", {278.0f, 0.76f, 0.84f}, {278.0f, 0.80f, 0.78f}},
         {"SILVER", {215.0f, 0.12f, 0.90f}, {215.0f, 0.12f, 0.86f}},
     }},
-    // 0x0C: Juggernaut
+    // 0x0C: Juggernaut (lift NOIR armor to 0.68 linear & tights to 0.54 so boots/back foot stay clearly defined!)
     {{
         {"BROWN",  { 26.0f, 0.76f, 0.66f}, { 20.0f, 0.78f, 0.46f}},
-        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.16f, 0.28f}},
+        {"NOIR",   {220.0f, 0.14f, 0.68f}, {220.0f, 0.14f, 0.54f}},
         {"VIOLET", {278.0f, 0.78f, 0.62f}, {278.0f, 0.85f, 0.48f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.14f, 0.68f}},
     }},
