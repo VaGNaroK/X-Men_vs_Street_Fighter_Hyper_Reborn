@@ -7,6 +7,7 @@
 #include "xmvsf/debug/flight_recorder.hpp"
 #include "xmvsf/hal/air_dash.hpp"
 #include "xmvsf/hal/combo_breaker.hpp"
+#include "xmvsf/hal/country_flags.hpp"
 #include "xmvsf/hal/custom_palette.hpp"
 #include "xmvsf/hal/input_manager.hpp"
 #include "xmvsf/hal/memory_bus.hpp"
@@ -26,7 +27,12 @@
 #include "xmvsf/m68k/decoder.hpp"
 #include "xmvsf/m68k/interpreter.hpp"
 #include "xmvsf/m68k/recompiler.hpp"
+#include "xmvsf/net/lobby_client.hpp"
+#include "xmvsf/net/netplay_session.hpp"
+#include "xmvsf/net/online_overlay.hpp"
+#include "xmvsf/net/player_identity.hpp"
 #include "xmvsf/net/rollback.hpp"
+#include "xmvsf/net/udp_transport.hpp"
 
 #include <array>
 #include <cassert>
@@ -4587,6 +4593,186 @@ int test_stage_select() {
     return 0;
 }
 
+int test_udp_netplay_and_lobby() {
+    // 1. Wire packet codec round-trip (HandshakeReq + InputFrame + malformed rejection)
+    {
+        net::NetPacket tx{};
+        tx.type = net::NetPacketType::HandshakeReq;
+        tx.session_id = 0x11223344u;
+        tx.handshake.rom_crc32 = 0xDEADBEEFu;
+        tx.handshake.rules_hash = net::compute_rules_hash(1u, true, true, 1u, 1u, 2u, 1u, 0xCAFEu);
+        tx.handshake.input_delay = 2u;
+        tx.handshake.player_id = 0xA7F391C24B08E21DULL;
+        net::copy_fixed_ascii(tx.handshake.nickname, "VAGNAROK");
+        net::copy_fixed_ascii(tx.handshake.country, "BR");
+
+        std::array<u8, 256> wire{};
+        const std::size_t n = net::encode_net_packet(tx, wire);
+        CHECK(n == 48u);
+
+        net::NetPacket rx{};
+        CHECK(net::decode_net_packet(std::span<const u8>(wire.data(), n), rx));
+        CHECK(rx.type == net::NetPacketType::HandshakeReq);
+        CHECK(rx.session_id == 0x11223344u);
+        CHECK(rx.handshake.rom_crc32 == 0xDEADBEEFu);
+        CHECK(rx.handshake.rules_hash == tx.handshake.rules_hash);
+        CHECK(rx.handshake.player_id == 0xA7F391C24B08E21DULL);
+        CHECK(std::string(rx.handshake.nickname.data()) == "VAGNAROK");
+        CHECK(std::string(rx.handshake.country.data()) == "BR");
+
+        wire[0] ^= 0xFFu; // Corrupt magic
+        CHECK(!net::decode_net_packet(std::span<const u8>(wire.data(), n), rx));
+
+        net::NetPacket inp{};
+        inp.type = net::NetPacketType::InputFrame;
+        inp.session_id = 0x55667788u;
+        inp.input.latest_frame = 120u;
+        inp.input.ack_frame = 118u;
+        inp.input.crc_frame = 60u;
+        inp.input.state_crc32 = 0xB6F324F5u;
+        inp.input.input_count = 3u;
+        inp.input.inputs[0] = 0x0011u;
+        inp.input.inputs[1] = 0x0022u;
+        inp.input.inputs[2] = 0x0033u;
+        const std::size_t n2 = net::encode_net_packet(inp, wire);
+        CHECK(n2 > 20u);
+        CHECK(net::decode_net_packet(std::span<const u8>(wire.data(), n2), rx));
+        CHECK(rx.input.latest_frame == 120u);
+        CHECK(rx.input.state_crc32 == 0xB6F324F5u);
+        CHECK(rx.input.input_count == 3u);
+        CHECK(rx.input.inputs[2] == 0x0033u);
+    }
+
+    // 2. Persistent PlayerIdentity generation, sanitization & reload
+    {
+        const std::filesystem::path tmp_id = std::filesystem::temp_directory_path() / "xmvsf_test_identity.ini";
+        std::error_code ec;
+        std::filesystem::remove(tmp_id, ec);
+
+        net::PlayerIdentity id1{};
+        CHECK(net::load_or_create_identity(tmp_id, id1));
+        CHECK(id1.player_id != 0u);
+        CHECK(id1.player_id_hex.size() == 16u);
+        CHECK(id1.auth_token_hex.size() == 32u);
+        id1.nickname = net::sanitize_nickname("vagnarok_br!", id1.player_id);
+        id1.country = net::sanitize_country_code("br");
+        CHECK(id1.nickname == "VAGNAROK_BR");
+        CHECK(id1.country == "BR");
+        CHECK(net::save_identity(tmp_id, id1));
+
+        net::PlayerIdentity id2{};
+        CHECK(net::load_or_create_identity(tmp_id, id2));
+        CHECK(id2.player_id == id1.player_id);
+        CHECK(id2.auth_token_hex == id1.auth_token_hex);
+        CHECK(id2.nickname == "VAGNAROK_BR");
+        CHECK(id2.country == "BR");
+        std::filesystem::remove(tmp_id, ec);
+    }
+
+    // 3. Pixel-art Country Flags (16x11) render distinct artwork per country
+    {
+        std::vector<u8> fb_br(32u * 32u * 4u, 0u);
+        std::vector<u8> fb_jp(32u * 32u * 4u, 0u);
+        hal::draw_country_flag_rgba(fb_br, 32, 32, 4, 4, "BR");
+        hal::draw_country_flag_rgba(fb_jp, 32, 32, 4, 4, "JP");
+        CHECK(fb_br != fb_jp);
+        CHECK(hal::find_country_index("BR") == 0);
+        CHECK(hal::find_country_index("JP") > 0);
+    }
+
+    // 4. Real localhost UDP Loopback Stress Test (60ms RTT + 3% packet loss, 180 frames -> 0 desyncs!)
+    {
+        net::NetplayConfig cfg_host{};
+        cfg_host.rom_crc32 = 0x12345678u;
+        cfg_host.rules_hash = net::compute_rules_hash(1u, true, true, 1u, 1u, 2u, 1u, 0u);
+        cfg_host.input_delay = 2u;
+        cfg_host.player_id = 0x1111222233334444ULL;
+        cfg_host.nickname = "HOST_BR";
+        cfg_host.country = "BR";
+        cfg_host.sim_rtt_ms = 60u;
+        cfg_host.sim_loss_pct = 3u;
+
+        net::NetplayConfig cfg_guest = cfg_host;
+        cfg_guest.player_id = 0x5555666677778888ULL;
+        cfg_guest.nickname = "GUEST_JP";
+        cfg_guest.country = "JP";
+
+        net::NetplaySession host;
+        net::NetplaySession guest;
+        CHECK(host.start_host(0u, cfg_host));
+        CHECK(host.local_port() != 0u);
+        CHECK(guest.start_connect(net::NetAddress{"127.0.0.1", host.local_port()}, 0u, cfg_guest));
+
+        // Deterministic synthetic simulation state for both peers
+        struct SimState { u32 acc = 0x10203040u; u64 f = 0u; };
+        SimState sh{}, sg{};
+        auto make_step = [](SimState& s) {
+            return [&](net::FrameInput fi, bool) {
+                s.acc = (s.acc * 1664525u + 1013904223u) ^
+                        (static_cast<u32>(fi.p1_bits) << 16u) ^ static_cast<u32>(fi.p2_bits);
+                ++s.f;
+            };
+        };
+        auto make_save = [](SimState& s) {
+            return [&](u64 frame) -> net::FullMachineState {
+                net::FullMachineState st{};
+                st.frame_number = frame;
+                st.cpu.pc = s.acc;
+                st.checksum_crc32 = net::compute_full_state_crc32(st);
+                return st;
+            };
+        };
+        auto make_load = [](SimState& s) {
+            return [&](const net::FullMachineState& st) -> bool {
+                s.acc = st.cpu.pc;
+                s.f = st.frame_number;
+                return true;
+            };
+        };
+
+        u64 sim_ms = 1000u;
+        for (int tick = 0; tick < 60 && (!host.is_running() || !guest.is_running()); ++tick) {
+            sim_ms += 17u;
+            host.poll(sim_ms);
+            guest.poll(sim_ms);
+        }
+        CHECK(host.is_running() && guest.is_running());
+        CHECK(host.stats().remote_nick == "GUEST_JP");
+        CHECK(host.stats().remote_country == "JP");
+        CHECK(guest.stats().remote_nick == "HOST_BR");
+        CHECK(guest.stats().remote_country == "BR");
+
+        for (int step = 0; step < 300 && (host.stats().current_frame < 180u || guest.stats().current_frame < 180u); ++step) {
+            sim_ms += 17u;
+            const u16 p1_in = static_cast<u16>((step % 7 == 0) ? net::input_bit::kLp : net::input_bit::kRight);
+            const u16 p2_in = static_cast<u16>((step % 5 == 0) ? net::input_bit::kHk : net::input_bit::kLeft);
+            if (host.stats().current_frame < 180u) {
+                (void)host.advance_frame(sim_ms, p1_in, make_step(sh), make_save(sh), make_load(sh));
+            } else {
+                host.poll(sim_ms);
+            }
+            if (guest.stats().current_frame < 180u) {
+                (void)guest.advance_frame(sim_ms, p2_in, make_step(sg), make_save(sg), make_load(sg));
+            } else {
+                guest.poll(sim_ms);
+            }
+        }
+        // Flush final packets so both peers finish any tail rollbacks
+        for (int tail = 0; tail < 20; ++tail) {
+            sim_ms += 17u;
+            host.poll(sim_ms);
+            guest.poll(sim_ms);
+        }
+        CHECK(host.stats().current_frame >= 180u);
+        CHECK(guest.stats().current_frame >= 180u);
+        CHECK(!host.stats().desync_detected);
+        CHECK(!guest.stats().desync_detected);
+        host.stop();
+        guest.stop();
+    }
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -4622,6 +4808,7 @@ int main() {
     if (test_gameplay_flight_recorder() != 0) return 1;
     if (test_custom_palette() != 0) return 1;
     if (test_stage_select() != 0) return 1;
+    if (test_udp_netplay_and_lobby() != 0) return 1;
     {
         // Guarded in-memory ROM data patch (e.g. Akuma LK Tatsumaki 0x0971C2: 0x10 -> 0x07)
         hal::MemoryBus b;

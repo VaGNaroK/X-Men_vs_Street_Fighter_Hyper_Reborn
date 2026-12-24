@@ -215,6 +215,10 @@ def build_runtime_command(
     air_dash_mode: str = "off",
     roll_mode: str = "",
     combo_breaker: str = "",
+    nickname: str = "",
+    country: str = "",
+    lobby_addr: str = "",
+    accept_challenges: bool = True,
 ) -> list[str]:
     """Construct argv for launching xmvsf_runtime."""
     cmd = [str(paths.runtime_bin), "--assets", str(paths.assets_dir)]
@@ -231,6 +235,15 @@ def build_runtime_command(
         cmd.extend(["--roll", roll_mode])
     if combo_breaker in ("on", "off"):
         cmd.extend(["--combo-breaker", combo_breaker])
+    nick_clean = "".join(ch for ch in nickname.strip().upper() if ch.isalnum() or ch in "_-")[:14]
+    if len(nick_clean) >= 3:
+        cmd.extend(["--nick", nick_clean])
+    cc_clean = "".join(ch for ch in country.strip().upper() if ch.isalpha())[:2]
+    if len(cc_clean) == 2:
+        cmd.extend(["--country", cc_clean])
+    if lobby_addr.strip():
+        cmd.extend(["--lobby", lobby_addr.strip()])
+        cmd.extend(["--accept-challenges", "on" if accept_challenges else "off"])
     return cmd
 
 
@@ -1156,6 +1169,52 @@ def launch_gui() -> int:
     combo_breaker_sw.select()
     combo_breaker_sw.pack(side="left")
 
+    # Online Identity & GGPO Lobby row (persistent Nickname -> unique player_id + Country Flag)
+    saved_nick = ""
+    saved_cc = "BR"
+    id_file = paths.assets_dir / "xmvsf_identity.ini"
+    if id_file.is_file():
+        try:
+            for line in id_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if "=" in line and not line.lstrip().startswith("#"):
+                    k, v = [p.strip() for p in line.split("=", 1)]
+                    if k == "nickname":
+                        saved_nick = v
+                    elif k == "country" and len(v) == 2:
+                        saved_cc = v.upper()
+        except Exception:
+            pass
+
+    online_row = ctk.CTkFrame(opt_card, fg_color="transparent")
+    online_row.pack(fill="x", padx=14, pady=(0, 8))
+    ctk.CTkLabel(online_row, text="Online Nick:", font=ctk.CTkFont(size=12, weight="bold"), text_color=GOLD).pack(side="left", padx=(0, 6))
+    nick_entry = ctk.CTkEntry(online_row, width=120, placeholder_text="SEU_NICK")
+    if saved_nick:
+        nick_entry.insert(0, saved_nick)
+    nick_entry.pack(side="left", padx=(0, 10))
+    ctk.CTkLabel(online_row, text="Pais:", font=ctk.CTkFont(size=12, weight="bold"), text_color=GOLD).pack(side="left", padx=(0, 4))
+    country_combo = ctk.CTkComboBox(
+        online_row,
+        width=74,
+        values=["BR", "AR", "CL", "CO", "PE", "UY", "MX", "US", "CA", "PT", "ES", "FR", "UK", "DE", "IT", "JP", "KR", "CN", "AU", "NL", "SE", "PL", "RU", "XX"],
+    )
+    country_combo.set(saved_cc)
+    country_combo.pack(side="left", padx=(0, 10))
+    ctk.CTkLabel(online_row, text="Lobby:", font=ctk.CTkFont(size=12, weight="bold"), text_color=GOLD).pack(side="left", padx=(0, 4))
+    lobby_entry = ctk.CTkEntry(online_row, width=130, placeholder_text="127.0.0.1:7777")
+    lobby_entry.pack(side="left", padx=(0, 10))
+    accept_chal_sw = ctk.CTkSwitch(
+        online_row,
+        text="Desafios Arcade",
+        font=ctk.CTkFont(size=11, weight="bold"),
+        text_color=FG,
+        progress_color=ACCENT,
+        button_color=FG,
+        fg_color="#24365E",
+    )
+    accept_chal_sw.select()
+    accept_chal_sw.pack(side="left")
+
     opt_row2 = ctk.CTkFrame(opt_card, fg_color="transparent")
     opt_row2.pack(fill="x", padx=14, pady=(0, 10))
     ctk.CTkLabel(
@@ -1388,6 +1447,10 @@ def launch_gui() -> int:
             air_dash_mode=ad_map.get(air_dash_seg.get(), "off"),
             roll_mode=rl_map.get(roll_seg.get(), "kof"),
             combo_breaker=("on" if combo_breaker_sw.get() else "off"),
+            nickname=nick_entry.get(),
+            country=country_combo.get(),
+            lobby_addr=lobby_entry.get(),
+            accept_challenges=bool(accept_chal_sw.get()),
         )
         busy = True
         refresh_status()

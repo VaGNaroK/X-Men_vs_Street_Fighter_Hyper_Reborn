@@ -286,6 +286,67 @@ class TestLauncherRomAndReady(unittest.TestCase):
             self.assertLessEqual(len(b_offline.url_body), launcher.MAX_GITHUB_URL_BODY_CHARS + 50)
             self.assertIn("runtime_new_seeds.txt", b_offline.url_body)
 
+    def test_online_lobby_nickname_reservation_and_launcher_flags(self) -> None:
+        import xmvsf_lobby_server as lobby_mod
+
+        with tempfile.TemporaryDirectory() as td:
+            reg_path = Path(td) / "lobby_registry.json"
+            srv = lobby_mod.LobbyServer("127.0.0.1", 0, registry_path=reg_path, demo_bots=True)
+
+            pid1 = "A7F391C24B08E21D"
+            tok1 = "0123456789ABCDEF0123456789ABCDEF"
+            pid2 = "BBBBCCCCDDDDEEEE"
+            tok2 = "FEDCBA9876543210FEDCBA9876543210"
+
+            # First registration reserves VAGNAROK for pid1 + tok1
+            ok, code = srv.register_player(pid1, tok1, "VAGNAROK", "BR")
+            self.assertTrue(ok)
+            self.assertEqual(code, "OK")
+
+            # Same owner re-login succeeds
+            ok2, _ = srv.register_player(pid1, tok1, "vagnarok", "BR")
+            self.assertTrue(ok2)
+
+            # Different player_id trying to steal the same nickname MUST be rejected!
+            ok_imp, code_imp = srv.register_player(pid2, tok2, "VAGNAROK", "US")
+            self.assertFalse(ok_imp)
+            self.assertEqual(code_imp, "NICK_IN_USE")
+
+            # Wrong auth_token with same player_id MUST be rejected!
+            ok_badtok, code_badtok = srv.register_player(pid1, tok2, "VAGNAROK", "BR")
+            self.assertFalse(ok_badtok)
+            self.assertEqual(code_badtok, "NICK_IN_USE")
+
+            # Owner can rename safely, freeing old nick
+            ok_ren, _ = srv.register_player(pid1, tok1, "VAGNA_PRO", "BR")
+            self.assertTrue(ok_ren)
+            ok_now_free, _ = srv.register_player(pid2, tok2, "VAGNAROK", "US")
+            self.assertTrue(ok_now_free)
+
+            # Launcher builds online CLI flags cleanly
+            p = launcher.LauncherPaths(
+                mode="source",
+                root_dir=Path(td),
+                bin_dir=Path(td) / "build",
+                assets_dir=Path(td) / "extracted",
+                exe_suffix="",
+            )
+            cmd = launcher.build_runtime_command(
+                p,
+                mode_3v3=True,
+                nickname="vagnarok",
+                country="br",
+                lobby_addr="127.0.0.1:7777",
+                accept_challenges=True,
+            )
+            self.assertIn("--nick", cmd)
+            self.assertIn("VAGNAROK", cmd)
+            self.assertIn("--country", cmd)
+            self.assertIn("BR", cmd)
+            self.assertIn("--lobby", cmd)
+            self.assertIn("127.0.0.1:7777", cmd)
+            self.assertIn("--accept-challenges", cmd)
+
 
 if __name__ == "__main__":
     unittest.main()
