@@ -56,6 +56,7 @@ xmvsf_set_warnings(cps2_core)
 add_library(cps2_hal STATIC
     src/hal/air_dash.cpp
     src/hal/combo_breaker.cpp
+    src/hal/country_flags.cpp
     src/hal/custom_palette.cpp
     src/hal/eeprom.cpp
     src/hal/input_manager.cpp
@@ -129,9 +130,11 @@ xmvsf_set_warnings(cps2_m68k)
 # Rollback Netcode & Deterministic Full-Machine Snapshot Library (GGPO-ready)
 # ==============================================================================
 add_library(cps2_net STATIC
+    src/net/lobby_client.cpp
+    src/net/netplay_session.cpp
+    src/net/player_identity.cpp
     src/net/rollback.cpp
     src/net/udp_transport.cpp
-    src/net/netplay_session.cpp
 )
 target_include_directories(cps2_net PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
