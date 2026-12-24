@@ -90,14 +90,14 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
     // 0x00: Wolverine
     {{
         {"BROWN",  { 38.0f, 0.78f, 0.96f}, { 22.0f, 0.72f, 0.44f}},
-        {"NOIR",   { 38.0f, 0.78f, 0.96f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   { -1.0f, 0.00f, 1.00f}, {220.0f, 0.14f, 0.34f}},
         {"VIOLET", { 38.0f, 0.78f, 0.96f}, {278.0f, 0.82f, 0.60f}},
         {"SILVER", { 38.0f, 0.78f, 0.96f}, {215.0f, 0.12f, 0.88f}},
     }},
     // 0x02: Cyclops
     {{
         {"BROWN",  { 38.0f, 0.82f, 0.98f}, { 22.0f, 0.72f, 0.46f}},
-        {"NOIR",   { 36.0f, 0.78f, 0.88f}, {220.0f, 0.14f, 0.18f}},
+        {"NOIR",   { -1.0f, 0.00f, 1.00f}, {220.0f, 0.14f, 0.18f}},
         {"VIOLET", { 38.0f, 0.82f, 0.98f}, {278.0f, 0.82f, 0.60f}},
         {"SILVER", { 38.0f, 0.82f, 0.98f}, {215.0f, 0.12f, 0.88f}},
     }},
@@ -268,6 +268,8 @@ void hsv_to_rgb(float h, float s, float v, float& r, float& g, float& b) noexcep
 }
 
 [[nodiscard]] Rgba8 remap_cloth_pixel(Rgba8 src, const RegionTarget& rt, float base_v_boost) noexcept {
+    // Sentinel hue_deg < 0 preserves Capcom's exact original P1 ROM color bit-for-bit!
+    if (rt.hue_deg < 0.0f) return src;
     const float r = static_cast<float>(src.r) / 255.0f;
     const float g = static_cast<float>(src.g) / 255.0f;
     const float b = static_cast<float>(src.b) / 255.0f;
