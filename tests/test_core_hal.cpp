@@ -4656,6 +4656,8 @@ int test_udp_netplay_and_lobby() {
         CHECK(id1.auth_token_hex.size() == 32u);
         id1.nickname = net::sanitize_nickname("vagnarok_br!", id1.player_id);
         id1.country = net::sanitize_country_code("br");
+        id1.lobby_addr = "192.168.100.8:7777";
+        id1.accept_challenges = false;
         CHECK(id1.nickname == "VAGNAROK_BR");
         CHECK(id1.country == "BR");
         CHECK(net::save_identity(tmp_id, id1));
@@ -4666,6 +4668,13 @@ int test_udp_netplay_and_lobby() {
         CHECK(id2.auth_token_hex == id1.auth_token_hex);
         CHECK(id2.nickname == "VAGNAROK_BR");
         CHECK(id2.country == "BR");
+        CHECK(id2.lobby_addr == "192.168.100.8:7777");
+        CHECK(!id2.accept_challenges);
+        CHECK(net::recommend_input_delay_for_rtt(15u) == 0u);
+        CHECK(net::recommend_input_delay_for_rtt(42u) == 1u);
+        CHECK(net::recommend_input_delay_for_rtt(85u) == 2u);
+        CHECK(net::recommend_input_delay_for_rtt(130u) == 3u);
+        CHECK(net::recommend_input_delay_for_rtt(210u) == 4u);
         std::filesystem::remove(tmp_id, ec);
     }
 

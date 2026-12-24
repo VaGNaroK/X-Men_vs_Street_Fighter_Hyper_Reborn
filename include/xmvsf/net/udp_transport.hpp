@@ -91,6 +91,9 @@ struct NetPacket {
     u8 combo_breaker_mode,
     u32 patch_hash) noexcept;
 
+/// Recommends an optimal GGPO input delay (0..4 frames) for a measured round-trip time (ms).
+[[nodiscard]] u8 recommend_input_delay_for_rtt(u32 rtt_ms) noexcept;
+
 /// Helper to copy a string_view into a fixed null-terminated char array.
 template <std::size_t N>
 void copy_fixed_ascii(std::array<char, N>& dst, std::string_view src) noexcept {

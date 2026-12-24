@@ -88,7 +88,7 @@ void print_usage(const char* argv0) {
         << "  --trace-text                      Text instead of binary records\n"
         << "  --host <port>                     Host GGPO UDP Rollback match on <port>\n"
         << "  --connect <ip:port>               Connect to GGPO UDP Rollback host at <ip:port>\n"
-        << "  --delay <0..6>                    Netplay input delay in frames (default 2)\n"
+        << "  --delay <auto|0..6>               Netplay input delay in frames (default auto by ping)\n"
         << "  --lobby <ip:port>                 Connect to Online Lobby Server (F1=Challengers)\n"
         << "  --nick <name>                     Set & persist Online Nickname (3..14 chars)\n"
         << "  --country <CC>                    Set & persist 2-letter Country Flag (e.g. BR, JP, US)\n"
@@ -250,10 +250,12 @@ int main(int argc, char** argv) {
     u16 net_host_port = 0u;
     std::string net_connect_str;
     u8 net_delay = 2u;
+    bool net_delay_auto = true;
     std::string net_lobby_str;
     std::string net_nick_cli;
     std::string net_country_cli;
     bool net_accept_challenges = true;
+    bool cli_accept_challenges = false;
     u32 net_sim_rtt_ms = 0u;
     u32 net_sim_loss_pct = 0u;
 
@@ -389,7 +391,13 @@ int main(int argc, char** argv) {
         } else if (arg == "--connect" && i + 1 < argc) {
             net_connect_str = argv[++i];
         } else if (arg == "--delay" && i + 1 < argc) {
-            net_delay = static_cast<u8>(std::min<unsigned long>(6ul, std::stoul(argv[++i])));
+            const std::string dv = argv[++i];
+            if (dv == "auto" || dv == "AUTO") {
+                net_delay_auto = true;
+            } else {
+                net_delay_auto = false;
+                net_delay = static_cast<u8>(std::min<unsigned long>(6ul, std::stoul(dv)));
+            }
         } else if (arg == "--lobby" && i + 1 < argc) {
             net_lobby_str = argv[++i];
         } else if (arg == "--nick" && i + 1 < argc) {
@@ -399,6 +407,7 @@ int main(int argc, char** argv) {
         } else if (arg == "--accept-challenges" && i + 1 < argc) {
             const std::string v = argv[++i];
             net_accept_challenges = (v != "off" && v != "0" && v != "false");
+            cli_accept_challenges = true;
         } else if (arg == "--net-sim-rtt" && i + 1 < argc) {
             net_sim_rtt_ms = static_cast<u32>(std::stoul(argv[++i]));
         } else if (arg == "--net-sim-loss" && i + 1 < argc) {
@@ -834,6 +843,18 @@ int main(int argc, char** argv) {
             player_id.country = net::sanitize_country_code(net_country_cli);
             id_dirty = true;
         }
+        if (!net_lobby_str.empty() && net_lobby_str != player_id.lobby_addr) {
+            player_id.lobby_addr = net_lobby_str;
+            id_dirty = true;
+        }
+        if (cli_accept_challenges) {
+            if (player_id.accept_challenges != net_accept_challenges) {
+                player_id.accept_challenges = net_accept_challenges;
+                id_dirty = true;
+            }
+        } else {
+            net_accept_challenges = player_id.accept_challenges;
+        }
         if (id_dirty) {
             (void)net::save_identity(identity_path, player_id);
         }
@@ -1228,7 +1249,18 @@ int main(int argc, char** argv) {
                             prev_lobby_up = up; prev_lobby_down = dn;
                             prev_lobby_confirm = cf; prev_lobby_block = bk; prev_lobby_cancel = cx;
                             if (act == net::OnlineUiAction::SendChallenge) {
-                                lobby_client.send_challenge(online_ui.selected_target_pid(), net_delay, now_ms);
+                                u8 chal_delay = net_delay;
+                                if (net_delay_auto) {
+                                    u32 est_ping = 60u;
+                                    for (const auto& pl : lobby_client.players()) {
+                                        if (pl.pid_hex == online_ui.selected_target_pid()) {
+                                            est_ping = pl.ping_ms;
+                                            break;
+                                        }
+                                    }
+                                    chal_delay = net::recommend_input_delay_for_rtt(est_ping);
+                                }
+                                lobby_client.send_challenge(online_ui.selected_target_pid(), chal_delay, now_ms);
                             } else if (act == net::OnlineUiAction::ToggleBlock) {
                                 (void)lobby_client.toggle_block(online_ui.selected_target_pid(), online_ui.selected_target_nick());
                             }

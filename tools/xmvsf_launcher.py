@@ -219,6 +219,7 @@ def build_runtime_command(
     country: str = "",
     lobby_addr: str = "",
     accept_challenges: bool = True,
+    net_delay: str = "auto",
 ) -> list[str]:
     """Construct argv for launching xmvsf_runtime."""
     cmd = [str(paths.runtime_bin), "--assets", str(paths.assets_dir)]
@@ -244,6 +245,9 @@ def build_runtime_command(
     if lobby_addr.strip():
         cmd.extend(["--lobby", lobby_addr.strip()])
         cmd.extend(["--accept-challenges", "on" if accept_challenges else "off"])
+        delay_clean = net_delay.strip().lower().rstrip("f")
+        if delay_clean == "auto" or (delay_clean.isdigit() and 0 <= int(delay_clean) <= 6):
+            cmd.extend(["--delay", delay_clean])
     return cmd
 
 
@@ -1169,9 +1173,11 @@ def launch_gui() -> int:
     combo_breaker_sw.select()
     combo_breaker_sw.pack(side="left")
 
-    # Online Identity & GGPO Lobby row (persistent Nickname -> unique player_id + Country Flag)
+    # Online Identity & GGPO Lobby row (persistent Nickname -> unique player_id + Country Flag + Saved Lobby)
     saved_nick = ""
     saved_cc = "BR"
+    saved_lobby = ""
+    saved_accept = True
     id_file = paths.assets_dir / "xmvsf_identity.ini"
     if id_file.is_file():
         try:
@@ -1182,37 +1188,52 @@ def launch_gui() -> int:
                         saved_nick = v
                     elif k == "country" and len(v) == 2:
                         saved_cc = v.upper()
+                    elif k == "lobby_addr":
+                        saved_lobby = v
+                    elif k == "accept_challenges":
+                        saved_accept = v.lower() not in ("0", "false", "off")
         except Exception:
             pass
 
     online_row = ctk.CTkFrame(opt_card, fg_color="transparent")
     online_row.pack(fill="x", padx=14, pady=(0, 8))
     ctk.CTkLabel(online_row, text="Online Nick:", font=ctk.CTkFont(size=12, weight="bold"), text_color=GOLD).pack(side="left", padx=(0, 6))
-    nick_entry = ctk.CTkEntry(online_row, width=120, placeholder_text="SEU_NICK")
+    nick_entry = ctk.CTkEntry(online_row, width=108, placeholder_text="SEU_NICK")
     if saved_nick:
         nick_entry.insert(0, saved_nick)
-    nick_entry.pack(side="left", padx=(0, 10))
+    nick_entry.pack(side="left", padx=(0, 8))
     ctk.CTkLabel(online_row, text="Pais:", font=ctk.CTkFont(size=12, weight="bold"), text_color=GOLD).pack(side="left", padx=(0, 4))
     country_combo = ctk.CTkComboBox(
         online_row,
-        width=74,
+        width=68,
         values=["BR", "AR", "CL", "CO", "PE", "UY", "MX", "US", "CA", "PT", "ES", "FR", "UK", "DE", "IT", "JP", "KR", "CN", "AU", "NL", "SE", "PL", "RU", "XX"],
     )
     country_combo.set(saved_cc)
-    country_combo.pack(side="left", padx=(0, 10))
+    country_combo.pack(side="left", padx=(0, 8))
     ctk.CTkLabel(online_row, text="Lobby:", font=ctk.CTkFont(size=12, weight="bold"), text_color=GOLD).pack(side="left", padx=(0, 4))
-    lobby_entry = ctk.CTkEntry(online_row, width=130, placeholder_text="127.0.0.1:7777")
-    lobby_entry.pack(side="left", padx=(0, 10))
+    lobby_entry = ctk.CTkEntry(online_row, width=124, placeholder_text="IP:7777")
+    if saved_lobby:
+        lobby_entry.insert(0, saved_lobby)
+    lobby_entry.pack(side="left", padx=(0, 8))
+    ctk.CTkLabel(online_row, text="Delay:", font=ctk.CTkFont(size=12, weight="bold"), text_color=GOLD).pack(side="left", padx=(0, 4))
+    delay_combo = ctk.CTkComboBox(
+        online_row,
+        width=74,
+        values=["AUTO", "0f", "1f", "2f", "3f", "4f"],
+    )
+    delay_combo.set("AUTO")
+    delay_combo.pack(side="left", padx=(0, 8))
     accept_chal_sw = ctk.CTkSwitch(
         online_row,
-        text="Desafios Arcade",
+        text="Desafios",
         font=ctk.CTkFont(size=11, weight="bold"),
         text_color=FG,
         progress_color=ACCENT,
         button_color=FG,
         fg_color="#24365E",
     )
-    accept_chal_sw.select()
+    if saved_accept:
+        accept_chal_sw.select()
     accept_chal_sw.pack(side="left")
 
     opt_row2 = ctk.CTkFrame(opt_card, fg_color="transparent")
@@ -1451,6 +1472,7 @@ def launch_gui() -> int:
             country=country_combo.get(),
             lobby_addr=lobby_entry.get(),
             accept_challenges=bool(accept_chal_sw.get()),
+            net_delay=delay_combo.get(),
         )
         busy = True
         refresh_status()

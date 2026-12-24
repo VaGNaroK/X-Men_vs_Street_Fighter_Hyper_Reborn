@@ -346,6 +346,8 @@ class TestLauncherRomAndReady(unittest.TestCase):
             self.assertIn("--lobby", cmd)
             self.assertIn("127.0.0.1:7777", cmd)
             self.assertIn("--accept-challenges", cmd)
+            self.assertIn("--delay", cmd)
+            self.assertIn("auto", cmd)
 
     def test_lobby_cgnat_udp_relay_forwarding(self) -> None:
         import struct

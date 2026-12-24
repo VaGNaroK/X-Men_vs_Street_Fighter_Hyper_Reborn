@@ -20,6 +20,8 @@ struct PlayerIdentity {
     std::string auth_token_hex; // 32 uppercase hex chars (private)
     std::string nickname;       // 3..14 uppercase ASCII [A-Z0-9_-]
     std::string country;        // 2 uppercase ISO-3166-1 alpha-2 chars (e.g. "BR")
+    std::string lobby_addr;     // Last used Lobby server "host:port" (remembered by Launcher)
+    bool accept_challenges = true;
 };
 
 /// Formats a 64-bit player ID as 16 uppercase hex characters.

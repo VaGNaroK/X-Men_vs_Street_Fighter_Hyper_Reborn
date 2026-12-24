@@ -116,6 +116,10 @@ bool load_or_create_identity(const std::filesystem::path& path, PlayerIdentity& 
                 out.nickname = val;
             } else if (key == "country") {
                 out.country = val;
+            } else if (key == "lobby_addr") {
+                out.lobby_addr = val;
+            } else if (key == "accept_challenges") {
+                out.accept_challenges = (val != "0" && val != "false" && val != "off");
             }
         }
         loaded = (out.player_id != 0u && is_valid_hex(out.auth_token_hex, 32u));
@@ -147,6 +151,8 @@ bool save_identity(const std::filesystem::path& path, const PlayerIdentity& id) 
     ofs << "auth_token=" << id.auth_token_hex << "\n";
     ofs << "nickname=" << sanitize_nickname(id.nickname, id.player_id) << "\n";
     ofs << "country=" << sanitize_country_code(id.country) << "\n";
+    ofs << "lobby_addr=" << id.lobby_addr << "\n";
+    ofs << "accept_challenges=" << (id.accept_challenges ? 1 : 0) << "\n";
     return ofs.good();
 }
 

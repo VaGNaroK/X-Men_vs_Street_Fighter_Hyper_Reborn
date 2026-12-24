@@ -247,6 +247,14 @@ u32 compute_rules_hash(
     return h;
 }
 
+u8 recommend_input_delay_for_rtt(u32 rtt_ms) noexcept {
+    if (rtt_ms <= 25u)  return 0u; // LAN / same city -> pure 0-frame delay GGPO
+    if (rtt_ms <= 55u)  return 1u;
+    if (rtt_ms <= 105u) return 2u;
+    if (rtt_ms <= 155u) return 3u;
+    return 4u;
+}
+
 UdpSocket::~UdpSocket() {
     close();
 }
