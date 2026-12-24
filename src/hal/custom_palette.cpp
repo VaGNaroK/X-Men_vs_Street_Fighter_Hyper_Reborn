@@ -122,10 +122,10 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
         {"VIOLET", {278.0f, 0.72f, 0.62f}, {278.0f, 0.82f, 0.56f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.14f, 0.68f}},
     }},
-    // 0x0A: Sabretooth (secondary [11..13] chest/hands/shoulders have darker base v=0.40..0.73, so lift val_scale!)
+    // 0x0A: Sabretooth (NOIR keeps original yellow legs/arms [-1] and lifts dark charcoal chest/back-leg [11..13] to 0.78!)
     {{
         {"BROWN",  { 38.0f, 0.78f, 0.94f}, { 22.0f, 0.72f, 0.76f}},
-        {"NOIR",   {220.0f, 0.14f, 0.38f}, {220.0f, 0.14f, 0.56f}},
+        {"NOIR",   { -1.0f, 0.00f, 1.00f}, {220.0f, 0.12f, 0.78f}},
         {"VIOLET", {278.0f, 0.76f, 0.84f}, {278.0f, 0.80f, 0.78f}},
         {"SILVER", {215.0f, 0.12f, 0.90f}, {215.0f, 0.12f, 0.86f}},
     }},
@@ -164,10 +164,10 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
         {"VIOLET", {278.0f, 0.78f, 0.62f}, {278.0f, 0.78f, 0.62f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}},
     }},
-    // 0x16: Chun-Li (Dress [7..12] ONLY — skin [1..6] and gold trim [13..14] 100% original!)
+    // 0x16: Chun-Li (Dress & boots [7..12] ONLY — skin [1..6] and gold trim [13..14] 100% original!)
     {{
         {"BROWN",  { 38.0f, 0.82f, 0.98f}, { 22.0f, 0.72f, 0.48f}},
-        {"NOIR",   { 38.0f, 0.82f, 0.98f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   { 38.0f, 0.82f, 0.98f}, {220.0f, 0.14f, 0.38f}},
         {"VIOLET", { 38.0f, 0.82f, 0.98f}, {278.0f, 0.80f, 0.62f}},
         {"SILVER", { 38.0f, 0.82f, 0.98f}, {215.0f, 0.12f, 0.88f}},
     }},
@@ -199,10 +199,10 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
         {"VIOLET", {278.0f, 0.78f, 0.66f}, {278.0f, 0.78f, 0.66f}},
         {"SILVER", {215.0f, 0.12f, 0.84f}, {215.0f, 0.12f, 0.84f}},
     }},
-    // 0x20: Charlie (Pants [10..14] ONLY — skin [1..5] and blonde hair/vest [6..9] 100% original!)
+    // 0x20: Charlie (Pants [10..14] have dark green base v=0.13..0.53 -> lift NOIR to 0.82 for crisp folds/pockets!)
     {{
         {"BROWN",  { 38.0f, 0.78f, 0.96f}, { 22.0f, 0.72f, 0.50f}},
-        {"NOIR",   { 38.0f, 0.78f, 0.96f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   { 38.0f, 0.78f, 0.96f}, {220.0f, 0.12f, 0.82f}},
         {"VIOLET", { 38.0f, 0.78f, 0.96f}, {278.0f, 0.80f, 0.62f}},
         {"SILVER", { 38.0f, 0.78f, 0.96f}, {215.0f, 0.12f, 0.88f}},
     }},
@@ -278,9 +278,17 @@ void hsv_to_rgb(float h, float s, float v, float& r, float& g, float& b) noexcep
 
     if (v < 0.06f && base_v_boost <= 1.05f) return src;
     const float v_norm = std::clamp(v * base_v_boost, 0.0f, 1.0f);
-    const float nv = apply_theme_value(v_norm, rt.val_scale);
+    float nv = apply_theme_value(v_norm, rt.val_scale);
+    float ns = rt.sat_val;
+    // Preserve Capcom's desaturated pastel specular highlights (e.g. Chun-Li boots/dress [7],[8]
+    // where v==1.0 and shading is encoded via lower saturation s<0.70) so highlights never collapse!
+    if (v > 0.95f && s < 0.70f) {
+        const float lift = (0.70f - s) / 0.70f;
+        nv = std::min(0.96f, nv + lift * (0.94f - nv));
+        ns = rt.sat_val * (s / 0.70f);
+    }
     float nr = 0.0f, ng = 0.0f, nb = 0.0f;
-    hsv_to_rgb(rt.hue_deg, rt.sat_val, nv, nr, ng, nb);
+    hsv_to_rgb(rt.hue_deg, ns, nv, nr, ng, nb);
     return Rgba8{
         static_cast<u8>(std::clamp(static_cast<int>(nr * 255.0f + 0.5f), 0, 255)),
         static_cast<u8>(std::clamp(static_cast<int>(ng * 255.0f + 0.5f), 0, 255)),
