@@ -5,6 +5,27 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.15] — 2026-12-24
+
+### Adicionado
+- **Fallback Automático UDP Relay para CGNAT / NAT Simétrico (`include/xmvsf/net/netplay_session.hpp`, `src/net/netplay_session.cpp`, `include/xmvsf/net/lobby_client.hpp`, `src/net/lobby_client.cpp`, `src/net/online_overlay.cpp`, `src/runtime/main.cpp`, `tools/xmvsf_lobby_server.py`):**
+  - Ao aceitar um desafio no Lobby, ambos os clientes continuam tentando **UDP Hole Punching P2P direto** primeiro (0 sobrecarga e menor latência possível).
+  - Se o NAT/CGNAT de algum dos lados bloquear a conexão direta por `3,0s` (`kRelayFallbackDelayMs = 3000 ms`), `NetplaySession` chaveia automaticamente para o **UDP Relay** embutido no próprio [tools/xmvsf_lobby_server.py](tools/xmvsf_lobby_server.py) na mesma porta `7777/UDP` com cabeçalho binário ultraleve de **9 bytes (`XVRL` + `match_id` + `role`)**, exibindo o indicador **`RLY`** em dourado no HUD de Netplay.
+- **Bloqueio / Desbloqueio Persistente de Jogadores por `player_id` (`include/xmvsf/net/lobby_client.hpp`, `src/net/lobby_client.cpp`, `include/xmvsf/net/online_overlay.hpp`, `src/net/online_overlay.cpp`, `src/runtime/main.cpp`):**
+  - Recusar um desafio (`BACK`) ou deixar os 10s expirarem continua sem bloquear o adversário.
+  - Na tela **`ONLINE CHALLENGERS` (`F1`)**, selecionar um jogador e apertar **`HP` (controle/stick) ou tecla `B`** alterna **Bloquear / Desbloquear** aquele `player_id` (persistido em `extracted/xmvsf_blocked.ini`, mantendo o bloqueio mesmo se o jogador trocar de nickname). Jogadores bloqueados aparecem como **`BLOCKED`** em vermelho e seus desafios são recusados silenciosamente sem abrir o banner **`NEW CHALLENGER!`**.
+- **Persistência do Endereço do Lobby + Input Delay Automático (`AUTO`) por Ping (`include/xmvsf/net/player_identity.hpp`, `src/net/player_identity.cpp`, `include/xmvsf/net/udp_transport.hpp`, `src/net/udp_transport.cpp`, `tools/xmvsf_launcher.py`, `src/runtime/main.cpp`):**
+  - O último endereço `Lobby:` usado e o estado de `Desafios Arcade` ficam salvos em `extracted/xmvsf_identity.ini` e são pré-carregados automaticamente no Launcher.
+  - Novo seletor **`Delay: AUTO / 0f / 1f / 2f / 3f / 4f`** no Launcher (`--delay auto` por padrão), recomendando automaticamente o delay ideal pelo RTT do adversário (`<=25 ms -> 0f`, `<=55 ms -> 1f`, `<=105 ms -> 2f`, `<=155 ms -> 3f`, `>155 ms -> 4f`).
+- **Retorno Limpo da Luta Online ao Modo Arcade + Alerta Sonoro no `"NEW CHALLENGER!"` (`include/xmvsf/net/netplay_session.hpp`, `src/net/online_overlay.cpp`, `src/runtime/main.cpp`):**
+  - Chegada de desafio no Arcade dispara alerta sonoro arcade (`trigger_parry_sfx(2u)`).
+  - Pressionar **`Shift+F1`** (ou **`Reset Game`** no menu `TAB`), ou aguardar `2,5s` após desconexão/timeout do adversário, encerra a sessão online de forma limpa, re-arma o socket NAT `p2p_sock_` para o próximo adversário e devolve o jogador ao Modo Arcade/Treino local sem reiniciar o jogo.
+
+### Testes & Verificação
+- Novos testes automatizados em `tests/test_core_hal.cpp` e `tests/test_launcher.py` cobrindo encaminhamento binário `XVRL` do UDP Relay, gatilho automático de fallback CGNAT após 3s, persistência de bloqueio por `player_id`, persistência de `lobby_addr`/`accept_challenges` e recomendação de delay por RTT.
+
+---
+
 ## [v0.2.0-alpha.14] — 2026-12-24
 
 ### Adicionado
