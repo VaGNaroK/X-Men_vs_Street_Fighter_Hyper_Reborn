@@ -165,6 +165,11 @@ public:
 
     [[nodiscard]] u64 current_frame() const noexcept { return current_frame_; }
     [[nodiscard]] const RollbackStats& stats() const noexcept { return stats_; }
+    [[nodiscard]] const FullMachineState* state_before(u64 frame) const noexcept {
+        if (ring_.empty()) return nullptr;
+        const auto& sl = ring_[static_cast<std::size_t>(frame % ring_.size())];
+        return (sl.valid && sl.frame == frame) ? &sl.state_before : nullptr;
+    }
 
 private:
     struct Slot {

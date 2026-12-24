@@ -130,11 +130,16 @@ xmvsf_set_warnings(cps2_m68k)
 # ==============================================================================
 add_library(cps2_net STATIC
     src/net/rollback.cpp
+    src/net/udp_transport.cpp
+    src/net/netplay_session.cpp
 )
 target_include_directories(cps2_net PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
 target_link_libraries(cps2_net PUBLIC cps2_m68k cps2_audio)
+if(WIN32)
+    target_link_libraries(cps2_net PUBLIC ws2_32)
+endif()
 xmvsf_set_warnings(cps2_net)
 
 # ==============================================================================
