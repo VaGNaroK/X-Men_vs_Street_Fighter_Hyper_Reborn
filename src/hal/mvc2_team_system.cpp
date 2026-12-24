@@ -2250,8 +2250,8 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
                             const u8 side = bus.read8(node + 0x02u);
                             const u8 slot = bus.read8(node + 0x27u);
                             const i16 shift_px = (side == 0u)
-                                ? static_cast<i16>(20)
-                                : ((slot != 0u) ? static_cast<i16>(-26) : static_cast<i16>(0));
+                                ? ((slot != 0u) ? static_cast<i16>(28) : static_cast<i16>(20))
+                                : ((slot != 0u) ? static_cast<i16>(-44) : static_cast<i16>(0));
                             if (shift_px != 0) {
                                 const u32 tbl_off = static_cast<u32>(slot) * 2u + (side != 0u ? 8u : 0u);
                                 const i16 base_x = static_cast<i16>(bus.read16(0x0004B83Au + tbl_off));
@@ -3475,7 +3475,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             }
 
             const u8 dst_pal0 = static_cast<u8>(kPalStageMapBase + static_cast<u8>(t * 2));
-            const int foot_x = (t == 0) ? (ox + 96) : (ox + kCps2NativeWidth - 82);
+            const int foot_x = (t == 0) ? (ox + 96) : (ox + kCps2NativeWidth - 68);
             const int foot_y = 206;
             draw_rom_presentation_pose(t, c2, alt2, shd2, foot_x, foot_y, (t == 1), bright,
                                        stage_map_anim_tick_[ti], dst_pal0, 20, false);
