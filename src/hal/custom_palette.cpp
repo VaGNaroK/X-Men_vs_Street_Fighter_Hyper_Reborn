@@ -101,10 +101,10 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
         {"VIOLET", { 38.0f, 0.82f, 0.98f}, {278.0f, 0.82f, 0.60f}},
         {"SILVER", { 38.0f, 0.82f, 0.98f}, {215.0f, 0.12f, 0.88f}},
     }},
-    // 0x04: Storm
+    // 0x04: Storm (lift NOIR to 0.66 linear so cape/legs [4..7] stay crisp charcoal instead of crushed black!)
     {{
         {"BROWN",  { 22.0f, 0.68f, 0.56f}, { 22.0f, 0.68f, 0.56f}},
-        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   {220.0f, 0.14f, 0.66f}, {220.0f, 0.14f, 0.66f}},
         {"VIOLET", {278.0f, 0.72f, 0.66f}, {278.0f, 0.72f, 0.66f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}},
     }},
