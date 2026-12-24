@@ -5,6 +5,41 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.14] — 2026-12-24
+
+### Adicionado
+- **Netplay Online GGPO Rollback P2P via UDP + Lobby com Bandeiras de Países, Nickname Fixo por ID e `"NEW CHALLENGER!"` no Modo Arcade (`include/xmvsf/net/udp_transport.hpp`, `src/net/udp_transport.cpp`, `include/xmvsf/net/netplay_session.hpp`, `src/net/netplay_session.cpp`, `include/xmvsf/net/player_identity.hpp`, `src/net/player_identity.cpp`, `include/xmvsf/net/lobby_client.hpp`, `src/net/lobby_client.cpp`, `include/xmvsf/net/online_overlay.hpp`, `src/net/online_overlay.cpp`, `include/xmvsf/hal/country_flags.hpp`, `src/hal/country_flags.cpp`, `tools/xmvsf_lobby_server.py`, `tools/xmvsf_launcher.py`, `src/runtime/main.cpp`):**
+  - **Transporte UDP P2P Rollback (`Spec 005`):** socket UDP não-bloqueante com 8 inputs redundantes por pacote, handshake automático de regras (`3v3`/`2v2`, `Parry`, `AirDash`, `Roll`, `ComboBreaker`, `PatchSystem`), verificação periódica de CRC-32 a cada 60 frames para detecção instantânea de desync, supressão de SFX duplicado durante resimulação e suporte a resolução de DNS (`getaddrinfo`).
+  - **NAT Traversal (UDP Hole Punching) pronto para internet real:** socket P2P dedicado com `P2P_PROBE` periódico + transferência do mesmo socket mapeado no NAT para `NetplaySession::start_punched(...)` + envio simultâneo de pacotes `Punch` a cada 120 ms.
+  - **Identidade Persistente & Reserva Exclusiva de Nickname:** gera `player_id` único (64-bit hex) e `auth_token` privado em `extracted/xmvsf_identity.ini`; o servidor de Lobby ([tools/xmvsf_lobby_server.py](tools/xmvsf_lobby_server.py)) vincula cada `Nickname` exclusivamente ao seu `player_id` (via hash SHA-256), bloqueando impostores com `NICK_IN_USE`.
+  - **Tela In-Game `ONLINE CHALLENGERS` (`F1`) + 24 Bandeiras Pixel-Art (`16×11`):** exibe jogadores online (`BR`, `AR`, `CL`, `CO`, `PE`, `UY`, `MX`, `US`, `CA`, `PT`, `ES`, `FR`, `UK`, `DE`, `IT`, `JP`, `KR`, `CN`, `AU`, `NL`, `SE`, `PL`, `RU`, `XX`), nickname, modo (`3v3`/`2v2`), ping e status; durante o Modo Arcade, receber um desafio abre o banner **`NEW CHALLENGER!`** no topo (`START` aceita / `BACK` recusa) com entrada direta em luta P2P GGPO.
+  - **Launcher atualizado:** novos campos **Online Nick**, **País**, **Lobby (`ip:port`)** e switch **Desafios Arcade**.
+- **Tela de Apresentação da Fase 3v3 (`STAGE 01 — THE CATARACT`) com os 6 Lutadores Animados em Sincronia Exata (`src/hal/mvc2_team_system.cpp`):**
+  - Renderiza o 3º lutador de ambos os lados na tela do mapa da fase (`loop_phase == 2`) executando a animação oficial de apresentação da Capcom (`Bank 0x32, Seq 0x06`) com decodificação de `flip_x`/`flip_y` por tile (`0x20`/`0x40`), paletas customizadas `C3..C6`, Shadow e cor oficial de P1/P2.
+  - Promove `0x00FF5140: 1 -> 2` no Frame 1 sem alterar os timers originais da Capcom (preservando 100% da duração original de 95f/155f) para que todos os 6 lutadores apareçam e façam suas apresentações no exato mesmo frame.
+- **Pose Oficial de Confirmação (`Bank 0x32, Seq 0x06`) para o 3º Lutador na Tela de Seleção de Personagem (`include/xmvsf/hal/mvc2_team_system.hpp`, `src/hal/mvc2_team_system.cpp`):**
+  - Ao confirmar o 3º personagem no modo 3v3, ele agora executa sua animação oficial de confirmação da Capcom com a paleta exata escolhida (Soco, Chute, Shadow ou Custom `C3..C6`).
+
+### Melhorado
+- **Refinamento Completo das Paletas Customizadas `NOIR` (`C4`) (`src/hal/custom_palette.cpp`):**
+  - **Wolverine, Cyclops, Sabretooth e Rogue:** preservam bit a bit o **amarelo/bege vibrante original da Capcom** (`hue_deg < 0`), com Cyclops `NOIR` escurecido (`val_scale = 0.18f`) para igualar o grafite stealth do Wolverine.
+  - **Sabretooth, Charlie, Storm e Juggernaut:** curvas de luminosidade calibradas a partir dos índices exatos da ROM (`0x001145A8`) para manter dobras, bolsos, capas, botas e pernas de trás 100% nítidos sem áreas esmagadas em preto chapado.
+  - **Chun-Li:** preservação de destaques pastel/especulares (`v > 0.95 && s < 0.70`) em `remap_cloth_pixel`, restaurando os 6 níveis distintos de luz e sombra nas botas e no vestido.
+- **Tela de VS 3v3 & Mapa da Fase (`src/hal/mvc2_team_system.cpp`):**
+  - Preservação de **`PRESS START` / `INSERT COIN`** (`y < 28`) sempre na frente dos retratos superiores da tela de VS 3v3, com o par do topo ancorado rente às bordas originais da Capcom (evitando corte reto nas costas) e reposicionamento lateral dos lutadores no Mapa da Fase.
+- **Cobertura Nativa C++20 ampliada para `7.564` funções (`302.473` instruções, `2.484` jump tables):**
+  - `+12` novos seeds incorporados (`7.153` seeds únicas) e novos testes automatizados (stress test real de UDP Loopback com `60 ms` RTT + `3%` packet loss e `0` desyncs + teste de reserva exclusiva `Nickname -> player_id`).
+
+### Corrigido
+- **Tela de VS 3v3 cobrindo o Mapa da Fase 1P Arcade (`src/hal/mvc2_team_system.cpp`):**
+  - Restringida a ativação da tela de VS 3v3 para `loop_phase >= 4`, deixando o Mapa da Fase (`loop_phase == 2`) 100% limpo.
+- **Paletas Customizadas (`C3..C6`) ausentes nos Lutadores #1 e #2 no Mapa da Fase (`src/hal/custom_palette.cpp`, `tests/test_core_hal.cpp`):**
+  - Habilitado `CustomPaletteSystem` também em `loop_phase == 2` (mantendo a tela de VS `loop_phase >= 4` e telas pós-luta `mode > 8` intactas).
+- **Cor de Chute Fraco (`alt_color`) não aplicada ao 3º Lutador na Tela de Seleção (`src/hal/mvc2_team_system.cpp`):**
+  - O 3º lutador confirmado agora recarrega sua paleta oficial/customizada da ROM em vez de ficar preso na paleta de preview do cursor.
+
+---
+
 ## [v0.2.0-alpha.13] — 2026-12-23
 
 ### Adicionado
