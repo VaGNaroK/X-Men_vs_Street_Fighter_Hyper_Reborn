@@ -1269,6 +1269,8 @@ int main(int argc, char** argv) {
 
                             auto ncfg = make_netplay_cfg();
                             ncfg.input_delay = ms->input_delay;
+                            ncfg.relay_addr = ms->relay_addr;
+                            ncfg.relay_match_id = ms->match_id;
                             // Hand off the exact NAT-probed UDP socket so home routers keep
                             // the symmetric pinhole open between both real-internet peers!
                             auto p2p_sock = lobby_client.take_p2p_socket();

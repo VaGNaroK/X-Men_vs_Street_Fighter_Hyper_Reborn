@@ -351,8 +351,10 @@ void LobbyClient::handle_json(const std::string& msg, u64 now_ms) {
     if (type == "MATCH_START") {
         LobbyMatchStart ms;
         ms.is_host = (json_get_u64(msg, "role", 1u) == 0u);
+        ms.match_id = static_cast<u32>(json_get_u64(msg, "match_id", 0u));
         ms.peer_addr.ip = json_get_str(msg, "peer_ip");
         ms.peer_addr.port = static_cast<u16>(json_get_u64(msg, "peer_port", 0u));
+        ms.relay_addr = server_addr_;
         ms.peer_pid_hex = json_get_str(msg, "peer_pid");
         ms.peer_nick = json_get_str(msg, "peer_nick");
         ms.peer_country = json_get_str(msg, "peer_cc");

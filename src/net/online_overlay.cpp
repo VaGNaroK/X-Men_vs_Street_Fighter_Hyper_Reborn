@@ -180,9 +180,15 @@ void OnlineOverlay::render_rgba(
             std::snprintf(mid, sizeof(mid), "DESYNC F%llu!", static_cast<unsigned long long>(st.desync_frame));
             draw_small_text(out_rgba, canvas_w, canvas_h, ox + 148, 6, mid, 255u, 70u, 70u);
         } else if (st.state == NetplayState::Running) {
-            std::snprintf(mid, sizeof(mid), "%uMS D:%u RB:%u", st.rtt_ms,
-                          static_cast<unsigned>(st.input_delay), st.last_rollback_frames);
-            draw_small_text(out_rgba, canvas_w, canvas_h, ox + 146, 6, mid, 120u, 245u, 165u);
+            if (st.using_relay) {
+                std::snprintf(mid, sizeof(mid), "%uMS D:%u RB:%u RLY", st.rtt_ms,
+                              static_cast<unsigned>(st.input_delay), st.last_rollback_frames);
+                draw_small_text(out_rgba, canvas_w, canvas_h, ox + 132, 6, mid, 255u, 215u, 90u);
+            } else {
+                std::snprintf(mid, sizeof(mid), "%uMS D:%u RB:%u", st.rtt_ms,
+                              static_cast<unsigned>(st.input_delay), st.last_rollback_frames);
+                draw_small_text(out_rgba, canvas_w, canvas_h, ox + 146, 6, mid, 120u, 245u, 165u);
+            }
         } else {
             draw_small_text(out_rgba, canvas_w, canvas_h, ox + 136, 6, st.status_text, 255u, 210u, 90u);
         }

@@ -4791,6 +4791,29 @@ int test_udp_netplay_and_lobby() {
         host.stop();
         guest.stop();
     }
+
+    // 5. CGNAT UDP Relay automatic fallback triggers after 3000ms when direct P2P is blocked
+    {
+        net::UdpSocket s_guest;
+        CHECK(s_guest.bind(0u));
+        net::NetplayConfig cfg{};
+        cfg.rules_hash = 0x12345678u;
+        cfg.player_id = 0x1111222233334444ULL;
+        cfg.nickname = "CGNAT_BR";
+        cfg.country = "BR";
+        cfg.relay_addr = net::NetAddress{"127.0.0.1", 59998u};
+        cfg.relay_match_id = 99u;
+
+        net::NetplaySession sess;
+        // Point direct peer to an unreachable port so P2P never answers
+        CHECK(sess.start_punched(std::move(s_guest), net::NetAddress{"127.0.0.1", 59999u}, false, cfg));
+        const u64 t0 = net::monotonic_time_ms();
+        sess.poll(t0 + 1000u);
+        CHECK(!sess.stats().using_relay);
+        sess.poll(t0 + net::NetplaySession::kRelayFallbackDelayMs + 100u);
+        CHECK(sess.stats().using_relay);
+        sess.stop();
+    }
     return 0;
 }
 

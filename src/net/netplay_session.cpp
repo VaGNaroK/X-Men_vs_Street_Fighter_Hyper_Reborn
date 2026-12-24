@@ -9,6 +9,8 @@ void NetplaySession::reset_runtime_state(bool is_host, const NetplayConfig& cfg)
     cfg_ = cfg;
     cfg_.input_delay = std::min<u8>(cfg_.input_delay, 6u);
     is_host_ = is_host;
+    using_relay_ = false;
+    handshake_start_ms_ = monotonic_time_ms();
     session_id_ = static_cast<u32>((cfg.player_id ^ 0x58565346ULL) & 0xFFFFFFFFu);
     if (session_id_ == 0u) session_id_ = 0x13572468u;
 
@@ -123,8 +125,23 @@ void NetplaySession::stop(u8 reason) {
 }
 
 void NetplaySession::send_packet(const NetPacket& pkt, u64 now_ms) {
-    if (!sock_.is_open() || !peer_addr_.valid()) return;
+    if (!sock_.is_open()) return;
     std::array<u8, 256> buf{};
+    if (using_relay_ && cfg_.relay_addr.valid() && cfg_.relay_match_id != 0u) {
+        // 9-byte binary relay header: "XVRL" + match_id(u32 BE) + sender_role(u8: 0=Host, 1=Guest)
+        buf[0u] = 'X'; buf[1u] = 'V'; buf[2u] = 'R'; buf[3u] = 'L';
+        buf[4u] = static_cast<u8>((cfg_.relay_match_id >> 24u) & 0xFFu);
+        buf[5u] = static_cast<u8>((cfg_.relay_match_id >> 16u) & 0xFFu);
+        buf[6u] = static_cast<u8>((cfg_.relay_match_id >> 8u) & 0xFFu);
+        buf[7u] = static_cast<u8>(cfg_.relay_match_id & 0xFFu);
+        buf[8u] = is_host_ ? 0u : 1u;
+        const std::size_t n = encode_net_packet(pkt, std::span<u8>(buf.data() + 9u, buf.size() - 9u));
+        if (n > 0u) {
+            (void)sock_.send_to(cfg_.relay_addr, std::span<const u8>(buf.data(), 9u + n), now_ms);
+        }
+        return;
+    }
+    if (!peer_addr_.valid()) return;
     const std::size_t n = encode_net_packet(pkt, buf);
     if (n > 0u) {
         (void)sock_.send_to(peer_addr_, std::span<const u8>(buf.data(), n), now_ms);
@@ -223,7 +240,9 @@ void NetplaySession::handle_packet(const NetPacket& pkt, const NetAddress& src, 
                 status_text_ = "RULES MISMATCH";
                 return;
             }
-            peer_addr_ = src;
+            if (!using_relay_) {
+                peer_addr_ = src;
+            }
             remote_nick_ = pkt.handshake.nickname.data();
             remote_country_ = pkt.handshake.country.data();
             remote_player_id_ = pkt.handshake.player_id;
@@ -330,17 +349,24 @@ void NetplaySession::poll(u64 now_ms) {
         }
     }
 
-    if (state_ == NetplayState::Handshaking && (now_ms - last_handshake_tx_ms_) >= 120u) {
-        // Both Host & Guest send periodic NAT Punch packets so symmetric/restricted NAT
-        // pinholes open reliably even if peers receive MATCH_START at slightly different times.
-        NetPacket punch;
-        punch.type = NetPacketType::Punch;
-        punch.session_id = session_id_;
-        send_packet(punch, now_ms);
-        if (!is_host_) {
-            send_handshake(NetPacketType::HandshakeReq, now_ms);
-        } else {
-            last_handshake_tx_ms_ = now_ms;
+    if (state_ == NetplayState::Handshaking) {
+        if (!using_relay_ && cfg_.relay_addr.valid() && cfg_.relay_match_id != 0u &&
+            now_ms >= handshake_start_ms_ + kRelayFallbackDelayMs) {
+            using_relay_ = true;
+            status_text_ = "CGNAT RELAY FALLBACK...";
+        }
+        if ((now_ms - last_handshake_tx_ms_) >= 120u) {
+            // Both Host & Guest send periodic NAT Punch packets so symmetric/restricted NAT
+            // pinholes open reliably even if peers receive MATCH_START at slightly different times.
+            NetPacket punch;
+            punch.type = NetPacketType::Punch;
+            punch.session_id = session_id_;
+            send_packet(punch, now_ms);
+            if (!is_host_) {
+                send_handshake(NetPacketType::HandshakeReq, now_ms);
+            } else {
+                last_handshake_tx_ms_ = now_ms;
+            }
         }
     }
 
@@ -441,6 +467,7 @@ NetplayStats NetplaySession::stats() const {
     NetplayStats s;
     s.state = state_;
     s.is_host = is_host_;
+    s.using_relay = using_relay_;
     s.current_frame = current_frame_;
     s.rtt_ms = rtt_ms_;
     s.input_delay = cfg_.input_delay;

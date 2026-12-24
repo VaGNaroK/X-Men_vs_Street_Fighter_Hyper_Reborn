@@ -39,7 +39,9 @@ struct IncomingChallenge {
 
 struct LobbyMatchStart {
     bool is_host = false; // role == 0 -> Host (P1), role == 1 -> Guest (P2)
+    u32 match_id = 0u;    // Relay room ID on `relay_addr` for CGNAT fallback
     NetAddress peer_addr;
+    NetAddress relay_addr;
     std::string peer_pid_hex;
     std::string peer_nick;
     std::string peer_country;

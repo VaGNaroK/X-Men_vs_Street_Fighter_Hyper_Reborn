@@ -29,11 +29,14 @@ struct NetplayConfig {
     std::string country  = "BR";
     u32 sim_rtt_ms   = 0u;   // Artificial RTT for loopback testing
     u32 sim_loss_pct = 0u;   // Artificial packet loss % for loopback testing
+    NetAddress relay_addr{}; // Optional Lobby UDP Relay for CGNAT / Symmetric NAT fallback
+    u32 relay_match_id = 0u; // Non-zero match room ID on relay_addr
 };
 
 struct NetplayStats {
     NetplayState state = NetplayState::Inactive;
     bool is_host = false;
+    bool using_relay = false;
     u64 current_frame = 0u;
     u32 rtt_ms = 0u;
     u8  input_delay = 2u;
@@ -58,6 +61,7 @@ class NetplaySession {
 public:
     static constexpr u64 kCrcCheckIntervalFrames = 60u;
     static constexpr u64 kDisconnectTimeoutMs    = 8000u;
+    static constexpr u64 kRelayFallbackDelayMs   = 3000u; // Auto-switch to UDP Relay if P2P blocked by CGNAT
 
     NetplaySession() = default;
 
@@ -130,6 +134,8 @@ private:
     NetplayConfig cfg_;
     NetplayState state_ = NetplayState::Inactive;
     bool is_host_ = false;
+    bool using_relay_ = false;
+    u64 handshake_start_ms_ = 0u;
     u32 session_id_ = 0u;
 
     RollbackManager rollback_;

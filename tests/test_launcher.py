@@ -347,6 +347,42 @@ class TestLauncherRomAndReady(unittest.TestCase):
             self.assertIn("127.0.0.1:7777", cmd)
             self.assertIn("--accept-challenges", cmd)
 
+    def test_lobby_cgnat_udp_relay_forwarding(self) -> None:
+        import struct
+        import xmvsf_lobby_server as lobby_mod
+
+        class FakeSock:
+            def __init__(self) -> None:
+                self.sent: list[tuple[bytes, tuple[str, int]]] = []
+
+            def sendto(self, data: bytes, addr: tuple[str, int]) -> int:
+                self.sent.append((data, addr))
+                return len(data)
+
+        srv = lobby_mod.LobbyServer("127.0.0.1", 0, registry_path=None, demo_bots=False)
+        fake = FakeSock()
+        srv.sock = fake  # type: ignore[assignment]
+        srv.relay_rooms[42] = {"peer0": None, "peer1": None, "last_seen": 9999999.0}
+
+        inner_p0 = b"XVNP" + b"\x01\x04\x00\x00\x00\x01\x00\x00\x00\x00"
+        inner_p1 = b"XVNP" + b"\x01\x05\x00\x00\x00\x01\x00\x00\x00\x00"
+        pkt0 = b"XVRL" + struct.pack(">IB", 42, 0) + inner_p0
+        pkt1 = b"XVRL" + struct.pack(">IB", 42, 1) + inner_p1
+
+        # First packet registers peer0 endpoint; nothing forwarded yet
+        self.assertTrue(srv.handle_relay_packet(pkt0, ("10.0.0.1", 50001)))
+        self.assertEqual(len(fake.sent), 0)
+
+        # Peer1 packet registers peer1 and forwards raw inner NetPacket to peer0!
+        self.assertTrue(srv.handle_relay_packet(pkt1, ("10.0.0.2", 50002)))
+        self.assertEqual(len(fake.sent), 1)
+        self.assertEqual(fake.sent[0], (inner_p1, ("10.0.0.1", 50001)))
+
+        # Peer0 next packet forwards raw inner NetPacket to peer1!
+        self.assertTrue(srv.handle_relay_packet(pkt0, ("10.0.0.1", 50001)))
+        self.assertEqual(len(fake.sent), 2)
+        self.assertEqual(fake.sent[1], (inner_p0, ("10.0.0.2", 50002)))
+
 
 if __name__ == "__main__":
     unittest.main()

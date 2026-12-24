@@ -22,6 +22,7 @@ import json
 import os
 import re
 import socket
+import struct
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -64,6 +65,8 @@ class LobbyServer:
         self.pid_to_nick: Dict[str, str] = {}               # pid -> lower(nick)
         self.online: Dict[str, OnlinePlayer] = {}           # pid -> OnlinePlayer
         self.pending_challenges: Dict[str, Tuple[str, float, int]] = {}  # target_pid -> (from_pid, ts, delay)
+        self.relay_rooms: Dict[int, dict] = {}              # match_id -> {peer0, peer1, last_seen}
+        self.next_match_id: int = 1
         self.sock: Optional[socket.socket] = None
 
         self._load_registry()
@@ -163,6 +166,34 @@ class LobbyServer:
         ]
         for pid in stale:
             del self.online[pid]
+        stale_rooms = [
+            mid for mid, rm in self.relay_rooms.items()
+            if (now - rm["last_seen"]) > 1800.0
+        ]
+        for mid in stale_rooms:
+            del self.relay_rooms[mid]
+
+    def handle_relay_packet(self, data: bytes, addr: Tuple[str, int]) -> bool:
+        """Fast-path binary UDP Relay for CGNAT / Symmetric NAT fallback.
+        Header: b'XVRL' (4B) + match_id (u32 BE) + sender_role (u8: 0 or 1) + inner NetPacket.
+        """
+        if len(data) < 19 or data[:4] != b"XVRL":
+            return False
+        match_id, role = struct.unpack(">IB", data[4:9])
+        if role not in (0, 1):
+            return False
+        room = self.relay_rooms.get(match_id)
+        if room is None:
+            return False
+        room["last_seen"] = time.monotonic()
+        room[f"peer{role}"] = addr
+        other = room.get(f"peer{1 - role}")
+        if other is not None and self.sock is not None:
+            try:
+                self.sock.sendto(data[9:], other)
+            except OSError:
+                pass
+        return True
 
     def handle_message(self, msg: dict, addr: Tuple[str, int]) -> None:
         now = time.monotonic()
@@ -281,10 +312,16 @@ class LobbyServer:
             )
             challenger.status = 2
             target.status = 2
+            match_id = self.next_match_id
+            self.next_match_id = (self.next_match_id + 1) & 0x7FFFFFFF
+            if self.next_match_id == 0:
+                self.next_match_id = 1
+            self.relay_rooms[match_id] = {"peer0": None, "peer1": None, "last_seen": now}
             # Challenger = Host (role 0, P1), Accepter = Guest (role 1, P2)
             self._send(challenger.addr, {
                 "t": "MATCH_START",
                 "role": 0,
+                "match_id": match_id,
                 "peer_ip": tgt_ip,
                 "peer_port": tgt_port,
                 "peer_pid": target.pid,
@@ -295,6 +332,7 @@ class LobbyServer:
             self._send(target.addr, {
                 "t": "MATCH_START",
                 "role": 1,
+                "match_id": match_id,
                 "peer_ip": chal_ip,
                 "peer_port": chal_port,
                 "peer_pid": challenger.pid,
@@ -325,6 +363,9 @@ class LobbyServer:
                     data, addr = self.sock.recvfrom(2048)
                 except socket.timeout:
                     self._prune_stale(time.monotonic())
+                    continue
+                if data.startswith(b"XVRL"):
+                    self.handle_relay_packet(data, addr)
                     continue
                 try:
                     msg = json.loads(data.decode("utf-8"))
