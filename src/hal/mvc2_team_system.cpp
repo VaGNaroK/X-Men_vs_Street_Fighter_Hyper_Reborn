@@ -574,6 +574,8 @@ void Mvc2TeamSystem::reset() noexcept {
     state_ = Snapshot{};
     pick2_snap_ = {};
     pick3_snap_ = {};
+    select_pick3_anim_tick_ = {0u, 0u};
+    stage_map_anim_tick_ = {0u, 0u};
 }
 
 int Mvc2TeamSystem::living_count(int t) const noexcept {
@@ -2841,6 +2843,150 @@ void Mvc2TeamSystem::render_native_3v3_hud(
 
     const int ox = (width - kCps2NativeWidth) / 2;
 
+    // Shared ROM Presentation Pose Renderer (Capcom's official Bank 0x32, Seq 0x06):
+    // Used both for Pick #3's confirmation pose on 3v3 Character Select AND for the
+    // 3rd fighter on both sides of the 1P Arcade / 2P Versus Stage Presentation Map!
+    auto draw_rom_presentation_pose = [&](int team, u16 cid, u8 alt_color, u8 is_shadow,
+                                          int foot_x, int foot_y, bool flip_x, u8 bright,
+                                          u32 anim_tick, u8 dst_pal0, int min_y,
+                                          bool protect_select_cursor) noexcept -> bool {
+        if (cid > 0x0024u || (cid & 1u) != 0u) return false;
+        const u32 root = bus.read32(kRomTblAnimFrames + static_cast<u32>(cid) * 2u);
+        if (root < 0x00010000u || root >= 0x0037FF00u) return false;
+
+        // Resolve Bank 0x32, Seq 0x06 (Capcom's Select/Stage-Map presentation animation!)
+        // and advance keyframes using Capcom's exact per-keyframe durations until the final hold frame.
+        u32 spr = 0u;
+        const i32 bank32_s = static_cast<i32>(root) + static_cast<i32>(static_cast<i16>(bus.read16(root + 0x32u)));
+        if (bank32_s >= 0x00010000 && bank32_s < 0x0037FF00) {
+            const u32 bank32 = static_cast<u32>(bank32_s);
+            const u32 seq = bank32 + static_cast<u32>(bus.read16(bank32 + 0x06u));
+            if (seq >= 0x00010000u && seq + 16u < 0x0037FF00u) {
+                u32 acc_ticks = 0u;
+                for (u32 k = 0u; k < 24u; ++k) {
+                    const u32 kf = seq + k * 16u;
+                    if (kf + 8u >= 0x0037FF00u) break;
+                    const u16 dur = bus.read16(kf + 2u);
+                    const u32 cand_spr = bus.read32(kf + 4u);
+                    if (cand_spr < 0x00010000u || cand_spr + 12u >= 0x0037FF00u) break;
+                    spr = cand_spr;
+                    if ((dur & 0x8000u) != 0u || dur == 0u) break; // Final pose hold!
+                    acc_ticks += static_cast<u32>(dur);
+                    if (anim_tick < acc_ticks) break;
+                }
+            }
+        }
+        // Fallback to Bank 0x00 standing idle if Bank 0x32 wasn't available
+        if (spr == 0u) {
+            const i32 bank_s = static_cast<i32>(root) + static_cast<i32>(static_cast<i16>(bus.read16(root)));
+            if (bank_s < 0x00010000 || bank_s >= 0x0037FF00) return false;
+            const u32 bank = static_cast<u32>(bank_s);
+            const u32 seq = bank + static_cast<u32>(bus.read16(bank));
+            if (seq < 0x00010000u || seq + 8u >= 0x0037FF00u) return false;
+            spr = bus.read32(seq + 4u);
+            if (spr < 0x00010000u || spr + 12u >= 0x0037FF00u) return false;
+        }
+
+        const int cnt = std::min<int>(40, static_cast<int>(bus.read16(spr + 4u)) + 1);
+        const u32 pos_ptr = bus.read32(spr + 6u);
+        if (pos_ptr < 0x00010000u || pos_ptr + 4u >= 0x0037FF00u) return false;
+        const u16 pos_hdr = bus.read16(pos_ptr);
+        const u32 bank_code_base = static_cast<u32>(bus.read8(kRomTblSpriteBank + cid + 1u) & 0x06u) << 15u;
+
+        // Load fighter body palette (+ secondary claws palette for Wolverine) into host LUT
+        const u32 pal_rom = bus.read32(kRomTblPalettes + static_cast<u32>(cid) * 2u) +
+                            (alt_color != 0u ? 0x60u : 0u);
+        const u16 bright_hi = static_cast<u16>(static_cast<u16>(bright) << 12u);
+        for (u32 subp = 0u; subp < 2u; ++subp) {
+            for (u32 c = 0u; c < 16u; ++c) {
+                if (c == 15u) {
+                    live_pal[static_cast<std::size_t>(dst_pal0 + subp) * 16u + c] = Rgba8{0, 0, 0, 0};
+                    continue;
+                }
+                const u16 w = (pal_rom >= 0x00010000u && pal_rom + 0x40u < 0x00380000u)
+                    ? bus.read16(pal_rom + (subp * 16u + c) * 2u) : 0x0888u;
+                Rgba8 col = decode_cps2_color(static_cast<u16>(bright_hi | (w & 0x0FFFu)), false);
+                if (is_shadow != 0u) {
+                    const int lum = (static_cast<int>(col.r) * 77 + static_cast<int>(col.g) * 150 + static_cast<int>(col.b) * 29) >> 8;
+                    col = Rgba8{static_cast<u8>(lum / 6), static_cast<u8>(lum / 5),
+                                static_cast<u8>(std::min(255, (lum * 2) / 5 + 8)), 255u};
+                }
+                live_pal[static_cast<std::size_t>(dst_pal0 + subp) * 16u + c] = col;
+            }
+        }
+        // Apply player's chosen custom color (C3..C6: BROWN/NOIR/VIOLET/SILVER) cleanly!
+        if (custom_palette != nullptr && is_shadow == 0u) {
+            custom_palette->apply_host_palette(bus, dst_pal0, cid, team, bright, live_pal);
+        }
+
+        int cx = 0;
+        int cy = 0;
+        u32 p_off = pos_ptr + 2u;
+        for (int i = 0; i < cnt; ++i) {
+            const u32 ent = spr + 10u + static_cast<u32>(i) * 4u;
+            const u32 code = bank_code_base + static_cast<u32>(bus.read16(ent));
+            const u8 sz = bus.read8(ent + 2u);
+            const u8 attr = bus.read8(ent + 3u);
+            const u8 pal_rel = (attr & 0x01u);
+            const bool eff_flip_x = flip_x ^ ((attr & 0x20u) != 0u);
+            const bool eff_flip_y = ((attr & 0x40u) != 0u);
+            const u8 pal_out = static_cast<u8>(dst_pal0 + pal_rel);
+            const int nx = static_cast<int>(sz & 0x0Fu) + 1;
+            const int ny = static_cast<int>((sz >> 4u) & 0x0Fu) + 1;
+
+            int dx = 0;
+            int dy = 0;
+            if (pos_hdr == 0u || i == 0) {
+                dx = static_cast<int>(static_cast<i16>(bus.read16(p_off)));
+                dy = static_cast<int>(static_cast<i16>(bus.read16(p_off + 2u)));
+                p_off += 4u;
+            } else {
+                dx = static_cast<int>(static_cast<i8>(bus.read8(p_off)));
+                dy = static_cast<int>(static_cast<i8>(bus.read8(p_off + 1u)));
+                p_off += 2u;
+            }
+            cx += dx;
+            cy += dy;
+
+            const int base_x = flip_x ? (foot_x - cx - nx * 16) : (foot_x + cx);
+            const int base_y = foot_y + cy;
+            for (int ty = 0; ty < ny; ++ty) {
+                const int sy = base_y + ty * 16;
+                if (sy >= height || sy + 16 <= 0) continue;
+                const int trow = eff_flip_y ? (ny - 1 - ty) : ty;
+                for (int tx = 0; tx < nx; ++tx) {
+                    const int sx = base_x + tx * 16;
+                    if (sx >= width || sx + 16 <= 0) continue;
+                    const int tcol = eff_flip_x ? (nx - 1 - tx) : tx;
+                    const u32 tcode = (code & ~0x0Fu) + ((code + static_cast<u32>(tcol)) & 0x0Fu) +
+                                      static_cast<u32>(trow) * 0x10u;
+                    for (int py = 0; py < 16; ++py) {
+                        const int dy_px = sy + py;
+                        if (dy_px < min_y || dy_px >= height) continue;
+                        const int src_y = eff_flip_y ? (15 - py) : py;
+                        const std::size_t row_off = static_cast<std::size_t>(dy_px) * static_cast<std::size_t>(width);
+                        for (int px = 0; px < 16; ++px) {
+                            const int dx_px = sx + px;
+                            if (dx_px < 0 || dx_px >= width) continue;
+                            const int src_x = eff_flip_x ? (15 - px) : px;
+                            const u8 cidx = sample_tile_px(tcode, src_x, src_y);
+                            if (cidx == 15u) continue;
+                            const std::size_t pidx = row_off + static_cast<std::size_t>(dx_px);
+                            const u8 ep = static_cast<u8>((fb[pidx] >> 8u) & 0xFFu);
+                            const u8 ec = static_cast<u8>(fb[pidx] & 0x0Fu);
+                            if (ec != 15u) {
+                                if (protect_select_cursor && ep == 27u) continue;
+                                if (dy_px >= 206 && ep <= 3u) continue;
+                            }
+                            fb[pidx] = static_cast<u16>((static_cast<u16>(pal_out) << 8u) | cidx);
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    };
+
     // ------------------------------------------------------------------------
     // Character Select 3-Slot Visual Team Strip (Option 1 — MvC2 style!):
     // Renders 3 crisp ROM portrait cards (36x24 each, y=14..37) in the upper
@@ -3030,10 +3176,12 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 const u8 pal_partner = static_cast<u8>((p == 0 ? 12u : 15u) + ((c0 == 0x0000u) ? 2u : 1u));
 
                 if (tm.pick3_stage == 1u) {
+                    select_pick3_anim_tick_[pi] = 0u;
                     // Pick #2 just confirmed -> capture its live standing pose & custom color!
                     capture_partner_standing(p, c0, tm.members[1].char_id, pick2_snap_[pi]);
                 } else if (tm.pick3_stage == 2u) {
-                    // Actively picking Pick #3: capture live Pick #3 continuously for stage 3,
+                    select_pick3_anim_tick_[pi] = 0u;
+                    // Actively picking Pick #3: capture live Pick #3 continuously for fallback,
                     // and composite saved Pick #2 in mid-echelon behind Pick #3 & the 4x5 grid!
                     if (c_partner <= 0x0024u && (c_partner & 1u) == 0u) {
                         capture_partner_standing(p, c0, c_partner, pick3_snap_[pi]);
@@ -3041,9 +3189,21 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                     const bool f3_claws = (c_partner == 0x0000u && c0 != 0x0000u);
                     draw_standing_snap(p, pick2_snap_[pi], tm.members[1], false, (p == 0 ? +22 : -22), -28, pal_partner, f3_claws, true);
                 } else if (tm.pick3_stage == 3u) {
-                    // All 3 picked (Capcom restored Pick #2 to HW slot): composite Pick #3 in front
-                    // with its confirmed Kick/Alt, Shadow, or Custom (C3..C6) palette!
-                    draw_standing_snap(p, pick3_snap_[pi], tm.members[2], true, (p == 0 ? +10 : -10), +4, pal_partner, false, false);
+                    // All 3 picked (Capcom restored Pick #2 to HW slot): play Pick #3's authentic
+                    // Capcom Bank 0x32, Seq 0x06 confirmation presentation pose with exact confirmed
+                    // Kick/Alt, Shadow, or Custom (C3..C6) colors!
+                    if (select_pick3_anim_tick_[pi] < 60000u) ++select_pick3_anim_tick_[pi];
+                    const u8 dst_pal0 = static_cast<u8>(kPalSavedStandingBase + static_cast<u8>(p * 2));
+                    const int foot_x = (p == 0) ? (ox + 50) : (ox + kCps2NativeWidth - 50);
+                    const int foot_y = 210;
+                    const bool drew_pose = draw_rom_presentation_pose(
+                        p, tm.members[2].char_id, tm.members[2].alt_color, tm.members[2].is_shadow,
+                        foot_x, foot_y, (p == 1), 0x0Fu, select_pick3_anim_tick_[pi], dst_pal0, 24, true);
+                    if (!drew_pose) {
+                        draw_standing_snap(p, pick3_snap_[pi], tm.members[2], true, (p == 0 ? +10 : -10), +4, pal_partner, false, false);
+                    }
+                } else {
+                    select_pick3_anim_tick_[pi] = 0u;
                 }
             }
         }
@@ -3245,144 +3405,6 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             return any_nz ? max_b : 0x0Fu;
         };
 
-        auto draw_rom_presentation_pose = [&](int team, u16 cid, u8 alt_color, u8 is_shadow,
-                                              int foot_x, int foot_y, bool flip_x, u8 bright) noexcept {
-            if (cid > 0x0024u || (cid & 1u) != 0u) return;
-            const u32 root = bus.read32(kRomTblAnimFrames + static_cast<u32>(cid) * 2u);
-            if (root < 0x00010000u || root >= 0x0037FF00u) return;
-
-            // Resolve Bank 0x32, Seq 0x06 (Capcom's Select/Stage-Map presentation animation!)
-            // and advance keyframes using Capcom's exact per-keyframe durations until the final hold frame.
-            u32 spr = 0u;
-            const i32 bank32_s = static_cast<i32>(root) + static_cast<i32>(static_cast<i16>(bus.read16(root + 0x32u)));
-            if (bank32_s >= 0x00010000 && bank32_s < 0x0037FF00) {
-                const u32 bank32 = static_cast<u32>(bank32_s);
-                const u32 seq = bank32 + static_cast<u32>(bus.read16(bank32 + 0x06u));
-                if (seq >= 0x00010000u && seq + 16u < 0x0037FF00u) {
-                    u32 acc_ticks = 0u;
-                    const u32 target_tick = static_cast<u32>(stage_map_anim_tick_[static_cast<std::size_t>(team & 1)]);
-                    for (u32 k = 0u; k < 24u; ++k) {
-                        const u32 kf = seq + k * 16u;
-                        if (kf + 8u >= 0x0037FF00u) break;
-                        const u16 dur = bus.read16(kf + 2u);
-                        const u32 cand_spr = bus.read32(kf + 4u);
-                        if (cand_spr < 0x00010000u || cand_spr + 12u >= 0x0037FF00u) break;
-                        spr = cand_spr;
-                        if ((dur & 0x8000u) != 0u || dur == 0u) break; // Final pose hold!
-                        acc_ticks += static_cast<u32>(dur);
-                        if (target_tick < acc_ticks) break;
-                    }
-                }
-            }
-            // Fallback to Bank 0x00 standing idle if Bank 0x32 wasn't available
-            if (spr == 0u) {
-                const i32 bank_s = static_cast<i32>(root) + static_cast<i32>(static_cast<i16>(bus.read16(root)));
-                if (bank_s < 0x00010000 || bank_s >= 0x0037FF00) return;
-                const u32 bank = static_cast<u32>(bank_s);
-                const u32 seq = bank + static_cast<u32>(bus.read16(bank));
-                if (seq < 0x00010000u || seq + 8u >= 0x0037FF00u) return;
-                spr = bus.read32(seq + 4u);
-                if (spr < 0x00010000u || spr + 12u >= 0x0037FF00u) return;
-            }
-
-            const int cnt = std::min<int>(40, static_cast<int>(bus.read16(spr + 4u)) + 1);
-            const u32 pos_ptr = bus.read32(spr + 6u);
-            if (pos_ptr < 0x00010000u || pos_ptr + 4u >= 0x0037FF00u) return;
-            const u16 pos_hdr = bus.read16(pos_ptr);
-            const u32 bank_code_base = static_cast<u32>(bus.read8(kRomTblSpriteBank + cid + 1u) & 0x06u) << 15u;
-
-            // Load fighter body palette (+ secondary claws palette for Wolverine) into host LUT
-            const u8 dst_pal0 = static_cast<u8>(kPalStageMapBase + static_cast<u8>(team * 2));
-            const u32 pal_rom = bus.read32(kRomTblPalettes + static_cast<u32>(cid) * 2u) +
-                                (alt_color != 0u ? 0x60u : 0u);
-            const u16 bright_hi = static_cast<u16>(static_cast<u16>(bright) << 12u);
-            for (u32 subp = 0u; subp < 2u; ++subp) {
-                for (u32 c = 0u; c < 16u; ++c) {
-                    if (c == 15u) {
-                        live_pal[static_cast<std::size_t>(dst_pal0 + subp) * 16u + c] = Rgba8{0, 0, 0, 0};
-                        continue;
-                    }
-                    const u16 w = (pal_rom >= 0x00010000u && pal_rom + 0x40u < 0x00380000u)
-                        ? bus.read16(pal_rom + (subp * 16u + c) * 2u) : 0x0888u;
-                    Rgba8 col = decode_cps2_color(static_cast<u16>(bright_hi | (w & 0x0FFFu)), false);
-                    if (is_shadow != 0u) {
-                        const int lum = (static_cast<int>(col.r) * 77 + static_cast<int>(col.g) * 150 + static_cast<int>(col.b) * 29) >> 8;
-                        col = Rgba8{static_cast<u8>(lum / 6), static_cast<u8>(lum / 5),
-                                    static_cast<u8>(std::min(255, (lum * 2) / 5 + 8)), 255u};
-                    }
-                    live_pal[static_cast<std::size_t>(dst_pal0 + subp) * 16u + c] = col;
-                }
-            }
-            // Apply player's chosen custom color (C3..C6: BROWN/NOIR/VIOLET/SILVER) cleanly!
-            if (custom_palette != nullptr && is_shadow == 0u) {
-                custom_palette->apply_host_palette(bus, dst_pal0, cid, team, bright, live_pal);
-            }
-
-            int cx = 0;
-            int cy = 0;
-            u32 p_off = pos_ptr + 2u;
-            for (int i = 0; i < cnt; ++i) {
-                const u32 ent = spr + 10u + static_cast<u32>(i) * 4u;
-                const u32 code = bank_code_base + static_cast<u32>(bus.read16(ent));
-                const u8 sz = bus.read8(ent + 2u);
-                const u8 attr = bus.read8(ent + 3u);
-                const u8 pal_rel = (attr & 0x01u);
-                const bool eff_flip_x = flip_x ^ ((attr & 0x20u) != 0u);
-                const bool eff_flip_y = ((attr & 0x40u) != 0u);
-                const u8 pal_out = static_cast<u8>(dst_pal0 + pal_rel);
-                const int nx = static_cast<int>(sz & 0x0Fu) + 1;
-                const int ny = static_cast<int>((sz >> 4u) & 0x0Fu) + 1;
-
-                int dx = 0;
-                int dy = 0;
-                if (pos_hdr == 0u || i == 0) {
-                    dx = static_cast<int>(static_cast<i16>(bus.read16(p_off)));
-                    dy = static_cast<int>(static_cast<i16>(bus.read16(p_off + 2u)));
-                    p_off += 4u;
-                } else {
-                    dx = static_cast<int>(static_cast<i8>(bus.read8(p_off)));
-                    dy = static_cast<int>(static_cast<i8>(bus.read8(p_off + 1u)));
-                    p_off += 2u;
-                }
-                cx += dx;
-                cy += dy;
-
-                const int base_x = flip_x ? (foot_x - cx - nx * 16) : (foot_x + cx);
-                const int base_y = foot_y + cy;
-                for (int ty = 0; ty < ny; ++ty) {
-                    const int sy = base_y + ty * 16;
-                    if (sy >= height || sy + 16 <= 0) continue;
-                    const int trow = eff_flip_y ? (ny - 1 - ty) : ty;
-                    for (int tx = 0; tx < nx; ++tx) {
-                        const int sx = base_x + tx * 16;
-                        if (sx >= width || sx + 16 <= 0) continue;
-                        const int tcol = eff_flip_x ? (nx - 1 - tx) : tx;
-                        const u32 tcode = (code & ~0x0Fu) + ((code + static_cast<u32>(tcol)) & 0x0Fu) +
-                                          static_cast<u32>(trow) * 0x10u;
-                        for (int py = 0; py < 16; ++py) {
-                            const int dy_px = sy + py;
-                            if (dy_px < 20 || dy_px >= height) continue;
-                            const int src_y = eff_flip_y ? (15 - py) : py;
-                            const std::size_t row_off = static_cast<std::size_t>(dy_px) * static_cast<std::size_t>(width);
-                            for (int px = 0; px < 16; ++px) {
-                                const int dx_px = sx + px;
-                                if (dx_px < 0 || dx_px >= width) continue;
-                                const int src_x = eff_flip_x ? (15 - px) : px;
-                                const u8 cidx = sample_tile_px(tcode, src_x, src_y);
-                                if (cidx == 15u) continue;
-                                const std::size_t pidx = row_off + static_cast<std::size_t>(dx_px);
-                                const u8 ep = static_cast<u8>((fb[pidx] >> 8u) & 0xFFu);
-                                const u8 ec = static_cast<u8>(fb[pidx] & 0x0Fu);
-                                // Keep bottom fighter nameplate & PRESS START text readable on top
-                                if (ec != 15u && dy_px >= 206 && ep <= 3u) continue;
-                                fb[pidx] = static_cast<u16>((static_cast<u16>(pal_out) << 8u) | cidx);
-                            }
-                        }
-                    }
-                }
-            }
-        };
-
         const u16 p1_hw0 = bus.read16(kAddrPointBase[0] + kOffCharId2);
         const u16 p1_hw1 = bus.read16(kAddrPartnerBase[0] + kOffCharId2);
         u16 p1_c2_resolved = pick_distinct_fallback_char(p1_hw0, p1_hw1, 0);
@@ -3423,9 +3445,11 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 alt2 = (c2 == p1_hw0 || c2 == p1_hw1 || c2 == p1_c2_resolved) ? 1u : 0u;
             }
 
+            const u8 dst_pal0 = static_cast<u8>(kPalStageMapBase + static_cast<u8>(t * 2));
             const int foot_x = (t == 0) ? (ox + 76) : (ox + kCps2NativeWidth - 76);
             const int foot_y = 206;
-            draw_rom_presentation_pose(t, c2, alt2, shd2, foot_x, foot_y, (t == 1), bright);
+            draw_rom_presentation_pose(t, c2, alt2, shd2, foot_x, foot_y, (t == 1), bright,
+                                       stage_map_anim_tick_[ti], dst_pal0, 20, false);
         }
         return;
     }
