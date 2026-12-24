@@ -3257,7 +3257,10 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 const u32 ent = spr + 10u + static_cast<u32>(i) * 4u;
                 const u32 code = bank_code_base + static_cast<u32>(bus.read16(ent));
                 const u8 sz = bus.read8(ent + 2u);
-                const u8 pal_rel = (bus.read8(ent + 3u) & 0x01u);
+                const u8 attr = bus.read8(ent + 3u);
+                const u8 pal_rel = (attr & 0x01u);
+                const bool eff_flip_x = flip_x ^ ((attr & 0x20u) != 0u);
+                const bool eff_flip_y = ((attr & 0x40u) != 0u);
                 const u8 pal_out = static_cast<u8>(dst_pal0 + pal_rel);
                 const int nx = static_cast<int>(sz & 0x0Fu) + 1;
                 const int ny = static_cast<int>((sz >> 4u) & 0x0Fu) + 1;
@@ -3281,21 +3284,23 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 for (int ty = 0; ty < ny; ++ty) {
                     const int sy = base_y + ty * 16;
                     if (sy >= height || sy + 16 <= 0) continue;
+                    const int trow = eff_flip_y ? (ny - 1 - ty) : ty;
                     for (int tx = 0; tx < nx; ++tx) {
                         const int sx = base_x + tx * 16;
                         if (sx >= width || sx + 16 <= 0) continue;
-                        const int tcol = flip_x ? (nx - 1 - tx) : tx;
+                        const int tcol = eff_flip_x ? (nx - 1 - tx) : tx;
                         const u32 tcode = (code & ~0x0Fu) + ((code + static_cast<u32>(tcol)) & 0x0Fu) +
-                                          static_cast<u32>(ty) * 0x10u;
+                                          static_cast<u32>(trow) * 0x10u;
                         for (int py = 0; py < 16; ++py) {
                             const int dy_px = sy + py;
                             if (dy_px < 20 || dy_px >= height) continue;
+                            const int src_y = eff_flip_y ? (15 - py) : py;
                             const std::size_t row_off = static_cast<std::size_t>(dy_px) * static_cast<std::size_t>(width);
                             for (int px = 0; px < 16; ++px) {
                                 const int dx_px = sx + px;
                                 if (dx_px < 0 || dx_px >= width) continue;
-                                const int src_x = flip_x ? (15 - px) : px;
-                                const u8 cidx = sample_tile_px(tcode, src_x, py);
+                                const int src_x = eff_flip_x ? (15 - px) : px;
+                                const u8 cidx = sample_tile_px(tcode, src_x, src_y);
                                 if (cidx == 15u) continue;
                                 const std::size_t pidx = row_off + static_cast<std::size_t>(dx_px);
                                 const u8 ep = static_cast<u8>((fb[pidx] >> 8u) & 0xFFu);
