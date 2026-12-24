@@ -97,7 +97,7 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
     // 0x02: Cyclops
     {{
         {"BROWN",  { 38.0f, 0.82f, 0.98f}, { 22.0f, 0.72f, 0.46f}},
-        {"NOIR",   { 38.0f, 0.82f, 0.98f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   { 36.0f, 0.78f, 0.88f}, {220.0f, 0.14f, 0.18f}},
         {"VIOLET", { 38.0f, 0.82f, 0.98f}, {278.0f, 0.82f, 0.60f}},
         {"SILVER", { 38.0f, 0.82f, 0.98f}, {215.0f, 0.12f, 0.88f}},
     }},
