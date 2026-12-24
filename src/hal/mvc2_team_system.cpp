@@ -2683,7 +2683,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         (bus.read16(kAddrPointBase[1] + kOffCharId2) != kCharApocalypse) &&
         (bus.read16(kAddrPartnerBase[1] + kOffCharId2) != kCharApocalypse);
     if (!in_stage_map) {
-        stage_map_anim_tick_ = 0u;
+        stage_map_anim_tick_ = {0u, 0u};
     }
     if (mode_ != TeamMode::Mvc2_3v3 || (state_.in_battle == 0u && state_.in_char_select == 0u && !in_stage_map) || gfx_4bpp.empty()) return;
     if (width < kCps2NativeWidth || height < kCps2NativeHeight) return;
@@ -3174,10 +3174,29 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     // with exact custom C3..C6 / Shadow / P1/P2 colors & live CRAM fade sync!
     // ------------------------------------------------------------------------
     if (in_stage_map) {
-        if (stage_map_anim_tick_ < 60000u) ++stage_map_anim_tick_;
         constexpr u8 kPalStageMapBase = 232u; // 232..233 = P1 3rd, 234..235 = P2 3rd
         const auto vram = bus.vram();
         const u32 pal_vram_base = bus.ppu().palette_vram_offset();
+
+        // Check whether Capcom's native standing fighter objects ($24==0x44, $26==0) for each side
+        // are already visible ($1 != 0) so P2's 3rd fighter never appears prematurely before P2 #1 & #2!
+        std::array<bool, 2> side_ready = {true, false};
+        {
+            bool p2_f0_vis = false;
+            bool p2_f1_vis = false;
+            u32 node = bus.read32(0x00FFDF00u);
+            for (int guard = 0; guard < 64 && node >= 0x00FF4000u && node < 0x00FFFF00u; ++guard) {
+                if (bus.read16(node + 0x24u) == 0x0044u &&
+                    bus.read8(node + 0x26u) == 0x00u &&
+                    bus.read8(node + 0x02u) == 1u &&
+                    bus.read8(node + 0x01u) != 0u) {
+                    if (bus.read8(node + 0x27u) == 0u) p2_f0_vis = true;
+                    else p2_f1_vis = true;
+                }
+                node = bus.read32(node + 0x2Cu);
+            }
+            side_ready[1] = (p2_f0_vis && p2_f1_vis);
+        }
 
         auto probe_pal_bright = [&](u32 obj_pal) noexcept -> u8 {
             u8 max_b = 0u;
@@ -3210,7 +3229,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
                 const u32 seq = bank32 + static_cast<u32>(bus.read16(bank32 + 0x06u));
                 if (seq >= 0x00010000u && seq + 16u < 0x0037FF00u) {
                     u32 acc_ticks = 0u;
-                    const u32 target_tick = static_cast<u32>(stage_map_anim_tick_);
+                    const u32 target_tick = static_cast<u32>(stage_map_anim_tick_[static_cast<std::size_t>(team & 1)]);
                     for (u32 k = 0u; k < 24u; ++k) {
                         const u32 kf = seq + k * 16u;
                         if (kf + 8u >= 0x0037FF00u) break;
@@ -3338,6 +3357,11 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         u16 p1_c2_resolved = pick_distinct_fallback_char(p1_hw0, p1_hw1, 0);
         for (int t = 0; t < 2; ++t) {
             const std::size_t ti = static_cast<std::size_t>(t);
+            if (!side_ready[ti]) {
+                stage_map_anim_tick_[ti] = 0u;
+                continue;
+            }
+            if (stage_map_anim_tick_[ti] < 60000u) ++stage_map_anim_tick_[ti];
             const auto& tm = state_.teams[ti];
             const u16 hw_c0 = bus.read16(kAddrPointBase[ti] + kOffCharId2);
             const u16 hw_c1 = bus.read16(kAddrPartnerBase[ti] + kOffCharId2);

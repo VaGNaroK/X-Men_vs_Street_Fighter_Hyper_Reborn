@@ -261,7 +261,7 @@ private:
     Snapshot state_{};
     mutable std::array<SelectStandingSnap, 2> pick2_snap_{};
     mutable std::array<SelectStandingSnap, 2> pick3_snap_{};
-    mutable u16 stage_map_anim_tick_ = 0u;
+    mutable std::array<u16, 2> stage_map_anim_tick_{0u, 0u};
 };
 
 /// Happy Birthday (FR-005) collision matrix bridge.
