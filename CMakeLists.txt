@@ -132,6 +132,7 @@ xmvsf_set_warnings(cps2_m68k)
 add_library(cps2_net STATIC
     src/net/lobby_client.cpp
     src/net/netplay_session.cpp
+    src/net/online_overlay.cpp
     src/net/player_identity.cpp
     src/net/rollback.cpp
     src/net/udp_transport.cpp

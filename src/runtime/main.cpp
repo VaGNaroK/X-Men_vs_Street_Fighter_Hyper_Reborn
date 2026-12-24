@@ -20,6 +20,10 @@
 #include "xmvsf/m68k/cpu_context.hpp"
 #include "xmvsf/m68k/hybrid_runner.hpp"
 #include "xmvsf/m68k/interpreter.hpp"
+#include "xmvsf/net/lobby_client.hpp"
+#include "xmvsf/net/netplay_session.hpp"
+#include "xmvsf/net/online_overlay.hpp"
+#include "xmvsf/net/player_identity.hpp"
 #include "xmvsf/net/rollback.hpp"
 
 #ifdef XMVSF_HAS_RECOMP
@@ -82,6 +86,15 @@ void print_usage(const char* argv0) {
         << "  --trace-flush-every N             Flush the ring every N frames (default 60)\n"
         << "  --trace-watchdog-cycles N         Stall threshold for a single M68k dispatch (default 500000)\n"
         << "  --trace-text                      Text instead of binary records\n"
+        << "  --host <port>                     Host GGPO UDP Rollback match on <port>\n"
+        << "  --connect <ip:port>               Connect to GGPO UDP Rollback host at <ip:port>\n"
+        << "  --delay <0..6>                    Netplay input delay in frames (default 2)\n"
+        << "  --lobby <ip:port>                 Connect to Online Lobby Server (F1=Challengers)\n"
+        << "  --nick <name>                     Set & persist Online Nickname (3..14 chars)\n"
+        << "  --country <CC>                    Set & persist 2-letter Country Flag (e.g. BR, JP, US)\n"
+        << "  --accept-challenges <on|off>      Accept Arcade 'New Challenger!' requests (default on)\n"
+        << "  --net-sim-rtt <ms>                Artificial RTT ms for local netplay stress testing\n"
+        << "  --net-sim-loss <pct>              Artificial packet loss % for local netplay stress testing\n"
         << "  -h, --help                        Show this help\n";
 }
 
@@ -234,6 +247,15 @@ int main(int argc, char** argv) {
     u64 trace_frame_hi = ~0ull;
     u64 trace_watchdog_cycles = 500000u;
     bool trace_text = false;
+    u16 net_host_port = 0u;
+    std::string net_connect_str;
+    u8 net_delay = 2u;
+    std::string net_lobby_str;
+    std::string net_nick_cli;
+    std::string net_country_cli;
+    bool net_accept_challenges = true;
+    u32 net_sim_rtt_ms = 0u;
+    u32 net_sim_loss_pct = 0u;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -362,6 +384,25 @@ int main(int argc, char** argv) {
             trace_watchdog_cycles = static_cast<u64>(std::stoull(argv[++i]));
         } else if (arg == "--trace-text") {
             trace_text = true;
+        } else if (arg == "--host" && i + 1 < argc) {
+            net_host_port = static_cast<u16>(std::stoul(argv[++i]) & 0xFFFFu);
+        } else if (arg == "--connect" && i + 1 < argc) {
+            net_connect_str = argv[++i];
+        } else if (arg == "--delay" && i + 1 < argc) {
+            net_delay = static_cast<u8>(std::min<unsigned long>(6ul, std::stoul(argv[++i])));
+        } else if (arg == "--lobby" && i + 1 < argc) {
+            net_lobby_str = argv[++i];
+        } else if (arg == "--nick" && i + 1 < argc) {
+            net_nick_cli = argv[++i];
+        } else if (arg == "--country" && i + 1 < argc) {
+            net_country_cli = argv[++i];
+        } else if (arg == "--accept-challenges" && i + 1 < argc) {
+            const std::string v = argv[++i];
+            net_accept_challenges = (v != "off" && v != "0" && v != "false");
+        } else if (arg == "--net-sim-rtt" && i + 1 < argc) {
+            net_sim_rtt_ms = static_cast<u32>(std::stoul(argv[++i]));
+        } else if (arg == "--net-sim-loss" && i + 1 < argc) {
+            net_sim_loss_pct = static_cast<u32>(std::min<unsigned long>(100ul, std::stoul(argv[++i])));
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             print_usage(argv[0]);
@@ -780,6 +821,81 @@ int main(int argc, char** argv) {
         std::optional<net::FullMachineState> saved_full;
         bool running = true;
 
+        // Online Identity (persistent Nickname -> unique player_id), GGPO Netplay & Lobby Client
+        const fs::path identity_path = assets_dir / "xmvsf_identity.ini";
+        net::PlayerIdentity player_id{};
+        (void)net::load_or_create_identity(identity_path, player_id);
+        bool id_dirty = false;
+        if (!net_nick_cli.empty()) {
+            player_id.nickname = net::sanitize_nickname(net_nick_cli, player_id.player_id);
+            id_dirty = true;
+        }
+        if (!net_country_cli.empty()) {
+            player_id.country = net::sanitize_country_code(net_country_cli);
+            id_dirty = true;
+        }
+        if (id_dirty) {
+            (void)net::save_identity(identity_path, player_id);
+        }
+
+        const auto make_netplay_cfg = [&]() -> net::NetplayConfig {
+            net::NetplayConfig nc;
+            nc.rom_crc32 = 0u;
+            nc.rules_hash = net::compute_rules_hash(
+                static_cast<u8>(rt_cfg.team_mode),
+                rt_cfg.secret_roster,
+                rt_cfg.secret_boost,
+                static_cast<u8>(rt_cfg.parry_mode),
+                static_cast<u8>(rt_cfg.air_dash_mode),
+                static_cast<u8>(rt_cfg.roll_mode),
+                static_cast<u8>(rt_cfg.combo_breaker_mode),
+                patch_sys.config_hash());
+            nc.input_delay = net_delay;
+            nc.player_id = player_id.player_id;
+            nc.nickname = player_id.nickname;
+            nc.country = player_id.country;
+            nc.sim_rtt_ms = net_sim_rtt_ms;
+            nc.sim_loss_pct = net_sim_loss_pct;
+            return nc;
+        };
+
+        net::NetplaySession netplay_sess;
+        net::LobbyClient lobby_client;
+        net::OnlineOverlay online_ui;
+        bool prev_lobby_up = false, prev_lobby_down = false, prev_lobby_confirm = false, prev_lobby_cancel = false;
+        bool prev_chal_accept = false, prev_chal_decline = false;
+
+        if (net_host_port != 0u) {
+            if (netplay_sess.start_host(net_host_port, make_netplay_cfg())) {
+                std::printf("[Netplay] Hosting GGPO UDP on port %u as %s [%s] (ID=%s, delay=%uf)\n",
+                            static_cast<unsigned>(netplay_sess.local_port()),
+                            player_id.nickname.c_str(), player_id.country.c_str(),
+                            player_id.player_id_hex.c_str(), static_cast<unsigned>(net_delay));
+            }
+        } else if (!net_connect_str.empty()) {
+            if (const auto addr = net::parse_net_address(net_connect_str); addr.has_value()) {
+                if (netplay_sess.start_connect(*addr, 0u, make_netplay_cfg())) {
+                    std::printf("[Netplay] Connecting GGPO UDP to %s as %s [%s] (ID=%s, delay=%uf)\n",
+                                addr->to_string().c_str(),
+                                player_id.nickname.c_str(), player_id.country.c_str(),
+                                player_id.player_id_hex.c_str(), static_cast<unsigned>(net_delay));
+                }
+            }
+        }
+
+        if (!net_lobby_str.empty()) {
+            if (const auto laddr = net::parse_net_address(net_lobby_str); laddr.has_value()) {
+                const u8 tm_bit = (rt_cfg.team_mode == hal::TeamMode::Mvc2_3v3) ? 1u : 0u;
+                if (lobby_client.connect(*laddr, player_id, tm_bit, net_accept_challenges,
+                                         net::LobbyPlayerStatus::Arcade, netplay_sess.local_port())) {
+                    std::printf("[Lobby] Connecting to %s as %s [%s] (ID=%s, F1=Online Challengers)\n",
+                                laddr->to_string().c_str(),
+                                player_id.nickname.c_str(), player_id.country.c_str(),
+                                player_id.player_id_hex.c_str());
+                }
+            }
+        }
+
         if (!dispatch.empty()) {
             std::printf("XMVSF: Hyper Reborn v%s - NATIVE C++20 HYBRID MODE (%zu recompiled functions, Audio=%s) @ 59.64 Hz!\n",
                         XMVSF_VERSION_STRING, dispatch.size(), audio_active ? "Z80+QSound" : "OFF");
@@ -822,6 +938,11 @@ int main(int argc, char** argv) {
                             rt_cfg.fullscreen = !rt_cfg.fullscreen;
                             apply_and_save_cfg();
                         } else if (menu.is_open()) {
+                            if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) key_confirm = true;
+                            else if (sym == SDLK_ESCAPE || sym == SDLK_BACKSPACE) key_cancel = true;
+                        } else if (sym == SDLK_F1) {
+                            online_ui.toggle_lobby();
+                        } else if (online_ui.is_lobby_open()) {
                             if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) key_confirm = true;
                             else if (sym == SDLK_ESCAPE || sym == SDLK_BACKSPACE) key_cancel = true;
                         } else {
@@ -1079,143 +1200,237 @@ int main(int argc, char** argv) {
                         --test_pulse_frames;
                     }
                     const bool any_start = bus.input().p1.start || bus.input().p2.start;
-                    if (menu.update_gameplay_hold(any_start)) {
+                    const u64 now_ms = net::monotonic_time_ms();
+
+                    // Poll Online Lobby & handle Arcade "New Challenger!" accept/decline + Match Start!
+                    if (lobby_client.is_connected()) {
+                        const u8 tm_bit = (rt_cfg.team_mode == hal::TeamMode::Mvc2_3v3) ? 1u : 0u;
+                        const auto lstatus = netplay_sess.is_active()
+                            ? net::LobbyPlayerStatus::InMatch
+                            : net::LobbyPlayerStatus::Arcade;
+                        lobby_client.set_presence(tm_bit, net_accept_challenges, lstatus, netplay_sess.local_port());
+                        lobby_client.poll(now_ms);
+
+                        if (online_ui.is_lobby_open()) {
+                            const bool up = bus.input().p1.up;
+                            const bool dn = bus.input().p1.down;
+                            const bool cf = key_confirm || bus.input().p1.lp;
+                            const bool cx = key_cancel || bus.input().p1.lk;
+                            const auto act = online_ui.update_lobby_input(
+                                up && !prev_lobby_up, dn && !prev_lobby_down,
+                                cf && !prev_lobby_confirm, cx && !prev_lobby_cancel,
+                                lobby_client, player_id);
+                            prev_lobby_up = up; prev_lobby_down = dn;
+                            prev_lobby_confirm = cf; prev_lobby_cancel = cx;
+                            if (act == net::OnlineUiAction::SendChallenge) {
+                                lobby_client.send_challenge(online_ui.selected_target_pid(), net_delay, now_ms);
+                            }
+                        } else {
+                            prev_lobby_up = prev_lobby_down = prev_lobby_confirm = prev_lobby_cancel = false;
+                        }
+
+                        if (lobby_client.incoming_challenge().has_value() && !netplay_sess.is_active()) {
+                            const bool acc_now = bus.input().p1.start;
+                            const bool dec_now = bus.input().p1.coin;
+                            if (acc_now && !prev_chal_accept) {
+                                // Pre-bind a local UDP port for direct P2P hole punching
+                                net::UdpSocket pre_sock;
+                                (void)pre_sock.bind(0u);
+                                const u16 p2p_p = pre_sock.local_port();
+                                pre_sock.close();
+                                lobby_client.accept_challenge(p2p_p, now_ms);
+                            } else if (dec_now && !prev_chal_decline) {
+                                lobby_client.decline_challenge(now_ms);
+                            }
+                            prev_chal_accept = acc_now;
+                            prev_chal_decline = dec_now;
+                        } else {
+                            prev_chal_accept = prev_chal_decline = false;
+                        }
+
+                        if (const auto ms = lobby_client.consume_match_start(); ms.has_value()) {
+                            online_ui.close_lobby();
+                            // Reset machine to deterministic Frame 0 so both peers start bit-exact!
+                            bus.reset();
+                            runner.reset();
+                            if (audio_active) audio_sys.reset();
+                            secret_roster.reset();
+                            custom_palette.reset();
+                            parry_sys.reset();
+                            air_dash_sys.reset();
+                            roll_sys.reset();
+                            combo_breaker_sys.reset();
+                            training_sys.set_mode(hal::TrainingMode::Off);
+                            mvc2_team.reset();
+                            frame = 0u;
+
+                            auto ncfg = make_netplay_cfg();
+                            ncfg.input_delay = ms->input_delay;
+                            if (ms->is_host) {
+                                (void)netplay_sess.start_host(0u, ncfg);
+                            } else {
+                                (void)netplay_sess.start_connect(ms->peer_addr, 0u, ncfg);
+                            }
+                            std::printf("[Lobby] MATCH START vs %s [%s] (%s, role=%s, delay=%uf)\n",
+                                        ms->peer_nick.c_str(), ms->peer_country.c_str(),
+                                        ms->peer_addr.to_string().c_str(),
+                                        ms->is_host ? "P1/HOST" : "P2/GUEST",
+                                        static_cast<unsigned>(ms->input_delay));
+                        }
+                    }
+
+                    if (!online_ui.is_lobby_open() && menu.update_gameplay_hold(any_start)) {
                         if (audio_active) audio_sys.set_sdl_paused(true);
-                    } else {
+                    } else if (!online_ui.is_lobby_open()) {
                         const auto t_step0 = std::chrono::steady_clock::now();
                         const u16 raw_p1 = net::pack_player_input(bus.input().p1);
                         const u16 raw_p2 = net::pack_player_input(bus.input().p2);
-                        // Apply Training P2 dummy record/loop BEFORE Mvc2Team/AirDash/Roll/Parry
-                        // so LB/LT shortcuts (Dash, Super Jump, Tag, Team Hyper) work in P2 macro loop!
-                        training_sys.apply_dummy_pre(bus);
-                        secret_roster.pre_frame(bus);
-                        // Trigger Capcom's authentic QSound Character Select cursor-move SFX (sub_078A5C:
-                        // D1 = 0 -> SFX 0x84 for P1, D1 = 1 -> SFX 0x85 for P2) whenever the 4x5 grid cursor moves.
-                        const u8 sr_move_mask = secret_roster.last_cursor_move_mask();
-                        if (sr_move_mask != 0u) {
-                            for (int p = 0; p < 2; ++p) {
-                                if ((sr_move_mask & (1u << p)) == 0u) continue;
-                                const auto saved_cpu = runner.capture_cpu();
-                                runner.ctx().a[5] = 0x00FF8000u;
-                                runner.ctx().d[1] = static_cast<u32>(p);
-                                runner.call_subroutine(0x00078A5Cu, 5000u);
-                                runner.restore_cpu(saved_cpu);
-                            }
-                        }
-                        custom_palette.pre_frame(bus);
-                        mvc2_team.pre_frame(bus);
-                        runner.ctx().mvc2_assist_shield_mask = mvc2_team.active_assist_mask();
-                        runner.ctx().mvc2_team_hyper_p2_mask = mvc2_team.active_team_hyper_p2_mask();
-                        parry_sys.pre_frame(bus);
-                        air_dash_sys.pre_frame(bus);
-                        const u8 ad_launch_mask = air_dash_sys.last_launch_mask();
-                        if (ad_launch_mask != 0u) {
-                            // Spawn Capcom's authentic Super Jump sparkling cyan/blue pixel emitter
-                            // (sub_065A20 -> $24=0x34 -> L_065AB4/L_065B12) ONCE on Air Dash launch!
-                            // Skip the 8-frame Super Jump ground takeoff delay ($4=2, $4E=1, $50=14)
-                            // so sparkles begin immediately on Frame 0 and last the full Air Dash.
-                            for (int p = 0; p < 2; ++p) {
-                                if ((ad_launch_mask & (1u << p)) == 0u) continue;
-                                const auto saved_cpu = runner.capture_cpu();
-                                runner.ctx().a[5] = 0x00FF8000u;
-                                runner.ctx().a[6] = (p == 0) ? 0x00FF4000u : 0x00FF4400u;
-                                runner.ctx().a[0] = 0u;
-                                runner.call_subroutine(0x00065A20u, 20000u);
-                                const u32 vfx_obj = runner.ctx().a[0];
-                                if (vfx_obj >= 0x00FF0000u && vfx_obj < 0x00FFFFC0u &&
-                                    bus.read16(vfx_obj + 0x24u) == 0x0034u) {
-                                    bus.write16(vfx_obj + 0x04u, 0x0002u); // Jump straight to active emitter L_065AB4
-                                    bus.write16(vfx_obj + 0x4Eu, 0x0001u); // Emit first sparkle cloud on next frame
-                                    bus.write16(vfx_obj + 0x50u, 0x000Eu); // 14-frame emitter duration (~Air Dash length)
+
+                        auto run_one_deterministic_frame = [&](bool is_resim) {
+                            training_sys.apply_dummy_pre(bus);
+                            secret_roster.pre_frame(bus);
+                            const u8 sr_move_mask = secret_roster.last_cursor_move_mask();
+                            if (sr_move_mask != 0u) {
+                                for (int p = 0; p < 2; ++p) {
+                                    if ((sr_move_mask & (1u << p)) == 0u) continue;
+                                    const auto saved_cpu = runner.capture_cpu();
+                                    runner.ctx().a[5] = 0x00FF8000u;
+                                    runner.ctx().d[1] = static_cast<u32>(p);
+                                    runner.call_subroutine(0x00078A5Cu, 5000u);
+                                    runner.restore_cpu(saved_cpu);
                                 }
-                                runner.restore_cpu(saved_cpu);
                             }
-                        }
-                        roll_sys.pre_frame(bus);
-                        const u8 cb_mask = combo_breaker_sys.pre_frame(bus);
-                        if (cb_mask != 0u) {
-                            if (audio_active) audio_sys.trigger_parry_sfx(1u);
-                            // Spawn Capcom's 100% authentic Advancing Guard ring sprite (sub_06B7F2)!
-                            for (int p = 0; p < 2; ++p) {
-                                if ((cb_mask & (1u << p)) == 0u) continue;
-                                const auto saved_cpu = runner.capture_cpu();
-                                const u32 fbase = (p == 0) ? 0x00FF4000u : 0x00FF4400u;
-                                runner.ctx().a[5] = 0x00FF8000u;
-                                runner.ctx().a[6] = fbase;
-                                runner.ctx().d[0] = 0u; // Subtype 0: emerald-cyan Advancing Guard ring
-                                runner.ctx().d[1] = bus.read16(fbase + 0x0Cu);
-                                runner.ctx().d[2] = bus.read16(fbase + 0x10u);
-                                runner.call_subroutine(0x0006B7F2u, 20000u);
-                                runner.restore_cpu(saved_cpu);
+                            custom_palette.pre_frame(bus);
+                            mvc2_team.pre_frame(bus);
+                            runner.ctx().mvc2_assist_shield_mask = mvc2_team.active_assist_mask();
+                            runner.ctx().mvc2_team_hyper_p2_mask = mvc2_team.active_team_hyper_p2_mask();
+                            parry_sys.pre_frame(bus);
+                            air_dash_sys.pre_frame(bus);
+                            const u8 ad_launch_mask = air_dash_sys.last_launch_mask();
+                            if (ad_launch_mask != 0u) {
+                                for (int p = 0; p < 2; ++p) {
+                                    if ((ad_launch_mask & (1u << p)) == 0u) continue;
+                                    const auto saved_cpu = runner.capture_cpu();
+                                    runner.ctx().a[5] = 0x00FF8000u;
+                                    runner.ctx().a[6] = (p == 0) ? 0x00FF4000u : 0x00FF4400u;
+                                    runner.ctx().a[0] = 0u;
+                                    runner.call_subroutine(0x00065A20u, 20000u);
+                                    const u32 vfx_obj = runner.ctx().a[0];
+                                    if (vfx_obj >= 0x00FF0000u && vfx_obj < 0x00FFFFC0u &&
+                                        bus.read16(vfx_obj + 0x24u) == 0x0034u) {
+                                        bus.write16(vfx_obj + 0x04u, 0x0002u);
+                                        bus.write16(vfx_obj + 0x4Eu, 0x0001u);
+                                        bus.write16(vfx_obj + 0x50u, 0x000Eu);
+                                    }
+                                    runner.restore_cpu(saved_cpu);
+                                }
                             }
-                        }
-                        training_sys.pre_frame(bus);
-                        if (patch_sys.any_active()) {
-                            patch_sys.apply_pre_frame(bus);
-                        }
-                        if (patch_sys.any_watch_active()) {
-                            runner.interpreter().set_write_watch(
-                                [](void* user, u32 pc, u32 addr, u8 width, u32 val) noexcept {
-                                    static_cast<hal::PatchSystem*>(user)->notify_interpreter_write(pc, addr, width, val);
-                                },
-                                &patch_sys);
+                            roll_sys.pre_frame(bus);
+                            const u8 cb_mask = combo_breaker_sys.pre_frame(bus);
+                            if (cb_mask != 0u) {
+                                if (audio_active && !is_resim) audio_sys.trigger_parry_sfx(1u);
+                                for (int p = 0; p < 2; ++p) {
+                                    if ((cb_mask & (1u << p)) == 0u) continue;
+                                    const auto saved_cpu = runner.capture_cpu();
+                                    const u32 fbase = (p == 0) ? 0x00FF4000u : 0x00FF4400u;
+                                    runner.ctx().a[5] = 0x00FF8000u;
+                                    runner.ctx().a[6] = fbase;
+                                    runner.ctx().d[0] = 0u;
+                                    runner.ctx().d[1] = bus.read16(fbase + 0x0Cu);
+                                    runner.ctx().d[2] = bus.read16(fbase + 0x10u);
+                                    runner.call_subroutine(0x0006B7F2u, 20000u);
+                                    runner.restore_cpu(saved_cpu);
+                                }
+                            }
+                            training_sys.pre_frame(bus);
+                            if (patch_sys.any_active()) {
+                                patch_sys.apply_pre_frame(bus);
+                            }
+                            if (patch_sys.any_watch_active()) {
+                                runner.interpreter().set_write_watch(
+                                    [](void* user, u32 pc, u32 addr, u8 width, u32 val) noexcept {
+                                        static_cast<hal::PatchSystem*>(user)->notify_interpreter_write(pc, addr, width, val);
+                                    },
+                                    &patch_sys);
+                            } else {
+                                runner.interpreter().set_write_watch(nullptr, nullptr);
+                            }
+                            if (rt_cfg.free_play) bus.write8(0xFF5460u, 1u);
+                            if (bus.read8(0xFFFCFCu) >= 3u) bus.write8(0xFFFCFCu, 2u);
+                            if (bus.read8(0xFFFCFFu) != 0u) bus.write8(0xFFFCFFu, 0u);
+                            const bool stage_in_game = (bus.read8(0x00FF5100u) == 1u);
+                            const u16 stage_pre_mode = bus.read16(0x00FF5104u);
+                            if (stage_in_game && rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 && stage_pre_mode != 0x0008u) {
+                                bus.write8(0x00FF5113u, static_cast<u8>(rt_cfg.stage_select));
+                            }
+                            runner.step_frame();
+                            if (stage_in_game && rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 && stage_pre_mode != 0x0008u) {
+                                bus.write8(0x00FF5113u, static_cast<u8>(rt_cfg.stage_select));
+                            }
+                            if (runner.ctx().mvc2_team_hyper_p2_mask != 0u) {
+                                runner.ctx().run_mvc2_partner2_pass(false);
+                            }
+                            const u8 parry_chain = parry_sys.post_frame(bus);
+                            if (parry_chain > 0u) {
+                                if (audio_active && !is_resim) audio_sys.trigger_parry_sfx(parry_chain);
+                                const u8 pmask = parry_sys.last_triggered_mask();
+                                for (int p = 0; p < 2; ++p) {
+                                    if ((pmask & (1u << p)) == 0u) continue;
+                                    const auto saved_cpu = runner.capture_cpu();
+                                    const u32 fbase = (p == 0) ? 0x00FF4000u : 0x00FF4400u;
+                                    runner.ctx().a[5] = 0x00FF8000u;
+                                    runner.ctx().a[6] = fbase;
+                                    runner.ctx().d[0] = 0u;
+                                    runner.ctx().d[1] = bus.read16(fbase + 0x0Cu);
+                                    runner.ctx().d[2] = bus.read16(fbase + 0x10u);
+                                    runner.call_subroutine(0x0006B7F2u, 20000u);
+                                    runner.restore_cpu(saved_cpu);
+                                }
+                            }
+                            secret_roster.post_frame(bus);
+                            custom_palette.post_frame(bus);
+                            training_sys.post_frame(bus);
+                            air_dash_sys.post_frame(bus);
+                            roll_sys.post_frame(bus);
+                            combo_breaker_sys.post_frame(bus);
+                            mvc2_team.post_frame(bus);
+                            if (patch_sys.any_watch_active()) {
+                                patch_sys.sample_watches_post_frame(frame + 1u, bus);
+                            }
+                            if (audio_active) audio_sys.step_frame();
+                            return std::pair<u8, u8>{parry_chain, cb_mask};
+                        };
+
+                        u8 parry_chain = 0u;
+                        u8 cb_mask = 0u;
+                        bool stepped_frame = false;
+
+                        if (netplay_sess.is_active()) {
+                            const auto step_cb = [&](net::FrameInput fi, bool is_resim) {
+                                net::unpack_frame_input(fi, bus.input());
+                                const auto [pc, cbm] = run_one_deterministic_frame(is_resim);
+                                if (!is_resim) { parry_chain = pc; cb_mask = cbm; }
+                            };
+                            const auto save_cb = [&](u64 f) -> net::FullMachineState {
+                                return net::capture_full_state(
+                                    f, bus, runner, audio_active ? &audio_sys : nullptr,
+                                    &secret_roster, &parry_sys, &training_sys, &mvc2_team,
+                                    &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette);
+                            };
+                            const auto load_cb = [&](const net::FullMachineState& st) -> bool {
+                                return net::restore_full_state(
+                                    st, bus, runner, audio_active ? &audio_sys : nullptr,
+                                    &secret_roster, &parry_sys, &training_sys, &mvc2_team,
+                                    &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette);
+                            };
+                            stepped_frame = netplay_sess.advance_frame(now_ms, raw_p1, step_cb, save_cb, load_cb);
                         } else {
-                            runner.interpreter().set_write_watch(nullptr, nullptr);
+                            const auto [pc, cbm] = run_one_deterministic_frame(false);
+                            parry_chain = pc;
+                            cb_mask = cbm;
+                            stepped_frame = true;
                         }
-                        if (rt_cfg.free_play) bus.write8(0xFF5460u, 1u); // board Free Play (verified 961004)
-                        if (bus.read8(0xFFFCFCu) >= 3u) bus.write8(0xFFFCFCu, 2u); // Default TURBO 2 (Euro 961004 factory EEPROM is 0x04 = Free Select!)
-                        if (bus.read8(0xFFFCFFu) != 0u) bus.write8(0xFFFCFFu, 0u); // Default MANUAL (skips NORMAL/AUTO Free Select popup on fresh EEPROM)
-                        // Clean-Room Stage Select (Spec 024): write Capcom's verified Stage ID byte
-                        // at 0x00FF5113 (-$2EED(A5), 0x00..0x0A) ONLY during an active human game
-                        // (0x00FF5100 == 1) and outside active Battle (0x0008) — never during Attract
-                        // Mode / Opening Intro (0x00FF5100 == 0), where scripted demo clips depend on
-                        // their own stage geometry and camera offsets.
-                        const bool stage_in_game = (bus.read8(0x00FF5100u) == 1u);
-                        const u16 stage_pre_mode = bus.read16(0x00FF5104u);
-                        if (stage_in_game && rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 && stage_pre_mode != 0x0008u) {
-                            bus.write8(0x00FF5113u, static_cast<u8>(rt_cfg.stage_select));
-                        }
-                        runner.step_frame();
-                        if (stage_in_game && rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 && stage_pre_mode != 0x0008u) {
-                            bus.write8(0x00FF5113u, static_cast<u8>(rt_cfg.stage_select));
-                        }
-                        // Virtual Partner 2 is outside Capcom's 4 hardware fighter slots, so the
-                        // native per-frame loops never tick it. The draw half runs inside the frame
-                        // (M68kContext hook at 0x01EB50/0x01EC1E, before sprite emission); here we
-                        // only advance its (bounded) M68k state machine once per frame.
-                        if (runner.ctx().mvc2_team_hyper_p2_mask != 0u) {
-                            runner.ctx().run_mvc2_partner2_pass(false);
-                        }
-                        const u8 parry_chain = parry_sys.post_frame(bus);
-                        if (parry_chain > 0u) {
-                            if (audio_active) audio_sys.trigger_parry_sfx(parry_chain);
-                            // Spawn Capcom's 100% native Advancing Guard ring sprite (sub_06B7F2) on Parry!
-                            const u8 pmask = parry_sys.last_triggered_mask();
-                            for (int p = 0; p < 2; ++p) {
-                                if ((pmask & (1u << p)) == 0u) continue;
-                                const auto saved_cpu = runner.capture_cpu();
-                                const u32 fbase = (p == 0) ? 0x00FF4000u : 0x00FF4400u;
-                                runner.ctx().a[5] = 0x00FF8000u;
-                                runner.ctx().a[6] = fbase;
-                                runner.ctx().d[0] = 0u; // Subtype 0: emerald-cyan Advancing Guard ring
-                                runner.ctx().d[1] = bus.read16(fbase + 0x0Cu);
-                                runner.ctx().d[2] = bus.read16(fbase + 0x10u);
-                                runner.call_subroutine(0x0006B7F2u, 20000u);
-                                runner.restore_cpu(saved_cpu);
-                            }
-                        }
-                        secret_roster.post_frame(bus);
-                        custom_palette.post_frame(bus);
-                        training_sys.post_frame(bus);
-                        air_dash_sys.post_frame(bus);
-                        roll_sys.post_frame(bus);
-                        combo_breaker_sys.post_frame(bus);
-                        mvc2_team.post_frame(bus);
-                        if (patch_sys.any_watch_active()) {
-                            patch_sys.sample_watches_post_frame(frame + 1u, bus);
-                        }
-                        if (audio_active) audio_sys.step_frame();
-                        ++frame;
+                        if (stepped_frame) ++frame;
 
                         {
                             const double frame_ms = std::chrono::duration<double, std::milli>(
@@ -1309,6 +1524,7 @@ int main(int argc, char** argv) {
                            mvc2_team.is_vs_screen_active(bus) ||
                            air_dash_sys.needs_overlay() || roll_sys.needs_overlay() ||
                            combo_breaker_sys.needs_overlay() ||
+                           online_ui.needs_render(lobby_client, netplay_sess) ||
                            patch_sys.any_active() || obj_inspector_on ||
                            tile_viewer_on || pal_viewer_on) {
                     bool cleared = false;
@@ -1364,6 +1580,14 @@ int main(int argc, char** argv) {
                     }
                     if (patch_sys.any_active()) {
                         patch_sys.render_badge_rgba(logical_w, logical_h, overlay_rgba, !cleared);
+                        cleared = true;
+                    }
+                    if (online_ui.needs_render(lobby_client, netplay_sess)) {
+                        online_ui.render_rgba(
+                            logical_w, logical_h, net::monotonic_time_ms(),
+                            player_id, net_accept_challenges,
+                            lobby_client, netplay_sess,
+                            overlay_rgba, !cleared);
                     }
                     video.upload_overlay_rgba(overlay_rgba, logical_w, logical_h);
                 } else {
@@ -1418,6 +1642,8 @@ int main(int argc, char** argv) {
                 "Clean shutdown (frames=" + std::to_string(frame) +
                 " stalls=" + std::to_string(flight_rec.stall_count()) +
                 " freezes=" + std::to_string(flight_rec.freeze_count()) + ")");
+            netplay_sess.stop();
+            lobby_client.disconnect();
             flight_rec.flush();
             flush_eeprom_if_dirty(true);
             input_mgr.shutdown();
