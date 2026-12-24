@@ -4319,14 +4319,17 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
                 const int x = dst_x0 + dx;
                 if (x < 0 || x >= canvas_w) continue;
                 const std::size_t fb_idx = static_cast<std::size_t>(y * canvas_w + x);
-                // Preserve Capcom's native VS logo (OBJ pal 24) AND both halves of the closing
-                // X-MEN metal shutter (Scroll1 pal 32..63 + Scroll2 pal 64..95) IN FRONT OF all 6 portraits!
+                // Preserve Capcom's native VS logo (OBJ pal 24), top-bar HUD text ("PRESS START" /
+                // "INSERT COIN" at y < 28 on OBJ pal 0..3 or Scroll1 pal 32..39), AND both halves
+                // of the closing X-MEN metal shutter (Scroll1 pal 32..63 + Scroll2 pal 64..95)
+                // IN FRONT OF all 6 portraits!
                 if (has_vs_mask) {
                     const u16 fb_px  = indexed_fb[fb_idx];
                     const u16 fb_pal = static_cast<u16>(fb_px >> 8u);
                     const u16 fb_col = static_cast<u16>(fb_px & 0x0Fu);
                     if (fb_col != 15u &&
                         (fb_pal == 24u ||
+                         (y < 28 && (fb_pal <= 3u || (fb_pal >= 32u && fb_pal < 40u))) ||
                          (sc1_in_front && fb_pal >= 32u && fb_pal < 64u) ||
                          (sc2_in_front && fb_pal >= 64u && fb_pal < 96u))) {
                         continue;
@@ -4346,15 +4349,16 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
         }
     };
 
-    // 3-tier vertical cascade anchored flush to left (P1) and right (P2) screen edges:
-    // Slot 0 (Point) top, Slot 1 (Assist 1) middle, Slot 2 (Assist 2) bottom — zero floating crop edges!
-    static constexpr std::array<int, 3> kSlotY      = {-4, 62, 134};
-    static constexpr int kSlideTotalFrames          = 14;
-    static constexpr int kSlideDistancePx           = 170;
+    // 3-tier pyramid cascade from top-center down to bottom-outer edges:
+    // Slot 0 (Point) top-inner, Slot 1 (Assist 1) mid-stepped, Slot 2 (Assist 2) bottom-outer!
+    static constexpr std::array<int, 3> kSlotY        = {-4, 62, 134};
+    static constexpr std::array<int, 3> kSlotInwardPx = {42, 20, 0};
+    static constexpr int kSlideTotalFrames            = 14;
+    static constexpr int kSlideDistancePx             = 170;
 
     const int cur_frame = static_cast<int>(state_.vs_screen_frames);
     // Capcom's authentic slow inward drift (L_0674C4: +-0x1C00 ~= 0.11 px/f):
-    // start 8px tucked behind the screen edge and drift smoothly to 0px flush over ~72 frames!
+    // start 8px further out and drift smoothly inward over ~72 frames!
     const int drift_in = (cur_frame > kSlideTotalFrames)
         ? std::min(8, (cur_frame - kSlideTotalFrames) / 9)
         : 0;
@@ -4367,8 +4371,9 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
         for (int s = 0; s < 3; ++s) {
             const int local_f = std::clamp(cur_frame - s * 2, 0, kSlideTotalFrames);
             const int rem = kSlideTotalFrames - local_f;
-            // Smooth quadratic ease-out slide-in from outer screen edge + Capcom slow inward drift
-            const int slide = (kSlideDistancePx * rem * rem) / (kSlideTotalFrames * kSlideTotalFrames) + (8 - drift_in);
+            // Smooth quadratic ease-out slide-in + pyramid inward offset + Capcom slow inward drift
+            const int slide = (kSlideDistancePx * rem * rem) / (kSlideTotalFrames * kSlideTotalFrames) +
+                              (8 - drift_in) - kSlotInwardPx[static_cast<std::size_t>(s)];
             draw_vs_portrait(members[static_cast<std::size_t>(s)], slide, kSlotY[static_cast<std::size_t>(s)], is_p1);
         }
     }
