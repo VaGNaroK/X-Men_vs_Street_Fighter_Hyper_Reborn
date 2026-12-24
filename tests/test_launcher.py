@@ -385,6 +385,45 @@ class TestLauncherRomAndReady(unittest.TestCase):
         self.assertEqual(len(fake.sent), 2)
         self.assertEqual(fake.sent[1], (inner_p0, ("10.0.0.2", 50002)))
 
+    def test_persistent_user_profile_dir_and_legacy_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy_assets = root / "alpha14" / "extracted"
+            legacy_assets.mkdir(parents=True)
+            profile_cfg = root / "appdata"
+            paths = launcher.LauncherPaths(
+                mode="windows_portable",
+                root_dir=root / "alpha14",
+                bin_dir=root / "alpha14",
+                assets_dir=legacy_assets,
+                exe_suffix=".exe",
+            )
+
+            # Windows resolves to %APPDATA%/xmvsf-hyper-reborn
+            win_prof = launcher._default_user_profile_dir({"APPDATA": str(profile_cfg)}, is_windows=True)
+            self.assertEqual(win_prof, profile_cfg / "xmvsf-hyper-reborn")
+
+            # Linux resolves to $XDG_CONFIG_HOME/xmvsf-hyper-reborn
+            lin_prof = launcher._default_user_profile_dir({"XDG_CONFIG_HOME": str(profile_cfg)}, is_windows=False)
+            self.assertEqual(lin_prof, profile_cfg / "xmvsf-hyper-reborn")
+
+            # Before migration, resolve_identity_file falls back to legacy assets_dir
+            legacy_id = legacy_assets / "xmvsf_identity.ini"
+            legacy_id.write_text("nickname=KALLEW\n", encoding="utf-8")
+            resolved_before = launcher.resolve_identity_file(
+                paths, env={"APPDATA": str(profile_cfg)}, is_windows=True
+            )
+            self.assertEqual(resolved_before, legacy_id)
+
+            # Once migrated to persistent profile dir, primary path always wins even across new versions
+            primary_id = win_prof / "xmvsf_identity.ini"
+            primary_id.parent.mkdir(parents=True, exist_ok=True)
+            primary_id.write_text("nickname=KALLEW\n", encoding="utf-8")
+            resolved_after = launcher.resolve_identity_file(
+                paths, env={"APPDATA": str(profile_cfg)}, is_windows=True
+            )
+            self.assertEqual(resolved_after, primary_id)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -99,6 +99,41 @@ def _default_user_assets_dir(env_map: dict[str, str], is_windows: bool) -> Path:
     return base / "xmvsf-hyper-reborn" / "extracted"
 
 
+def _default_user_profile_dir(env_map: dict[str, str], is_windows: bool) -> Path:
+    override_dir = env_map.get("XMVSF_PROFILE_DIR", "").strip()
+    if override_dir:
+        return Path(override_dir)
+    if is_windows:
+        roaming = env_map.get("APPDATA", "").strip()
+        if roaming:
+            return Path(roaming) / "xmvsf-hyper-reborn"
+        local_app = env_map.get("LOCALAPPDATA", "").strip()
+        if local_app:
+            return Path(local_app) / "xmvsf-hyper-reborn"
+        return Path.home() / "AppData" / "Roaming" / "xmvsf-hyper-reborn"
+    xdg_cfg = env_map.get("XDG_CONFIG_HOME", "").strip()
+    base = Path(xdg_cfg) if xdg_cfg else (Path.home() / ".config")
+    return base / "xmvsf-hyper-reborn"
+
+
+def resolve_identity_file(
+    paths: LauncherPaths,
+    *,
+    env: Optional[dict[str, str]] = None,
+    is_windows: Optional[bool] = None,
+) -> Path:
+    """Return persistent user identity path, falling back to legacy assets_dir if not yet migrated."""
+    env_map = os.environ if env is None else env
+    win = (os.name == "nt") if is_windows is None else is_windows
+    primary = _default_user_profile_dir(env_map, is_windows=win) / "xmvsf_identity.ini"
+    if primary.is_file():
+        return primary
+    legacy = paths.assets_dir / "xmvsf_identity.ini"
+    if legacy.is_file():
+        return legacy
+    return primary
+
+
 def resolve_launcher_paths(
     *,
     env: Optional[dict[str, str]] = None,
@@ -1178,7 +1213,7 @@ def launch_gui() -> int:
     saved_cc = "BR"
     saved_lobby = ""
     saved_accept = True
-    id_file = paths.assets_dir / "xmvsf_identity.ini"
+    id_file = resolve_identity_file(paths)
     if id_file.is_file():
         try:
             for line in id_file.read_text(encoding="utf-8", errors="ignore").splitlines():

@@ -13,7 +13,9 @@ namespace xmvsf::net {
 /// - `player_id` is a unique 64-bit hex ID generated once per installation.
 /// - `auth_token` is a 128-bit secret hex token proving ownership of `player_id`
 ///   to the Lobby Server so no other player can hijack the reserved `nickname`.
-/// - Stored in `<assets>/xmvsf_identity.ini` (excluded from Git via `.gitignore`).
+/// - Stored in the persistent per-user config directory (`%APPDATA%/xmvsf-hyper-reborn/`
+///   on Windows, `$XDG_CONFIG_HOME/xmvsf-hyper-reborn/` or `~/.config/xmvsf-hyper-reborn/`
+///   on Linux/macOS) so upgrading versions or re-extracting ROM assets never rotates `player_id`.
 struct PlayerIdentity {
     u64 player_id = 0u;
     std::string player_id_hex;  // 16 uppercase hex chars
@@ -41,5 +43,18 @@ struct PlayerIdentity {
 
 /// Persists `id` cleanly to `<path>` (preserving `player_id` and `auth_token`).
 [[nodiscard]] bool save_identity(const std::filesystem::path& path, const PlayerIdentity& id);
+
+/// Resolves the persistent per-user online profile directory outside any versioned/ROM folder:
+/// - `XMVSF_PROFILE_DIR` env var if set (useful for multi-instance testing)
+/// - Windows: `%APPDATA%/xmvsf-hyper-reborn` (fallback `%LOCALAPPDATA%` / `%USERPROFILE%/.config`)
+/// - POSIX: `$XDG_CONFIG_HOME/xmvsf-hyper-reborn` (fallback `$HOME/.config/xmvsf-hyper-reborn`)
+/// - Fallback: `fallback_dir` if no user home/config env vars are available.
+[[nodiscard]] std::filesystem::path resolve_user_profile_dir(
+    const std::filesystem::path& fallback_dir = {});
+
+/// Resolves `<profile_dir>/<filename>` and automatically migrates `<legacy_dir>/<filename>`
+/// on first run if the new file does not exist yet.
+[[nodiscard]] std::filesystem::path resolve_persistent_profile_file(
+    std::string_view filename, const std::filesystem::path& legacy_dir);
 
 } // namespace xmvsf::net

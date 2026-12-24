@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <random>
 
@@ -154,6 +155,57 @@ bool save_identity(const std::filesystem::path& path, const PlayerIdentity& id) 
     ofs << "lobby_addr=" << id.lobby_addr << "\n";
     ofs << "accept_challenges=" << (id.accept_challenges ? 1 : 0) << "\n";
     return ofs.good();
+}
+
+std::filesystem::path resolve_user_profile_dir(const std::filesystem::path& fallback_dir) {
+    auto get_env_str = [](const char* name) -> std::string {
+        const char* val = std::getenv(name);
+        return (val && *val) ? std::string(val) : std::string{};
+    };
+
+    if (const std::string override_dir = get_env_str("XMVSF_PROFILE_DIR"); !override_dir.empty()) {
+        return std::filesystem::path(override_dir);
+    }
+
+#ifdef _WIN32
+    if (const std::string appdata = get_env_str("APPDATA"); !appdata.empty()) {
+        return std::filesystem::path(appdata) / "xmvsf-hyper-reborn";
+    }
+    if (const std::string local_appdata = get_env_str("LOCALAPPDATA"); !local_appdata.empty()) {
+        return std::filesystem::path(local_appdata) / "xmvsf-hyper-reborn";
+    }
+    if (const std::string userprofile = get_env_str("USERPROFILE"); !userprofile.empty()) {
+        return std::filesystem::path(userprofile) / ".config" / "xmvsf-hyper-reborn";
+    }
+#else
+    if (const std::string xdg_cfg = get_env_str("XDG_CONFIG_HOME"); !xdg_cfg.empty()) {
+        return std::filesystem::path(xdg_cfg) / "xmvsf-hyper-reborn";
+    }
+    if (const std::string home = get_env_str("HOME"); !home.empty()) {
+        return std::filesystem::path(home) / ".config" / "xmvsf-hyper-reborn";
+    }
+#endif
+
+    return fallback_dir;
+}
+
+std::filesystem::path resolve_persistent_profile_file(
+    std::string_view filename, const std::filesystem::path& legacy_dir) {
+    const std::filesystem::path profile_dir = resolve_user_profile_dir(legacy_dir);
+    const std::filesystem::path target = profile_dir / std::filesystem::path(filename);
+
+    std::error_code ec;
+    if (!std::filesystem::exists(target, ec) && !legacy_dir.empty()) {
+        const std::filesystem::path legacy = legacy_dir / std::filesystem::path(filename);
+        if (legacy != target && std::filesystem::is_regular_file(legacy, ec)) {
+            if (target.has_parent_path()) {
+                std::filesystem::create_directories(target.parent_path(), ec);
+            }
+            (void)std::filesystem::copy_file(
+                legacy, target, std::filesystem::copy_options::skip_existing, ec);
+        }
+    }
+    return target;
 }
 
 } // namespace xmvsf::net

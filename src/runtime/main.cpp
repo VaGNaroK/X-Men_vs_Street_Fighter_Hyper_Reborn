@@ -831,7 +831,7 @@ int main(int argc, char** argv) {
         bool running = true;
 
         // Online Identity (persistent Nickname -> unique player_id), GGPO Netplay & Lobby Client
-        const fs::path identity_path = assets_dir / "xmvsf_identity.ini";
+        const fs::path identity_path = net::resolve_persistent_profile_file("xmvsf_identity.ini", assets_dir);
         net::PlayerIdentity player_id{};
         (void)net::load_or_create_identity(identity_path, player_id);
         bool id_dirty = false;
@@ -882,7 +882,7 @@ int main(int argc, char** argv) {
 
         net::NetplaySession netplay_sess;
         net::LobbyClient lobby_client;
-        lobby_client.load_blocked_list(assets_dir / "xmvsf_blocked.ini");
+        lobby_client.load_blocked_list(net::resolve_persistent_profile_file("xmvsf_blocked.ini", assets_dir));
         net::OnlineOverlay online_ui;
         bool prev_lobby_up = false, prev_lobby_down = false, prev_lobby_confirm = false, prev_lobby_block = false, prev_lobby_cancel = false;
         bool prev_chal_accept = false, prev_chal_decline = false;

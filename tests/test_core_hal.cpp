@@ -4676,6 +4676,39 @@ int test_udp_netplay_and_lobby() {
         CHECK(net::recommend_input_delay_for_rtt(130u) == 3u);
         CHECK(net::recommend_input_delay_for_rtt(210u) == 4u);
         std::filesystem::remove(tmp_id, ec);
+
+        // Persistent user profile directory & automatic one-time migration from legacy assets dir
+        const std::filesystem::path tmp_root = std::filesystem::temp_directory_path() / "xmvsf_test_profile_mig";
+        const std::filesystem::path legacy_dir = tmp_root / "extracted_old";
+        const std::filesystem::path profile_dir = tmp_root / "user_profile";
+        std::filesystem::remove_all(tmp_root, ec);
+        std::filesystem::create_directories(legacy_dir, ec);
+        CHECK(net::save_identity(legacy_dir / "xmvsf_identity.ini", id1));
+
+#ifdef _WIN32
+        _putenv_s("XMVSF_PROFILE_DIR", profile_dir.string().c_str());
+#else
+        setenv("XMVSF_PROFILE_DIR", profile_dir.string().c_str(), 1);
+#endif
+        const std::filesystem::path migrated_path =
+            net::resolve_persistent_profile_file("xmvsf_identity.ini", legacy_dir);
+        CHECK(migrated_path == profile_dir / "xmvsf_identity.ini");
+        CHECK(std::filesystem::is_regular_file(migrated_path));
+
+        // Even after wiping the legacy extracted/ folder, the persistent profile keeps player_id + auth_token
+        std::filesystem::remove_all(legacy_dir, ec);
+        net::PlayerIdentity id3{};
+        CHECK(net::load_or_create_identity(migrated_path, id3));
+        CHECK(id3.player_id == id1.player_id);
+        CHECK(id3.auth_token_hex == id1.auth_token_hex);
+        CHECK(id3.nickname == "VAGNAROK_BR");
+
+#ifdef _WIN32
+        _putenv_s("XMVSF_PROFILE_DIR", "");
+#else
+        unsetenv("XMVSF_PROFILE_DIR");
+#endif
+        std::filesystem::remove_all(tmp_root, ec);
     }
 
     // 3. Pixel-art Country Flags (16x11) render distinct artwork per country
