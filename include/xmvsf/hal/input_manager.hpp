@@ -23,6 +23,8 @@ struct GamepadSnapshot {
     bool dpad_right = false;
     i16 axis_lx = 0; ///< Left stick X in [-32768..32767]
     i16 axis_ly = 0; ///< Left stick Y in [-32768..32767]
+    i16 axis_rx = 0; ///< Right stick X in [-32768..32767]
+    i16 axis_ry = 0; ///< Right stick Y in [-32768..32767]
     i16 trigger_l = 0; ///< Left trigger in [0..32767]
     i16 trigger_r = 0; ///< Right trigger in [0..32767]
     bool btn_a = false;     ///< South (Cross / A) -> LK
@@ -38,7 +40,7 @@ struct GamepadSnapshot {
     bool btn_r3 = false;    ///< Right Stick Click (b10)
 };
 
-/// Physical button/trigger sources available for remapping on USB Gamepads & Arcade Sticks.
+/// Physical button/trigger/stick/dpad sources available for remapping on USB Gamepads, Fightsticks & Hitboxes.
 enum class PadControl : u8 {
     None = 0,
     A,
@@ -54,30 +56,51 @@ enum class PadControl : u8 {
     Guide,
     L3,
     R3,
+    DpadUp,
+    DpadDown,
+    DpadLeft,
+    DpadRight,
+    LStickUp,
+    LStickDown,
+    LStickLeft,
+    LStickRight,
+    RStickUp,
+    RStickDown,
+    RStickLeft,
+    RStickRight,
+    Auto, ///< Directional actions only: accepts D-Pad + Left Stick automatically
 };
 
-/// Remappable CPS-2 / MvC2 game actions per player.
+/// Remappable CPS-2 / MvC2 game actions per player (directions + 6 buttons + macros + Start/Coin).
 enum class GameButtonAction : u8 {
-    Lp = 0,
-    Mp = 1,
-    Hp = 2,
-    Lk = 3,
-    Mk = 4,
-    Hk = 5,
-    Assist1 = 6, // LB: 3P macro in 2v2, Assist 1 / Hold-Tag / Team Hyper in 3v3
-    Assist2 = 7, // LT: 3K macro in 2v2, Assist 2 / Hold-Tag / Team Hyper in 3v3
-    Start = 8,
-    Coin = 9,
-    Count = 10,
+    Up = 0,
+    Down = 1,
+    Left = 2,
+    Right = 3,
+    Lp = 4,
+    Mp = 5,
+    Hp = 6,
+    Lk = 7,
+    Mk = 8,
+    Hk = 9,
+    Assist1 = 10, // LB: 3P macro in 2v2, Assist 1 / Hold-Tag / Team Hyper in 3v3
+    Assist2 = 11, // LT: 3K macro in 2v2, Assist 2 / Hold-Tag / Team Hyper in 3v3
+    Start = 12,
+    Coin = 13,
+    Count = 14,
 };
 
-/// Per-player USB Gamepad / Arcade Stick button mapping (host-only, zero rollback state impact).
+/// Per-player USB Gamepad / Arcade Stick / Hitbox mapping (host-only, zero rollback state impact).
 struct GamepadButtonMap {
     static constexpr std::size_t kActionCount = static_cast<std::size_t>(GameButtonAction::Count);
     std::array<PadControl, kActionCount> bindings{};
 
     [[nodiscard]] static constexpr GamepadButtonMap default_capcom() noexcept {
         return GamepadButtonMap{{
+            PadControl::Auto,  // Up    (D-Pad Up or Left Stick Up)
+            PadControl::Auto,  // Down  (D-Pad Down or Left Stick Down)
+            PadControl::Auto,  // Left  (D-Pad Left or Left Stick Left)
+            PadControl::Auto,  // Right (D-Pad Right or Left Stick Right)
             PadControl::X,     // Lp
             PadControl::Y,     // Mp
             PadControl::RB,    // Hp
@@ -102,7 +125,7 @@ struct GamepadButtonMap {
     /// Assigns `ctrl` to `act`; if another action already used `ctrl`, swaps cleanly to avoid duplicates.
     constexpr void bind_with_swap(GameButtonAction act, PadControl ctrl) noexcept {
         const std::size_t dst = static_cast<std::size_t>(act);
-        if (ctrl != PadControl::None) {
+        if (ctrl != PadControl::None && ctrl != PadControl::Auto) {
             for (std::size_t i = 0; i < kActionCount; ++i) {
                 if (i != dst && bindings[i] == ctrl) {
                     bindings[i] = bindings[dst];
@@ -231,7 +254,8 @@ struct KeyboardButtonMap {
 [[nodiscard]] bool is_pad_control_pressed(
     const GamepadSnapshot& pad,
     PadControl ctrl,
-    i16 trigger_threshold = 8000) noexcept;
+    i16 trigger_threshold = 8000,
+    i16 stick_deadzone = 10000) noexcept;
 
 /// Resolves simultaneous opposite cardinal directions (Left+Right -> neutral, Up+Down -> neutral).
 void sanitize_socd(PlayerInput& p) noexcept;
@@ -343,7 +367,7 @@ private:
         KeyboardButtonMap::default_p1(),
         KeyboardButtonMap::default_p2()
     };
-    std::array<u16, kMaxSlots> capture_prev_mask_{0u, 0u};
+    std::array<u32, kMaxSlots> capture_prev_mask_{0u, 0u};
     bool initialized_ = false;
     bool swap_pads_ = false;
     bool assist_buttons_enabled_ = false;

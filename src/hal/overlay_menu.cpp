@@ -589,6 +589,10 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
                 const std::size_t pidx = (k[1] == '1') ? 0u : 1u;
                 const std::string_view suffix = std::string_view(k).substr(3);
                 static constexpr std::array<std::pair<std::string_view, GameButtonAction>, GamepadButtonMap::kActionCount> kActionKeys = {{
+                    {"up",    GameButtonAction::Up},
+                    {"down",  GameButtonAction::Down},
+                    {"left",  GameButtonAction::Left},
+                    {"right", GameButtonAction::Right},
                     {"lp",    GameButtonAction::Lp},
                     {"mp",    GameButtonAction::Mp},
                     {"hp",    GameButtonAction::Hp},
@@ -676,6 +680,10 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
             }
             ofs << "\n";
             static constexpr std::array<std::pair<const char*, GameButtonAction>, GamepadButtonMap::kActionCount> kActionKeys = {{
+                {"up",    GameButtonAction::Up},
+                {"down",  GameButtonAction::Down},
+                {"left",  GameButtonAction::Left},
+                {"right", GameButtonAction::Right},
                 {"lp",    GameButtonAction::Lp},
                 {"mp",    GameButtonAction::Mp},
                 {"hp",    GameButtonAction::Hp},
@@ -974,10 +982,13 @@ MenuAction OverlayMenu::activate_or_adjust_btn_config(int item, int dir, Runtime
         if (!btn_is_keyboard_) {
             // Left/Right cycles physical PadControl manually (works even without controller plugged in)
             const auto act = static_cast<GameButtonAction>(item - 2);
-            constexpr int kCtrlCount = static_cast<int>(PadControl::R3) + 1;
+            const bool is_dir = (item - 2) < 4;
+            const int ctrl_count = is_dir
+                ? (static_cast<int>(PadControl::Auto) + 1)
+                : (static_cast<int>(PadControl::RStickRight) + 1);
             const int cur = static_cast<int>(cfg.pad_maps[static_cast<std::size_t>(btn_player_)].get(act));
-            int next = (cur + dir) % kCtrlCount;
-            if (next < 0) next += kCtrlCount;
+            int next = (cur + dir) % ctrl_count;
+            if (next < 0) next += ctrl_count;
             cfg.pad_maps[static_cast<std::size_t>(btn_player_)].bind_with_swap(act, static_cast<PadControl>(next));
             return MenuAction::SettingsChanged;
         }
@@ -1075,7 +1086,8 @@ MenuAction OverlayMenu::update_menu_input(
             set_toast(std::string(ls.toast_bound_prefix) + key_scancode_name(captured_scancode));
             action = MenuAction::SettingsChanged;
         } else if (!btn_is_keyboard_ && captured_ctrl != PadControl::None) {
-            const auto act = static_cast<GameButtonAction>(std::clamp(btn_selected_ - 2, 0, 9));
+            const auto act = static_cast<GameButtonAction>(
+                std::clamp(btn_selected_ - 2, 0, static_cast<int>(GamepadButtonMap::kActionCount) - 1));
             cfg.pad_maps[static_cast<std::size_t>(btn_player_)].bind_with_swap(act, captured_ctrl);
             capturing_ = false;
             capture_timeout_ = 0;
@@ -1310,16 +1322,24 @@ void OverlayMenu::render_rgba(
                 }
                 return std::string("< ") + pad_control_name(bmap.get(act)) + " >";
             };
-            brows.push_back({ls.b_lp,    fmt_bind(2,  GameButtonAction::Lp)});
-            brows.push_back({ls.b_mp,    fmt_bind(3,  GameButtonAction::Mp)});
-            brows.push_back({ls.b_hp,    fmt_bind(4,  GameButtonAction::Hp)});
-            brows.push_back({ls.b_lk,    fmt_bind(5,  GameButtonAction::Lk)});
-            brows.push_back({ls.b_mk,    fmt_bind(6,  GameButtonAction::Mk)});
-            brows.push_back({ls.b_hk,    fmt_bind(7,  GameButtonAction::Hk)});
-            brows.push_back({ls.b_a1,    fmt_bind(8,  GameButtonAction::Assist1)});
-            brows.push_back({ls.b_a2,    fmt_bind(9,  GameButtonAction::Assist2)});
-            brows.push_back({ls.b_start, fmt_bind(10, GameButtonAction::Start)});
-            brows.push_back({ls.b_coin,  fmt_bind(11, GameButtonAction::Coin)});
+            const char* lbl_up    = is_pt ? "CIMA (UP)"    : is_es ? "ARRIBA (UP)"   : "UP";
+            const char* lbl_down  = is_pt ? "BAIXO (DOWN)" : is_es ? "ABAJO (DOWN)"  : "DOWN";
+            const char* lbl_left  = is_pt ? "ESQ (LEFT)"   : is_es ? "IZQ (LEFT)"    : "LEFT";
+            const char* lbl_right = is_pt ? "DIR (RIGHT)"  : is_es ? "DER (RIGHT)"   : "RIGHT";
+            brows.push_back({lbl_up,     fmt_bind(2,  GameButtonAction::Up)});
+            brows.push_back({lbl_down,   fmt_bind(3,  GameButtonAction::Down)});
+            brows.push_back({lbl_left,   fmt_bind(4,  GameButtonAction::Left)});
+            brows.push_back({lbl_right,  fmt_bind(5,  GameButtonAction::Right)});
+            brows.push_back({ls.b_lp,    fmt_bind(6,  GameButtonAction::Lp)});
+            brows.push_back({ls.b_mp,    fmt_bind(7,  GameButtonAction::Mp)});
+            brows.push_back({ls.b_hp,    fmt_bind(8,  GameButtonAction::Hp)});
+            brows.push_back({ls.b_lk,    fmt_bind(9,  GameButtonAction::Lk)});
+            brows.push_back({ls.b_mk,    fmt_bind(10, GameButtonAction::Mk)});
+            brows.push_back({ls.b_hk,    fmt_bind(11, GameButtonAction::Hk)});
+            brows.push_back({ls.b_a1,    fmt_bind(12, GameButtonAction::Assist1)});
+            brows.push_back({ls.b_a2,    fmt_bind(13, GameButtonAction::Assist2)});
+            brows.push_back({ls.b_start, fmt_bind(14, GameButtonAction::Start)});
+            brows.push_back({ls.b_coin,  fmt_bind(15, GameButtonAction::Coin)});
             brows.push_back({ls.b_reset, "CAPCOM 6-BTN"});
             brows.push_back({ls.b_back,  ""});
         }

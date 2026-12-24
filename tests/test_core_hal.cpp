@@ -2446,7 +2446,23 @@ int test_button_config_menu() {
     hal::merge_gamepad_into_player(pad, pinp, 10000, 8000, true, &map);
     CHECK(pinp.start && !pinp.coin);
 
-    // 2. INI persistence round-trip for P1 & P2 custom button maps.
+    // Hitbox / custom directional remapping on Gamepad (AUTO + custom DPad/RStick/Button bindings).
+    CHECK(map.get(hal::GameButtonAction::Up) == hal::PadControl::Auto);
+    map.bind_with_swap(hal::GameButtonAction::Up, hal::PadControl::RStickUp);
+    map.bind_with_swap(hal::GameButtonAction::Left, hal::PadControl::L3);
+    hal::GamepadSnapshot hbox{};
+    hbox.connected = true;
+    hbox.axis_ry = -25000; // Right Stick Up -> custom Up
+    hbox.btn_l3 = true;    // L3 -> custom Left
+    hbox.dpad_down = true; // AUTO -> D-Pad Down still works!
+    pinp = hal::PlayerInput{};
+    hal::merge_gamepad_into_player(hbox, pinp, 10000, 8000, true, &map);
+    CHECK(pinp.up && pinp.down && pinp.left && !pinp.right);
+    // Reset Up/Left back to Auto for clean INI test
+    map.set(hal::GameButtonAction::Up, hal::PadControl::DpadUp);
+    map.set(hal::GameButtonAction::Left, hal::PadControl::Auto);
+
+    // 2. INI persistence round-trip for P1 & P2 custom button & directional maps.
     hal::RuntimeConfig cfg_save{};
     cfg_save.pad_maps[0] = map;
     cfg_save.pad_maps[1].bind_with_swap(hal::GameButtonAction::Hp, hal::PadControl::L3);
@@ -2459,7 +2475,7 @@ int test_button_config_menu() {
     CHECK(cfg_load.pad_maps[0] == cfg_save.pad_maps[0]);
     CHECK(cfg_load.pad_maps[1] == cfg_save.pad_maps[1]);
 
-    // 3. OverlayMenu interactive BUTTON CONFIG sub-menu + live capture + reset defaults.
+    // 3. OverlayMenu interactive BUTTON CONFIG sub-menu + live capture (directions + buttons).
     hal::OverlayMenu menu;
     menu.open();
     hal::InputState idle{};
@@ -2479,11 +2495,27 @@ int test_button_config_menu() {
     CHECK(menu.is_in_button_config());
     CHECK(!menu.is_capturing_button());
 
-    // Move down 2 (past Player & Device to LIGHT PUNCH) and press Confirm -> enters live capture mode
+    // Move down 2 (past Player & Device to UP) and press Confirm -> captures RStickUp
     {
         hal::InputState dn{};
         dn.p1.down = true;
         for (int s = 0; s < 2; ++s) {
+            (void)menu.update_menu_input(dn, false, false, cfg_load);
+            (void)menu.update_menu_input(idle, false, false, cfg_load);
+        }
+    }
+    (void)menu.update_menu_input(idle, true, false, cfg_load);
+    CHECK(menu.is_capturing_button());
+    const hal::MenuAction act_up = menu.update_menu_input(idle, false, false, cfg_load, hal::PadControl::RStickUp);
+    CHECK(act_up == hal::MenuAction::SettingsChanged);
+    CHECK(!menu.is_capturing_button());
+    CHECK(cfg_load.pad_maps[0].get(hal::GameButtonAction::Up) == hal::PadControl::RStickUp);
+
+    // Move down 4 more (past UP/DOWN/LEFT/RIGHT to LIGHT PUNCH) and capture R3
+    {
+        hal::InputState dn{};
+        dn.p1.down = true;
+        for (int s = 0; s < 4; ++s) {
             (void)menu.update_menu_input(dn, false, false, cfg_load);
             (void)menu.update_menu_input(idle, false, false, cfg_load);
         }

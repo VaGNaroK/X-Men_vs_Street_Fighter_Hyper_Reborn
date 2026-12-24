@@ -21,9 +21,22 @@ const char* pad_control_name(PadControl ctrl) noexcept {
         case PadControl::RT:    return "RT";
         case PadControl::Back:  return "BACK";
         case PadControl::Start: return "START";
-        case PadControl::Guide: return "GUIDE";
-        case PadControl::L3:    return "L3";
-        case PadControl::R3:    return "R3";
+        case PadControl::Guide:       return "GUIDE";
+        case PadControl::L3:          return "L3";
+        case PadControl::R3:          return "R3";
+        case PadControl::DpadUp:      return "DPAD_UP";
+        case PadControl::DpadDown:    return "DPAD_DOWN";
+        case PadControl::DpadLeft:    return "DPAD_LEFT";
+        case PadControl::DpadRight:   return "DPAD_RIGHT";
+        case PadControl::LStickUp:    return "LS_UP";
+        case PadControl::LStickDown:  return "LS_DOWN";
+        case PadControl::LStickLeft:  return "LS_LEFT";
+        case PadControl::LStickRight: return "LS_RIGHT";
+        case PadControl::RStickUp:    return "RS_UP";
+        case PadControl::RStickDown:  return "RS_DOWN";
+        case PadControl::RStickLeft:  return "RS_LEFT";
+        case PadControl::RStickRight: return "RS_RIGHT";
+        case PadControl::Auto:        return "AUTO";
     }
     return "NONE";
 }
@@ -50,6 +63,19 @@ PadControl parse_pad_control(std::string_view name, PadControl fallback) noexcep
     if (up == "GUIDE" || up == "HOME")  return PadControl::Guide;
     if (up == "L3")    return PadControl::L3;
     if (up == "R3")    return PadControl::R3;
+    if (up == "DPAD_UP" || up == "DPADUP")       return PadControl::DpadUp;
+    if (up == "DPAD_DOWN" || up == "DPADDOWN")   return PadControl::DpadDown;
+    if (up == "DPAD_LEFT" || up == "DPADLEFT")   return PadControl::DpadLeft;
+    if (up == "DPAD_RIGHT" || up == "DPADRIGHT") return PadControl::DpadRight;
+    if (up == "LS_UP" || up == "LSUP")           return PadControl::LStickUp;
+    if (up == "LS_DOWN" || up == "LSDOWN")       return PadControl::LStickDown;
+    if (up == "LS_LEFT" || up == "LSLEFT")       return PadControl::LStickLeft;
+    if (up == "LS_RIGHT" || up == "LSRIGHT")     return PadControl::LStickRight;
+    if (up == "RS_UP" || up == "RSUP")           return PadControl::RStickUp;
+    if (up == "RS_DOWN" || up == "RSDOWN")       return PadControl::RStickDown;
+    if (up == "RS_LEFT" || up == "RSLEFT")       return PadControl::RStickLeft;
+    if (up == "RS_RIGHT" || up == "RSRIGHT")     return PadControl::RStickRight;
+    if (up == "AUTO")                            return PadControl::Auto;
     return fallback;
 }
 
@@ -173,22 +199,36 @@ int parse_key_scancode(std::string_view name, int fallback) noexcept {
 bool is_pad_control_pressed(
     const GamepadSnapshot& pad,
     PadControl ctrl,
-    i16 trigger_threshold) noexcept {
+    i16 trigger_threshold,
+    i16 stick_deadzone) noexcept {
     switch (ctrl) {
-        case PadControl::None:  return false;
-        case PadControl::A:     return pad.btn_a;
-        case PadControl::B:     return pad.btn_b;
-        case PadControl::X:     return pad.btn_x;
-        case PadControl::Y:     return pad.btn_y;
-        case PadControl::LB:    return pad.btn_lb;
-        case PadControl::RB:    return pad.btn_rb;
-        case PadControl::LT:    return pad.trigger_l > trigger_threshold;
-        case PadControl::RT:    return pad.trigger_r > trigger_threshold;
-        case PadControl::Back:  return pad.btn_back;
-        case PadControl::Start: return pad.btn_start;
-        case PadControl::Guide: return pad.btn_guide;
-        case PadControl::L3:    return pad.btn_l3;
-        case PadControl::R3:    return pad.btn_r3;
+        case PadControl::None:        return false;
+        case PadControl::A:           return pad.btn_a;
+        case PadControl::B:           return pad.btn_b;
+        case PadControl::X:           return pad.btn_x;
+        case PadControl::Y:           return pad.btn_y;
+        case PadControl::LB:          return pad.btn_lb;
+        case PadControl::RB:          return pad.btn_rb;
+        case PadControl::LT:          return pad.trigger_l > trigger_threshold;
+        case PadControl::RT:          return pad.trigger_r > trigger_threshold;
+        case PadControl::Back:        return pad.btn_back;
+        case PadControl::Start:       return pad.btn_start;
+        case PadControl::Guide:       return pad.btn_guide;
+        case PadControl::L3:          return pad.btn_l3;
+        case PadControl::R3:          return pad.btn_r3;
+        case PadControl::DpadUp:      return pad.dpad_up;
+        case PadControl::DpadDown:    return pad.dpad_down;
+        case PadControl::DpadLeft:    return pad.dpad_left;
+        case PadControl::DpadRight:   return pad.dpad_right;
+        case PadControl::LStickUp:    return pad.axis_ly < -stick_deadzone;
+        case PadControl::LStickDown:  return pad.axis_ly >  stick_deadzone;
+        case PadControl::LStickLeft:  return pad.axis_lx < -stick_deadzone;
+        case PadControl::LStickRight: return pad.axis_lx >  stick_deadzone;
+        case PadControl::RStickUp:    return pad.axis_ry < -stick_deadzone;
+        case PadControl::RStickDown:  return pad.axis_ry >  stick_deadzone;
+        case PadControl::RStickLeft:  return pad.axis_rx < -stick_deadzone;
+        case PadControl::RStickRight: return pad.axis_rx >  stick_deadzone;
+        case PadControl::Auto:        return false;
     }
     return false;
 }
@@ -216,15 +256,22 @@ void merge_gamepad_into_player(
     const GamepadButtonMap def = GamepadButtonMap::default_capcom();
     const GamepadButtonMap& m = map ? *map : def;
 
-    // 8-way direction: D-Pad OR Left Analog Stick
-    if (pad.dpad_up    || pad.axis_ly < -stick_deadzone) dst.up = true;
-    if (pad.dpad_down  || pad.axis_ly >  stick_deadzone) dst.down = true;
-    if (pad.dpad_left  || pad.axis_lx < -stick_deadzone) dst.left = true;
-    if (pad.dpad_right || pad.axis_lx >  stick_deadzone) dst.right = true;
-
     auto pressed = [&](GameButtonAction act) noexcept -> bool {
-        return is_pad_control_pressed(pad, m.get(act), trigger_threshold);
+        return is_pad_control_pressed(pad, m.get(act), trigger_threshold, stick_deadzone);
     };
+
+    // 8-way direction: AUTO accepts D-Pad OR Left Analog Stick; custom bindings accept any PadControl
+    const auto dir_pressed = [&](GameButtonAction act, bool auto_dpad, bool auto_lstick) noexcept -> bool {
+        const PadControl ctrl = m.get(act);
+        if (ctrl == PadControl::Auto) {
+            return auto_dpad || auto_lstick;
+        }
+        return is_pad_control_pressed(pad, ctrl, trigger_threshold, stick_deadzone);
+    };
+    if (dir_pressed(GameButtonAction::Up,    pad.dpad_up,    pad.axis_ly < -stick_deadzone)) dst.up = true;
+    if (dir_pressed(GameButtonAction::Down,  pad.dpad_down,  pad.axis_ly >  stick_deadzone)) dst.down = true;
+    if (dir_pressed(GameButtonAction::Left,  pad.dpad_left,  pad.axis_lx < -stick_deadzone)) dst.left = true;
+    if (dir_pressed(GameButtonAction::Right, pad.dpad_right, pad.axis_lx >  stick_deadzone)) dst.right = true;
 
     if (pressed(GameButtonAction::Lp)) dst.lp = true;
     if (pressed(GameButtonAction::Mp)) dst.mp = true;
@@ -460,6 +507,8 @@ GamepadSnapshot InputManager::sample_slot(std::size_t slot_idx) const noexcept {
         }
         snap.axis_lx    = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTX);
         snap.axis_ly    = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_LEFTY);
+        snap.axis_rx    = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTX);
+        snap.axis_ry    = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_RIGHTY);
         snap.trigger_l  = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERLEFT);
         snap.trigger_r  = SDL_GameControllerGetAxis(gc, SDL_CONTROLLER_AXIS_TRIGGERRIGHT);
         snap.btn_a      = SDL_GameControllerGetButton(gc, SDL_CONTROLLER_BUTTON_A) != 0;
@@ -485,11 +534,15 @@ GamepadSnapshot InputManager::sample_slot(std::size_t slot_idx) const noexcept {
             snap.dpad_left  = (hat & SDL_HAT_LEFT) != 0;
             snap.dpad_right = (hat & SDL_HAT_RIGHT) != 0;
         }
-        // Axes 0 & 1 (stick X/Y)
+        // Axes 0 & 1 (left stick X/Y) + Axes 2 & 3 (right stick X/Y if present)
         const int naxes = SDL_JoystickNumAxes(joy);
         if (naxes >= 2) {
             snap.axis_lx = SDL_JoystickGetAxis(joy, 0);
             snap.axis_ly = SDL_JoystickGetAxis(joy, 1);
+        }
+        if (naxes >= 4) {
+            snap.axis_rx = SDL_JoystickGetAxis(joy, 2);
+            snap.axis_ry = SDL_JoystickGetAxis(joy, 3);
         }
         // Standard 10-button USB arcade / HID layout fallback
         const int nbtns = SDL_JoystickNumButtons(joy);
@@ -617,12 +670,13 @@ std::size_t InputManager::connected_count() const noexcept {
 
 namespace {
 
-[[nodiscard]] u16 sample_pad_control_mask(const GamepadSnapshot& pad, i16 trigger_threshold) noexcept {
+[[nodiscard]] u32 sample_pad_control_mask(
+    const GamepadSnapshot& pad, i16 trigger_threshold, i16 stick_deadzone) noexcept {
     if (!pad.connected) return 0u;
-    u16 mask = 0u;
-    for (u8 i = 1u; i <= static_cast<u8>(PadControl::R3); ++i) {
-        if (is_pad_control_pressed(pad, static_cast<PadControl>(i), trigger_threshold)) {
-            mask |= static_cast<u16>(1u << i);
+    u32 mask = 0u;
+    for (u8 i = 1u; i <= static_cast<u8>(PadControl::RStickRight); ++i) {
+        if (is_pad_control_pressed(pad, static_cast<PadControl>(i), trigger_threshold, stick_deadzone)) {
+            mask |= (u32{1u} << i);
         }
     }
     return mask;
@@ -636,7 +690,8 @@ void InputManager::begin_button_capture(int player_idx) noexcept {
     SDL_JoystickUpdate();
     const std::size_t p = static_cast<std::size_t>(player_idx & 1);
     const std::size_t slot = swap_pads_ ? (1u - p) : p;
-    capture_prev_mask_[p] = sample_pad_control_mask(sample_slot(slot), kDefaultTriggerThreshold);
+    capture_prev_mask_[p] = sample_pad_control_mask(
+        sample_slot(slot), kDefaultTriggerThreshold, kDefaultStickDeadzone);
 }
 
 PadControl InputManager::poll_pressed_control(int player_idx) noexcept {
@@ -645,12 +700,13 @@ PadControl InputManager::poll_pressed_control(int player_idx) noexcept {
     SDL_JoystickUpdate();
     const std::size_t p = static_cast<std::size_t>(player_idx & 1);
     const std::size_t slot = swap_pads_ ? (1u - p) : p;
-    const u16 cur = sample_pad_control_mask(sample_slot(slot), kDefaultTriggerThreshold);
-    const u16 rising = static_cast<u16>(cur & ~capture_prev_mask_[p]);
+    const u32 cur = sample_pad_control_mask(
+        sample_slot(slot), kDefaultTriggerThreshold, kDefaultStickDeadzone);
+    const u32 rising = cur & ~capture_prev_mask_[p];
     capture_prev_mask_[p] = cur;
     if (rising == 0u) return PadControl::None;
-    for (u8 i = 1u; i <= static_cast<u8>(PadControl::R3); ++i) {
-        if ((rising & static_cast<u16>(1u << i)) != 0u) {
+    for (u8 i = 1u; i <= static_cast<u8>(PadControl::RStickRight); ++i) {
+        if ((rising & (u32{1u} << i)) != 0u) {
             return static_cast<PadControl>(i);
         }
     }

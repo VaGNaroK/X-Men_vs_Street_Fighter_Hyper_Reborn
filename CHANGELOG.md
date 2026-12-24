@@ -20,9 +20,13 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 - **Retorno Limpo da Luta Online ao Modo Arcade + Alerta Sonoro no `"NEW CHALLENGER!"` (`include/xmvsf/net/netplay_session.hpp`, `src/net/online_overlay.cpp`, `src/runtime/main.cpp`):**
   - Chegada de desafio no Arcade dispara alerta sonoro arcade (`trigger_parry_sfx(2u)`).
   - Pressionar **`Shift+F1`** (ou **`Reset Game`** no menu `TAB`), ou aguardar `2,5s` após desconexão/timeout do adversário, encerra a sessão online de forma limpa, re-arma o socket NAT `p2p_sock_` para o próximo adversário e devolve o jogador ao Modo Arcade/Treino local sem reiniciar o jogo.
+- **Direcionais `UP / DOWN / LEFT / RIGHT` Remapeáveis para Gamepad / Hitbox / Arcade Stick (`include/xmvsf/hal/input_manager.hpp`, `src/hal/input_manager.cpp`, `src/hal/overlay_menu.cpp`):**
+  - `BUTTON CONFIG` no modo **`DEVICE < GAMEPAD >`** agora exibe e permite remapear **`UP / DOWN / LEFT / RIGHT`** (padrão `AUTO` = D-Pad + Analógico Esquerdo), com captura ao vivo de **D-Pad (`DPAD_*`), Analógico Esquerdo (`LS_*`), Analógico Direito (`RS_*`) ou qualquer botão físico** — resolvendo controles **Hitbox** e arcade sticks com mapeamento customizado.
+- **Perfil Online Persistente Fora da Pasta da Versão/ROM (`include/xmvsf/net/player_identity.hpp`, `src/net/player_identity.cpp`, `tools/xmvsf_launcher.py`, `src/runtime/main.cpp`):**
+  - `xmvsf_identity.ini` e `xmvsf_blocked.ini` agora são salvos no diretório de perfil do usuário (`%APPDATA%\xmvsf-hyper-reborn\` no Windows e `~/.config/xmvsf-hyper-reborn/` no Linux/macOS), com migração automática na primeira execução a partir de `extracted/` — evitando rotação acidental de `player_id` e erro `NICKNAME IN USE` ao atualizar o jogo ou reextrair a ROM.
 
 ### Testes & Verificação
-- Novos testes automatizados em `tests/test_core_hal.cpp` e `tests/test_launcher.py` cobrindo encaminhamento binário `XVRL` do UDP Relay, gatilho automático de fallback CGNAT após 3s, persistência de bloqueio por `player_id`, persistência de `lobby_addr`/`accept_challenges` e recomendação de delay por RTT.
+- Novos testes automatizados em `tests/test_core_hal.cpp` e `tests/test_launcher.py` cobrindo encaminhamento binário `XVRL` do UDP Relay, gatilho automático de fallback CGNAT após 3s, persistência de bloqueio por `player_id`, migração de perfil persistente fora de `extracted/`, direcionais remapeáveis de Gamepad/Hitbox (`DPAD`/`LS`/`RS`/botões) e recomendação de delay por RTT.
 
 ---
 
