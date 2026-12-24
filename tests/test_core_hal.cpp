@@ -4454,11 +4454,18 @@ int test_custom_palette() {
     CHECK(cp.color_for(0, 0x0002u) == 1u);
     CHECK(bus.input().p1.lk && !bus.input().p1.lp);
 
-    // 2b. VS / Loading screen (mode=4, loop_phase != 0) & Victory Quote screen (mode > 8)
-    //     use multi-palette big portrait illustrations across pal 4..21 — MUST NOT be overwritten!
+    // 2b. Stage Presentation Map (mode=4, loop_phase == 2) uses the same standing fighter sprites
+    //     in pal 12..17 so custom colors MUST apply; VS / Loading screen (loop_phase >= 4) &
+    //     Victory Quote screen (mode > 8) use multi-palette portraits — MUST NOT be overwritten!
     {
         bus.write16(0xFF5104u, 0x0004u);
-        bus.write16(0xFF5146u, 0x0002u); // VS transition
+        bus.write16(0xFF5146u, 0x0002u); // Stage Presentation Map
+        std::array<hal::Rgba8, hal::kCps2PaletteColors> stage_pal{};
+        stage_pal[12u * 16u + 3u] = hal::Rgba8{238, 238, 0, 255};
+        cp.apply_palette_overrides(bus, stage_pal);
+        CHECK(!(stage_pal[12u * 16u + 3u].r == 238u && stage_pal[12u * 16u + 3u].g == 238u && stage_pal[12u * 16u + 3u].b == 0u));
+
+        bus.write16(0xFF5146u, 0x0004u); // VS / Loading screen
         std::array<hal::Rgba8, hal::kCps2PaletteColors> vs_pal{};
         vs_pal[12u * 16u + 3u] = hal::Rgba8{238, 238, 0, 255};
         vs_pal[15u * 16u + 8u] = hal::Rgba8{255, 204, 136, 255};

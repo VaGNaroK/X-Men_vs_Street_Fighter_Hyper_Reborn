@@ -627,13 +627,14 @@ void CustomPaletteSystem::apply_palette_overrides(
         }
     };
 
-    // 1. Character Select previews ONLY (loop_phase == 0):
-    //    On the VS / Loading screen (loop_phase != 0), Capcom displays multi-palette VS portrait
+    // 1. Character Select (loop_phase == 0) & Stage Presentation Map (loop_phase == 2):
+    //    Both screens render the standing fighters in the exact same OBJ palette slots (pal 12..17).
+    //    On the VS / Loading screen (loop_phase >= 4), Capcom displays multi-palette VS portrait
     //    illustrations across pal 4..21 whose index layout is completely different from the 15-color
     //    battle sprite palette (0x001145A8) — leave VS portraits 100% untouched!
     if (mode == 0x0004u) {
         const u16 loop_phase = bus.read16(kAddrSelectLoop);
-        if (loop_phase != 0u) return;
+        if (loop_phase != 0u && loop_phase != 2u) return;
 
         const u8 active_players = bus.read8(kAddrActivePlayers);
         for (int p = 0; p < 2; ++p) {
@@ -642,21 +643,21 @@ void CustomPaletteSystem::apply_palette_overrides(
             const u16 c0 = bus.read16(kAddrFighterBase[pi] + kOffCharId2);
             const u16 c1 = bus.read16(kAddrFighterBase[pi + 2u] + kOffCharId2);
 
-            // Hardware-verified Character Select OBJ palette layout (recomp_part_30.cpp 04B77A..04B7B2):
+            // Hardware-verified Character Select / Stage Map OBJ palette layout (recomp_part_30.cpp 04B77A..04B7B2):
             //   P1: Fighter 1 = pal 12 (0x914180), Fighter 2 = pal 13 (or pal 14 if Fighter 1 is Wolverine 0x0000!)
             //   P2: Fighter 1 = pal 15 (0x9141E0), Fighter 2 = pal 16 (or pal 17 if Fighter 1 is Wolverine 0x0000!)
             // Palettes 18..26 belong to the Select Grid portraits (Sabretooth=18, Zangief=21) and MUST NOT be touched!
             const u32 pal0 = kFighterObjPalStart[pi];
             const u32 pal1 = pal0 + ((c0 == 0x0000u) ? 2u : 1u);
             const u8 locked_count = bus.read8(kAddrCursorBase[pi] + 0x03u);
-            if (locked_count == 0u) {
+            if (loop_phase == 0u && locked_count == 0u) {
                 const u8 col0 = (state_.preview_active[pi] != 0u)
                     ? state_.preview_color[pi]
                     : state_.team_char_color[pi][char_id_to_slot(c0)];
                 apply_color_to_pal(pal0, c0, col0);
             } else {
                 apply_color_to_pal(pal0, c0, state_.team_char_color[pi][char_id_to_slot(c0)]);
-                const u8 col1 = (state_.preview_active[pi] != 0u)
+                const u8 col1 = (loop_phase == 0u && state_.preview_active[pi] != 0u)
                     ? state_.preview_color[pi]
                     : state_.team_char_color[pi][char_id_to_slot(c1)];
                 apply_color_to_pal(pal1, c1, col1);
