@@ -886,6 +886,17 @@ int main(int argc, char** argv) {
         net::OnlineOverlay online_ui;
         bool prev_lobby_up = false, prev_lobby_down = false, prev_lobby_confirm = false, prev_lobby_block = false, prev_lobby_cancel = false;
         bool prev_chal_accept = false, prev_chal_decline = false;
+        bool had_incoming_chal = false;
+        int netplay_ended_frames = 0;
+
+        auto leave_online_match_to_arcade = [&](u64 now_ms) {
+            if (!netplay_sess.is_active()) return;
+            netplay_sess.stop();
+            netplay_ended_frames = 0;
+            lobby_client.ensure_p2p_socket(now_ms);
+            training_sys.set_mode(rt_cfg.training_mode);
+            std::printf("[Netplay] Returned cleanly to local Arcade / Lobby.\n");
+        };
 
         if (net_host_port != 0u) {
             if (netplay_sess.start_host(net_host_port, make_netplay_cfg())) {
@@ -964,7 +975,12 @@ int main(int argc, char** argv) {
                             if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) key_confirm = true;
                             else if (sym == SDLK_ESCAPE || sym == SDLK_BACKSPACE) key_cancel = true;
                         } else if (sym == SDLK_F1) {
-                            online_ui.toggle_lobby();
+                            if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && netplay_sess.is_active()) {
+                                leave_online_match_to_arcade(net::monotonic_time_ms());
+                                online_ui.close_lobby();
+                            } else {
+                                online_ui.toggle_lobby();
+                            }
                         } else if (online_ui.is_lobby_open()) {
                             if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) key_confirm = true;
                             else if (sym == SDLK_b) key_block = true;
@@ -1191,6 +1207,9 @@ int main(int argc, char** argv) {
                             if (audio_active) audio_sys.set_sdl_paused(false);
                             break;
                         case hal::MenuAction::ResetGame: {
+                            if (netplay_sess.is_active()) {
+                                leave_online_match_to_arcade(net::monotonic_time_ms());
+                            }
                             const auto eep_snap = bus.eeprom().capture();
                             bus.reset();
                             bus.eeprom().restore(eep_snap);
@@ -1232,8 +1251,26 @@ int main(int argc, char** argv) {
                         const auto lstatus = netplay_sess.is_active()
                             ? net::LobbyPlayerStatus::InMatch
                             : net::LobbyPlayerStatus::Arcade;
-                        lobby_client.set_presence(tm_bit, net_accept_challenges, lstatus, netplay_sess.local_port());
+                        lobby_client.set_presence(tm_bit, net_accept_challenges, lstatus,
+                                                  netplay_sess.is_active() ? netplay_sess.local_port() : lobby_client.p2p_local_port());
                         lobby_client.poll(now_ms);
+
+                        // Trigger crisp arcade chime once when a "NEW CHALLENGER!" arrives during Arcade!
+                        const bool has_inc = lobby_client.incoming_challenge().has_value();
+                        if (has_inc && !had_incoming_chal && audio_active && !netplay_sess.is_active()) {
+                            audio_sys.trigger_parry_sfx(2u);
+                        }
+                        had_incoming_chal = has_inc;
+
+                        // Auto-return cleanly to local Arcade 2.5s after peer disconnect / error
+                        if (netplay_sess.is_ended()) {
+                            ++netplay_ended_frames;
+                            if (netplay_ended_frames >= 150) {
+                                leave_online_match_to_arcade(now_ms);
+                            }
+                        } else {
+                            netplay_ended_frames = 0;
+                        }
 
                         if (online_ui.is_lobby_open()) {
                             const bool up = bus.input().p1.up;

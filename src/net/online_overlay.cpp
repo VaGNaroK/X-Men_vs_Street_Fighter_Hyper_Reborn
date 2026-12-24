@@ -327,8 +327,10 @@ void OnlineOverlay::render_rgba(
     if (!lobby.status_message().empty()) {
         draw_small_text(out_rgba, canvas_w, canvas_h, mx + 12, my + mh - 24, lobby.status_message(), mr, mg, mb);
     }
-    draw_small_text(out_rgba, canvas_w, canvas_h, mx + 12, my + mh - 12,
-                    "UP/DN:SEL LP/ENT:CHAL HP/B:BLOCK F1:EXIT", 180u, 195u, 220u);
+    const char* footer = netplay.is_active()
+        ? "SHIFT+F1:LEAVE ONLINE MATCH  F1/ESC:CLOSE"
+        : "UP/DN:SEL LP/ENT:CHAL HP/B:BLOCK F1:EXIT";
+    draw_small_text(out_rgba, canvas_w, canvas_h, mx + 12, my + mh - 12, footer, 180u, 195u, 220u);
 }
 
 } // namespace xmvsf::net

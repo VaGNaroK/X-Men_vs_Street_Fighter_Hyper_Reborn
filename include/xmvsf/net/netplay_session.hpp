@@ -101,6 +101,9 @@ public:
 
     [[nodiscard]] bool is_active() const noexcept { return state_ != NetplayState::Inactive; }
     [[nodiscard]] bool is_running() const noexcept { return state_ == NetplayState::Running; }
+    [[nodiscard]] bool is_ended() const noexcept {
+        return state_ == NetplayState::Disconnected || state_ == NetplayState::Error;
+    }
     [[nodiscard]] bool is_host() const noexcept { return is_host_; }
     [[nodiscard]] u16 local_port() const noexcept { return sock_.local_port(); }
     [[nodiscard]] NetplayStats stats() const;
