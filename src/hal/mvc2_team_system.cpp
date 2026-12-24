@@ -2236,11 +2236,10 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
                     node = bus.read32(node + 0x2Cu);
                 }
             }
-            // Shift all 4 native Stage Map standing fighters inward (+20px P1, -20px P2) using
-            // Capcom's exact sub_04B7D0 ROM base table (0x04B83A + 0x04B84A) so outer fighters
-            // (Ken, Gambit, Chun-Li, etc.) never clip against the left/right screen edges!
+            // Enforce Stage Map standing fighter X offsets via Capcom's sub_04B7D0 ROM base tables
+            // (0x04B83A + 0x04B84A): P1 +20px inward; on P2 keep top fighter (slot 0) untouched
+            // and pull outer fighter (slot 2) -26px left so it never clips the right screen edge!
             if (bus.read8(0x00FF5140u) == 2u) {
-                constexpr i16 kStageMapInwardShiftPx = 20;
                 u32 node = bus.read32(0x00FFDF00u);
                 for (int guard = 0; guard < 64 && node >= 0x00FF4000u && node < 0x00FFFF00u; ++guard) {
                     if (bus.read16(node + 0x24u) == 0x0044u &&
@@ -2250,13 +2249,17 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
                         if (cid <= 0x0024u && cid != 0x0010u && (cid & 1u) == 0u) {
                             const u8 side = bus.read8(node + 0x02u);
                             const u8 slot = bus.read8(node + 0x27u);
-                            const u32 tbl_off = static_cast<u32>(slot) * 2u + (side != 0u ? 8u : 0u);
-                            const i16 base_x = static_cast<i16>(bus.read16(0x0004B83Au + tbl_off));
-                            i16 char_dx = static_cast<i16>(bus.read16(0x0004B84Au + cid));
-                            if (side != 0u) char_dx = static_cast<i16>(-char_dx);
-                            const i16 target_x = static_cast<i16>(
-                                base_x + char_dx + (side == 0u ? kStageMapInwardShiftPx : -kStageMapInwardShiftPx));
-                            bus.write16(node + 0x0Cu, static_cast<u16>(target_x));
+                            const i16 shift_px = (side == 0u)
+                                ? static_cast<i16>(20)
+                                : ((slot != 0u) ? static_cast<i16>(-26) : static_cast<i16>(0));
+                            if (shift_px != 0) {
+                                const u32 tbl_off = static_cast<u32>(slot) * 2u + (side != 0u ? 8u : 0u);
+                                const i16 base_x = static_cast<i16>(bus.read16(0x0004B83Au + tbl_off));
+                                i16 char_dx = static_cast<i16>(bus.read16(0x0004B84Au + cid));
+                                if (side != 0u) char_dx = static_cast<i16>(-char_dx);
+                                const i16 target_x = static_cast<i16>(base_x + char_dx + shift_px);
+                                bus.write16(node + 0x0Cu, static_cast<u16>(target_x));
+                            }
                         }
                     }
                     node = bus.read32(node + 0x2Cu);
@@ -3472,7 +3475,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
             }
 
             const u8 dst_pal0 = static_cast<u8>(kPalStageMapBase + static_cast<u8>(t * 2));
-            const int foot_x = (t == 0) ? (ox + 96) : (ox + kCps2NativeWidth - 96);
+            const int foot_x = (t == 0) ? (ox + 96) : (ox + kCps2NativeWidth - 82);
             const int foot_y = 206;
             draw_rom_presentation_pose(t, c2, alt2, shd2, foot_x, foot_y, (t == 1), bright,
                                        stage_map_anim_tick_[ti], dst_pal0, 20, false);
