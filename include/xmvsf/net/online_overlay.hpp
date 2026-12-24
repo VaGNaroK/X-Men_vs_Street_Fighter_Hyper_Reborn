@@ -13,6 +13,7 @@ namespace xmvsf::net {
 enum class OnlineUiAction : u8 {
     None = 0,
     SendChallenge,
+    ToggleBlock,
     AcceptChallenge,
     DeclineChallenge,
     CloseLobby,
@@ -30,16 +31,18 @@ public:
     void toggle_lobby() noexcept { lobby_open_ = !lobby_open_; }
 
     /// Processes edge-triggered navigation when the Lobby overlay is open.
-    /// Returns `SendChallenge` with `selected_target_pid()` populated when confirmed.
+    /// Returns `SendChallenge` or `ToggleBlock` with `selected_target_pid()`/`selected_target_nick()` populated.
     [[nodiscard]] OnlineUiAction update_lobby_input(
         bool up_edge,
         bool down_edge,
         bool confirm_edge,
+        bool block_edge,
         bool cancel_edge,
         const LobbyClient& lobby,
         const PlayerIdentity& self_id);
 
     [[nodiscard]] const std::string& selected_target_pid() const noexcept { return selected_pid_; }
+    [[nodiscard]] const std::string& selected_target_nick() const noexcept { return selected_nick_; }
 
     /// Returns true if any online UI element needs compositing this frame.
     [[nodiscard]] bool needs_render(const LobbyClient& lobby, const NetplaySession& netplay) const noexcept;
@@ -61,6 +64,7 @@ private:
     bool lobby_open_ = false;
     int selected_idx_ = 0;
     std::string selected_pid_;
+    std::string selected_nick_;
     mutable int banner_age_ = 0;
 };
 

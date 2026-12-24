@@ -1,7 +1,9 @@
 #include "xmvsf/net/lobby_client.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
+#include <fstream>
 #include <sstream>
 
 namespace xmvsf::net {
@@ -200,6 +202,59 @@ void LobbyClient::decline_challenge(u64 now_ms) {
     status_msg_ = "CHALLENGE DECLINED";
 }
 
+void LobbyClient::load_blocked_list(const std::filesystem::path& path) {
+    blocked_path_ = path;
+    blocked_pids_.clear();
+    std::ifstream ifs(path);
+    if (!ifs.is_open()) return;
+    std::string line;
+    while (std::getline(ifs, line)) {
+        if (line.empty() || line[0] == '#') continue;
+        const std::size_t eq = line.find('=');
+        std::string pid = (eq == std::string::npos) ? line : line.substr(0u, eq);
+        pid.erase(std::remove_if(pid.begin(), pid.end(), [](unsigned char c) { return std::isspace(c) != 0; }), pid.end());
+        for (char& ch : pid) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        if (pid.size() == 16u) {
+            blocked_pids_.insert(pid);
+        }
+    }
+}
+
+bool LobbyClient::is_blocked(const std::string& pid_hex) const noexcept {
+    return blocked_pids_.find(pid_hex) != blocked_pids_.end();
+}
+
+bool LobbyClient::toggle_block(const std::string& pid_hex, const std::string& nick) {
+    if (pid_hex.empty()) return false;
+    bool now_blocked = false;
+    if (auto it = blocked_pids_.find(pid_hex); it != blocked_pids_.end()) {
+        blocked_pids_.erase(it);
+        now_blocked = false;
+        status_msg_ = "UNBLOCKED " + (nick.empty() ? pid_hex.substr(0u, 8u) : nick);
+    } else {
+        blocked_pids_.insert(pid_hex);
+        now_blocked = true;
+        status_msg_ = "BLOCKED " + (nick.empty() ? pid_hex.substr(0u, 8u) : nick);
+        // Dismiss any active incoming challenge from this newly blocked player
+        if (incoming_.has_value() && incoming_->from_pid_hex == pid_hex) {
+            decline_challenge(monotonic_time_ms());
+        }
+    }
+    if (!blocked_path_.empty()) {
+        std::error_code ec;
+        if (blocked_path_.has_parent_path()) {
+            std::filesystem::create_directories(blocked_path_.parent_path(), ec);
+        }
+        if (std::ofstream ofs(blocked_path_, std::ios::trunc); ofs.is_open()) {
+            ofs << "# XMVSF: Hyper Reborn - Blocked Online Player IDs (Anti-Spam)\n";
+            for (const auto& pid : blocked_pids_) {
+                ofs << pid << "\n";
+            }
+        }
+    }
+    return now_blocked;
+}
+
 std::optional<LobbyMatchStart> LobbyClient::consume_match_start() {
     auto res = std::move(match_start_);
     match_start_.reset();
@@ -264,8 +319,19 @@ void LobbyClient::handle_json(const std::string& msg, u64 now_ms) {
         return;
     }
     if (type == "INCOMING") {
+        const std::string from_pid = json_get_str(msg, "from_pid");
+        if (is_blocked(from_pid)) {
+            // Silently decline challenges from blocked player_ids without showing banner!
+            std::ostringstream oss;
+            oss << "{\"t\":\"DEC\""
+                << ",\"pid\":\"" << json_escape(identity_.player_id_hex) << "\""
+                << ",\"from_pid\":\"" << json_escape(from_pid) << "\""
+                << "}";
+            send_json(oss.str(), now_ms);
+            return;
+        }
         IncomingChallenge ic;
-        ic.from_pid_hex = json_get_str(msg, "from_pid");
+        ic.from_pid_hex = from_pid;
         ic.from_nick = json_get_str(msg, "from_nick");
         ic.from_country = json_get_str(msg, "from_cc");
         ic.team_mode = static_cast<u8>(json_get_u64(msg, "mode", 1u));

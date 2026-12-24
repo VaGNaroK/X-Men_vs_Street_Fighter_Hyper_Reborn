@@ -4680,6 +4680,27 @@ int test_udp_netplay_and_lobby() {
         CHECK(hal::find_country_index("JP") > 0);
     }
 
+    // 3b. Persistent Block / Unblock player_id (anti-spam)
+    {
+        const std::filesystem::path tmp_blk = std::filesystem::temp_directory_path() / "xmvsf_test_blocked.ini";
+        std::error_code ec;
+        std::filesystem::remove(tmp_blk, ec);
+
+        net::LobbyClient lc1;
+        lc1.load_blocked_list(tmp_blk);
+        CHECK(!lc1.is_blocked("BBBBCCCCDDDDEEEE"));
+        CHECK(lc1.toggle_block("BBBBCCCCDDDDEEEE", "SPAMMER"));
+        CHECK(lc1.is_blocked("BBBBCCCCDDDDEEEE"));
+
+        // Reload in a fresh LobbyClient -> still blocked by player_id even if nick changes!
+        net::LobbyClient lc2;
+        lc2.load_blocked_list(tmp_blk);
+        CHECK(lc2.is_blocked("BBBBCCCCDDDDEEEE"));
+        CHECK(!lc2.toggle_block("BBBBCCCCDDDDEEEE", "NEW_NICK"));
+        CHECK(!lc2.is_blocked("BBBBCCCCDDDDEEEE"));
+        std::filesystem::remove(tmp_blk, ec);
+    }
+
     // 4. Real localhost UDP Loopback Stress Test (60ms RTT + 3% packet loss, 180 frames -> 0 desyncs!)
     {
         net::NetplayConfig cfg_host{};

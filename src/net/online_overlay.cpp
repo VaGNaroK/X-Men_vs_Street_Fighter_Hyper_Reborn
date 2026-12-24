@@ -104,6 +104,7 @@ OnlineUiAction OnlineOverlay::update_lobby_input(
     bool up_edge,
     bool down_edge,
     bool confirm_edge,
+    bool block_edge,
     bool cancel_edge,
     const LobbyClient& lobby,
     const PlayerIdentity& self_id) {
@@ -119,10 +120,16 @@ OnlineUiAction OnlineOverlay::update_lobby_input(
         if (up_edge) selected_idx_ = (selected_idx_ - 1 + count) % count;
         if (down_edge) selected_idx_ = (selected_idx_ + 1) % count;
         selected_idx_ = std::clamp(selected_idx_, 0, count - 1);
-        if (confirm_edge) {
-            const auto& target = plist[static_cast<std::size_t>(selected_idx_)];
-            if (target.pid_hex != self_id.player_id_hex) {
+        const auto& target = plist[static_cast<std::size_t>(selected_idx_)];
+        if (target.pid_hex != self_id.player_id_hex) {
+            if (block_edge) {
                 selected_pid_ = target.pid_hex;
+                selected_nick_ = target.nickname;
+                return OnlineUiAction::ToggleBlock;
+            }
+            if (confirm_edge) {
+                selected_pid_ = target.pid_hex;
+                selected_nick_ = target.nickname;
                 return OnlineUiAction::SendChallenge;
             }
         }
@@ -291,7 +298,10 @@ void OnlineOverlay::render_rgba(
 
             const char* st_str = "FREE";
             u8 sr = 120u, sg = 245u, sb = 160u;
-            if (pl.status == LobbyPlayerStatus::InMatch) {
+            if (!is_self && lobby.is_blocked(pl.pid_hex)) {
+                st_str = "BLOCKED";
+                sr = 255u; sg = 85u; sb = 85u;
+            } else if (pl.status == LobbyPlayerStatus::InMatch) {
                 st_str = "IN MATCH";
                 sr = 255u; sg = 120u; sb = 110u;
             } else if (pl.status == LobbyPlayerStatus::Arcade) {
@@ -312,7 +322,7 @@ void OnlineOverlay::render_rgba(
         draw_small_text(out_rgba, canvas_w, canvas_h, mx + 12, my + mh - 24, lobby.status_message(), mr, mg, mb);
     }
     draw_small_text(out_rgba, canvas_w, canvas_h, mx + 12, my + mh - 12,
-                    "UP/DN:SELECT  LP/ENTER:CHALLENGE  F1/ESC:CLOSE", 180u, 195u, 220u);
+                    "UP/DN:SEL LP/ENT:CHAL HP/B:BLOCK F1:EXIT", 180u, 195u, 220u);
 }
 
 } // namespace xmvsf::net

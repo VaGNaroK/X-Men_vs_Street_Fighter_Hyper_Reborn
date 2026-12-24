@@ -861,8 +861,9 @@ int main(int argc, char** argv) {
 
         net::NetplaySession netplay_sess;
         net::LobbyClient lobby_client;
+        lobby_client.load_blocked_list(assets_dir / "xmvsf_blocked.ini");
         net::OnlineOverlay online_ui;
-        bool prev_lobby_up = false, prev_lobby_down = false, prev_lobby_confirm = false, prev_lobby_cancel = false;
+        bool prev_lobby_up = false, prev_lobby_down = false, prev_lobby_confirm = false, prev_lobby_block = false, prev_lobby_cancel = false;
         bool prev_chal_accept = false, prev_chal_decline = false;
 
         if (net_host_port != 0u) {
@@ -909,6 +910,7 @@ int main(int argc, char** argv) {
         while (running) {
                 next_frame += frame_duration;
                 bool key_confirm = false;
+                bool key_block = false;
                 bool key_cancel = false;
                 int captured_scancode = 0;
 
@@ -944,6 +946,7 @@ int main(int argc, char** argv) {
                             online_ui.toggle_lobby();
                         } else if (online_ui.is_lobby_open()) {
                             if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) key_confirm = true;
+                            else if (sym == SDLK_b) key_block = true;
                             else if (sym == SDLK_ESCAPE || sym == SDLK_BACKSPACE) key_cancel = true;
                         } else {
                             if (sym == SDLK_ESCAPE) running = false;
@@ -1215,18 +1218,22 @@ int main(int argc, char** argv) {
                             const bool up = bus.input().p1.up;
                             const bool dn = bus.input().p1.down;
                             const bool cf = key_confirm || bus.input().p1.lp;
+                            const bool bk = key_block || bus.input().p1.hp;
                             const bool cx = key_cancel || bus.input().p1.lk;
                             const auto act = online_ui.update_lobby_input(
                                 up && !prev_lobby_up, dn && !prev_lobby_down,
-                                cf && !prev_lobby_confirm, cx && !prev_lobby_cancel,
+                                cf && !prev_lobby_confirm, bk && !prev_lobby_block,
+                                cx && !prev_lobby_cancel,
                                 lobby_client, player_id);
                             prev_lobby_up = up; prev_lobby_down = dn;
-                            prev_lobby_confirm = cf; prev_lobby_cancel = cx;
+                            prev_lobby_confirm = cf; prev_lobby_block = bk; prev_lobby_cancel = cx;
                             if (act == net::OnlineUiAction::SendChallenge) {
                                 lobby_client.send_challenge(online_ui.selected_target_pid(), net_delay, now_ms);
+                            } else if (act == net::OnlineUiAction::ToggleBlock) {
+                                (void)lobby_client.toggle_block(online_ui.selected_target_pid(), online_ui.selected_target_nick());
                             }
                         } else {
-                            prev_lobby_up = prev_lobby_down = prev_lobby_confirm = prev_lobby_cancel = false;
+                            prev_lobby_up = prev_lobby_down = prev_lobby_confirm = prev_lobby_block = prev_lobby_cancel = false;
                         }
 
                         if (lobby_client.incoming_challenge().has_value() && !netplay_sess.is_active()) {

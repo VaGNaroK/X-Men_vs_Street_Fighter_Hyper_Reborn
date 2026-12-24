@@ -4,7 +4,9 @@
 #include "xmvsf/net/player_identity.hpp"
 #include "xmvsf/net/udp_transport.hpp"
 
+#include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -95,6 +97,15 @@ public:
     /// Ensures a fresh P2P socket is bound & NAT-probed (called after a P2P match ends).
     void ensure_p2p_socket(u64 now_ms);
 
+    /// Loads persistent blocked `player_id` list from `<path>` (e.g. `extracted/xmvsf_blocked.ini`).
+    void load_blocked_list(const std::filesystem::path& path);
+
+    /// True if `pid_hex` is currently blocked from sending Arcade challenges.
+    [[nodiscard]] bool is_blocked(const std::string& pid_hex) const noexcept;
+
+    /// Toggles block status for `pid_hex` and persists to disk. Returns true if now blocked.
+    bool toggle_block(const std::string& pid_hex, const std::string& nick = {});
+
     [[nodiscard]] bool is_connected() const noexcept { return sock_.is_open() && server_addr_.valid(); }
     [[nodiscard]] bool is_registered() const noexcept { return registered_; }
     [[nodiscard]] bool nick_in_use_error() const noexcept { return nick_in_use_; }
@@ -131,6 +142,8 @@ private:
     std::vector<LobbyPlayerInfo> players_;
     std::optional<IncomingChallenge> incoming_;
     std::optional<LobbyMatchStart> match_start_;
+    std::filesystem::path blocked_path_;
+    std::set<std::string> blocked_pids_;
 };
 
 } // namespace xmvsf::net
