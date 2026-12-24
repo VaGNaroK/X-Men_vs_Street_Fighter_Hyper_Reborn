@@ -2215,6 +2215,24 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
         if (state_.in_char_select != 0u) {
             state_.vs_screen_frames = 0u;
             handle_char_select_pre(bus);
+        } else if (sub_phase == 2u && loop_st == 2u) {
+            state_.vs_screen_frames = 0u;
+            // On the exact first frame of the Stage Presentation Map ($8(A6) == 0 at 0x00FF5148),
+            // reset P1/P2's native standing fighter objects ($24 == 0x0044, subtype 0, $6 == 4)
+            // back to $6 = 2 so Pick #1 & Pick #2 replay their authentic Bank 0x32 presentation
+            // animations (Wolverine, Cyclops, etc.) together with our animated 3rd fighter!
+            if (bus.read16(0x00FF5148u) == 0u) {
+                u32 node = bus.read32(0x00FFDF00u);
+                for (int guard = 0; guard < 64 && node >= 0x00FF4000u && node < 0x00FFFF00u; ++guard) {
+                    if (bus.read16(node + 0x24u) == 0x0044u &&
+                        bus.read8(node + 0x26u) == 0x00u &&
+                        bus.read16(node + 0x04u) == 0x0002u &&
+                        bus.read16(node + 0x06u) == 0x0004u) {
+                        bus.write16(node + 0x06u, 0x0002u);
+                    }
+                    node = bus.read32(node + 0x2Cu);
+                }
+            }
         } else if (sub_phase == 2u && loop_st >= 4u) {
             if (state_.vs_screen_frames < 255u) {
                 ++state_.vs_screen_frames;
