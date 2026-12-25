@@ -2510,15 +2510,37 @@ int test_button_config_menu() {
     CHECK(act_up == hal::MenuAction::SettingsChanged);
     CHECK(!menu.is_capturing_button());
     CHECK(cfg_load.pad_maps[0].get(hal::GameButtonAction::Up) == hal::PadControl::RStickUp);
+    (void)menu.update_menu_input(idle, false, false, cfg_load); // release latched nav edge
 
-    // Move down 4 more (past UP/DOWN/LEFT/RIGHT to LIGHT PUNCH) and capture R3
+    // Move down 3 (to RIGHT = row 5) and capture RStickRight; holding right on next frame must NOT cycle to AUTO!
     {
         hal::InputState dn{};
         dn.p1.down = true;
-        for (int s = 0; s < 4; ++s) {
+        for (int s = 0; s < 3; ++s) {
             (void)menu.update_menu_input(dn, false, false, cfg_load);
             (void)menu.update_menu_input(idle, false, false, cfg_load);
         }
+    }
+    (void)menu.update_menu_input(idle, true, false, cfg_load);
+    CHECK(menu.is_capturing_button());
+    const hal::MenuAction act_rt = menu.update_menu_input(idle, false, false, cfg_load, hal::PadControl::RStickRight);
+    CHECK(act_rt == hal::MenuAction::SettingsChanged);
+    CHECK(cfg_load.pad_maps[0].get(hal::GameButtonAction::Right) == hal::PadControl::RStickRight);
+    // Simulate newly-bound RIGHT still held on the very next frame
+    {
+        hal::InputState rt_held{};
+        rt_held.p1.right = true;
+        (void)menu.update_menu_input(rt_held, false, false, cfg_load);
+        (void)menu.update_menu_input(idle, false, false, cfg_load);
+    }
+    CHECK(cfg_load.pad_maps[0].get(hal::GameButtonAction::Right) == hal::PadControl::RStickRight);
+
+    // Move down 1 (to LIGHT PUNCH = row 6) and capture R3
+    {
+        hal::InputState dn{};
+        dn.p1.down = true;
+        (void)menu.update_menu_input(dn, false, false, cfg_load);
+        (void)menu.update_menu_input(idle, false, false, cfg_load);
     }
     (void)menu.update_menu_input(idle, true, false, cfg_load);
     CHECK(menu.is_capturing_button());
@@ -2534,6 +2556,19 @@ int test_button_config_menu() {
     CHECK(act == hal::MenuAction::SettingsChanged);
     CHECK(!menu.is_capturing_button());
     CHECK(cfg_load.pad_maps[0].get(hal::GameButtonAction::Lp) == hal::PadControl::R3);
+    (void)menu.update_menu_input(idle, false, false, cfg_load); // release latched nav edge
+
+    // Verify scrolling reaches START (row 14), COIN (row 15), RESET (row 16), and BACK (row 17)
+    {
+        hal::InputState dn{};
+        dn.p1.down = true;
+        for (int s = 0; s < 11; ++s) { // 6 -> 17 (BACK TO MENU)
+            (void)menu.update_menu_input(dn, false, false, cfg_load);
+            (void)menu.update_menu_input(idle, false, false, cfg_load);
+        }
+        (void)menu.update_menu_input(idle, true, false, cfg_load);
+        CHECK(!menu.is_in_button_config());
+    }
     return 0;
 }
 

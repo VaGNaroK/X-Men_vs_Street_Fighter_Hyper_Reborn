@@ -1097,10 +1097,20 @@ MenuAction OverlayMenu::update_menu_input(
             capturing_ = false;
             set_toast(ls.toast_cap_timeout);
         }
-        prev_up_ = up;
-        prev_down_ = down;
-        prev_left_ = left;
-        prev_right_ = right;
+        if (!capturing_) {
+            // Capture just finished/cancelled: latch all nav edges until released so a newly-bound
+            // direction (e.g. RS_RIGHT) doesn't immediately trigger a +1 cycle on the next frame!
+            prev_up_ = true;
+            prev_down_ = true;
+            prev_left_ = true;
+            prev_right_ = true;
+            repeat_timer_ = 0;
+        } else {
+            prev_up_ = up;
+            prev_down_ = down;
+            prev_left_ = left;
+            prev_right_ = right;
+        }
         prev_confirm_ = true;
         prev_cancel_ = true;
         return action;

@@ -177,7 +177,7 @@ public:
 private:
     static constexpr int kItemCount = 29;
     static constexpr int kVisibleRows = 17;
-    static constexpr int kBtnConfigPadItems = 14; // Player + Device + 10 pad actions + Reset + Back
+    static constexpr int kBtnConfigPadItems = 18; // Player + Device + 14 pad actions + Reset + Back
     static constexpr int kBtnConfigKeyItems = 18; // Player + Device + 14 key actions + Reset + Back
     static constexpr int kBtnVisibleRows = 13;
     static constexpr int kCaptureTimeoutFrames = 300; // 5.0 seconds @ ~60 Hz
