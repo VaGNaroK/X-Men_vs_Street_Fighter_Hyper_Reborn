@@ -39,10 +39,14 @@ struct NetplayStats {
     bool using_relay = false;
     u64 current_frame = 0u;
     u32 rtt_ms = 0u;
+    u32 avg_rtt_ms = 0u;
     u8  input_delay = 2u;
     u32 last_rollback_frames = 0u;
+    u32 max_rollback_frames = 0u;
     u64 total_rollbacks = 0u;
+    u64 total_resim_frames = 0u;
     bool desync_detected = false;
+    u32 desync_count = 0u;
     u64 desync_frame = 0u;
     std::string local_nick;
     std::string local_country;
@@ -50,6 +54,9 @@ struct NetplayStats {
     std::string remote_country;
     u64 remote_player_id = 0u;
     std::string status_text;
+
+    /// Formats a compact one-line post-match telemetry summary for logs & flight recorder.
+    [[nodiscard]] std::string format_summary() const;
 };
 
 /// Peer-to-peer UDP GGPO Rollback session driving `RollbackManager`.
@@ -154,8 +161,11 @@ private:
     u64 last_ping_tx_ms_ = 0u;
 
     u32 rtt_ms_ = 0u;
+    u64 rtt_sum_ms_ = 0u;
+    u32 rtt_samples_ = 0u;
     u32 last_rb_frames_ = 0u;
     bool desync_detected_ = false;
+    u32 desync_count_ = 0u;
     u64 desync_frame_ = 0u;
     u64 latest_local_crc_frame_ = 0u;
     u32 latest_local_crc32_ = 0u;

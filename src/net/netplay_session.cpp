@@ -25,8 +25,11 @@ void NetplaySession::reset_runtime_state(bool is_host, const NetplayConfig& cfg)
     last_handshake_tx_ms_ = 0u;
     last_ping_tx_ms_ = 0u;
     rtt_ms_ = 0u;
+    rtt_sum_ms_ = 0u;
+    rtt_samples_ = 0u;
     last_rb_frames_ = 0u;
     desync_detected_ = false;
+    desync_count_ = 0u;
     desync_frame_ = 0u;
     latest_local_crc_frame_ = 0u;
     latest_local_crc32_ = 0u;
@@ -194,6 +197,7 @@ void NetplaySession::record_local_crc(u64 frame, u32 crc32) noexcept {
     if (remote_crc_ring_[idx].valid && remote_crc_ring_[idx].frame == frame) {
         if (remote_crc_ring_[idx].crc32 != crc32) {
             desync_detected_ = true;
+            ++desync_count_;
             desync_frame_ = frame;
             status_text_ = "DESYNC AT F" + std::to_string(frame);
         }
@@ -208,6 +212,7 @@ void NetplaySession::verify_remote_crc(u64 frame, u32 remote_crc32) noexcept {
     if (local_crc_ring_[idx].valid && local_crc_ring_[idx].frame == frame) {
         if (local_crc_ring_[idx].crc32 != remote_crc32) {
             desync_detected_ = true;
+            ++desync_count_;
             desync_frame_ = frame;
             status_text_ = "DESYNC AT F" + std::to_string(frame);
         }
@@ -323,6 +328,8 @@ void NetplaySession::handle_packet(const NetPacket& pkt, const NetAddress& src, 
             const u32 sample = now32 - pkt.ping_time_ms;
             if (sample < 5000u) {
                 rtt_ms_ = (rtt_ms_ == 0u) ? sample : ((rtt_ms_ * 3u + sample) / 4u);
+                rtt_sum_ms_ += static_cast<u64>(sample);
+                ++rtt_samples_;
             }
             break;
         }
@@ -470,10 +477,16 @@ NetplayStats NetplaySession::stats() const {
     s.using_relay = using_relay_;
     s.current_frame = current_frame_;
     s.rtt_ms = rtt_ms_;
+    s.avg_rtt_ms = (rtt_samples_ > 0u)
+        ? static_cast<u32>(rtt_sum_ms_ / static_cast<u64>(rtt_samples_))
+        : rtt_ms_;
     s.input_delay = cfg_.input_delay;
     s.last_rollback_frames = last_rb_frames_;
+    s.max_rollback_frames = static_cast<u32>(rollback_.stats().max_rollback_depth);
     s.total_rollbacks = rollback_.stats().rollbacks_triggered;
+    s.total_resim_frames = rollback_.stats().total_resim_frames;
     s.desync_detected = desync_detected_;
+    s.desync_count = desync_count_;
     s.desync_frame = desync_frame_;
     s.local_nick = cfg_.nickname;
     s.local_country = cfg_.country;
@@ -482,6 +495,20 @@ NetplayStats NetplaySession::stats() const {
     s.remote_player_id = remote_player_id_;
     s.status_text = status_text_;
     return s;
+}
+
+std::string NetplayStats::format_summary() const {
+    const std::string opp = remote_nick.empty() ? std::string("PEER") : remote_nick;
+    const std::string cc = remote_country.empty() ? std::string("XX") : remote_country;
+    return "Match summary vs " + opp + " [" + cc + "]: frames=" + std::to_string(current_frame) +
+           " role=" + (is_host ? "P1/HOST" : "P2/GUEST") +
+           " transport=" + (using_relay ? "UDP_RELAY" : "P2P") +
+           " delay=" + std::to_string(static_cast<unsigned>(input_delay)) + "f" +
+           " avg_rtt=" + std::to_string(avg_rtt_ms) + "ms" +
+           " last_rtt=" + std::to_string(rtt_ms) + "ms" +
+           " rollbacks=" + std::to_string(total_rollbacks) +
+           " (max=" + std::to_string(max_rollback_frames) + "f, resim=" + std::to_string(total_resim_frames) + "f)" +
+           " desyncs=" + std::to_string(desync_count);
 }
 
 } // namespace xmvsf::net

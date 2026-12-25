@@ -891,6 +891,9 @@ int main(int argc, char** argv) {
 
         auto leave_online_match_to_arcade = [&](u64 now_ms) {
             if (!netplay_sess.is_active()) return;
+            const std::string summary = netplay_sess.stats().format_summary();
+            std::printf("[Netplay] %s\n", summary.c_str());
+            flight_rec.record_note(frame, "NETPLAY", summary);
             netplay_sess.stop();
             netplay_ended_frames = 0;
             lobby_client.ensure_p2p_socket(now_ms);
@@ -1715,6 +1718,11 @@ int main(int argc, char** argv) {
                                     merged.size(), seed_log.string().c_str());
                     }
                 }
+            }
+            if (netplay_sess.is_active()) {
+                const std::string summary = netplay_sess.stats().format_summary();
+                std::printf("[Netplay] %s\n", summary.c_str());
+                flight_rec.record_note(frame, "NETPLAY", summary);
             }
             flight_rec.record_note(
                 frame, "EXIT",
