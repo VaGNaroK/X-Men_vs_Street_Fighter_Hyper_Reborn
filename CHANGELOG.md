@@ -5,6 +5,18 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.16] — 2026-12-24
+
+### Corrigido
+- **Menu `BUTTON CONFIG` (`DEVICE < GAMEPAD >`) para Hitbox / Arcade Stick / Gamepad (`include/xmvsf/hal/overlay_menu.hpp`, `src/hal/overlay_menu.cpp`):**
+  - Corrigida a contagem de itens roláveis no modo `GAMEPAD` (`kBtnConfigPadItems`: `14 -> 18`), restaurando o acesso completo às linhas **`START`**, **`COIN / SELECT`**, **`RESET DEFAULTS`** e **`BACK TO MENU`** após a adição dos 4 direcionais remapeáveis (`UP / DOWN / LEFT / RIGHT`).
+  - Corrigido o rebote de 1 frame ao capturar direcionais customizados (como **`DIR (RIGHT)` → `RS_RIGHT`** em controles Hitbox): ao concluir a captura, todas as bordas de navegação (`prev_up_/down_/left_/right_`) são travadas até o botão ser solto, impedindo que o direcional recém-mapeado cicle imediatamente para `< AUTO >`.
+
+### Testes & Verificação
+- Novo teste de regressão em `tests/test_core_hal.cpp` cobrindo captura de `RS_RIGHT` em `DIR (RIGHT)` com o botão mantido pressionado no frame seguinte e rolagem completa até `START`, `COIN`, `RESET DEFAULTS` e `BACK TO MENU`.
+
+---
+
 ## [v0.2.0-alpha.15] — 2026-12-24
 
 ### Adicionado
