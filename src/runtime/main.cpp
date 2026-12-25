@@ -895,6 +895,7 @@ int main(int argc, char** argv) {
             std::printf("[Netplay] %s\n", summary.c_str());
             flight_rec.record_note(frame, "NETPLAY", summary);
             netplay_sess.stop();
+            online_ui.reset_match_score();
             netplay_ended_frames = 0;
             lobby_client.ensure_p2p_socket(now_ms);
             training_sys.set_mode(rt_cfg.training_mode);
@@ -1325,6 +1326,7 @@ int main(int argc, char** argv) {
 
                         if (const auto ms = lobby_client.consume_match_start(); ms.has_value()) {
                             online_ui.close_lobby();
+                            online_ui.reset_match_score();
                             // Reset machine to deterministic Frame 0 so both peers start bit-exact!
                             bus.reset();
                             runner.reset();
@@ -1506,6 +1508,26 @@ int main(int argc, char** argv) {
                                     &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette);
                             };
                             stepped_frame = netplay_sess.advance_frame(now_ms, raw_p1, step_cb, save_cb, load_cb);
+                            if (stepped_frame && netplay_sess.stats().state == net::NetplayState::Running) {
+                                u32 p1_hp = 0u;
+                                u32 p2_hp = 0u;
+                                if (mvc2_team.is_3v3()) {
+                                    for (const auto& m : mvc2_team.team(0).members) p1_hp += m.green_hp;
+                                    for (const auto& m : mvc2_team.team(1).members) p2_hp += m.green_hp;
+                                } else {
+                                    p1_hp = static_cast<u32>(bus.read16(0x00FF4000u + 0x0210u)) +
+                                            static_cast<u32>(bus.read16(0x00FF4800u + 0x0210u));
+                                    p2_hp = static_cast<u32>(bus.read16(0x00FF4400u + 0x0210u)) +
+                                            static_cast<u32>(bus.read16(0x00FF4C00u + 0x0210u));
+                                }
+                                online_ui.update_match_score(
+                                    bus.read8(0x00FF5100u) == 1u,
+                                    bus.read16(0x00FF5104u),
+                                    bus.read8(0x00FF5101u),
+                                    bus.read8(0x00FF5000u),
+                                    p1_hp,
+                                    p2_hp);
+                            }
                         } else {
                             const auto [pc, cbm] = run_one_deterministic_frame(false);
                             parry_chain = pc;

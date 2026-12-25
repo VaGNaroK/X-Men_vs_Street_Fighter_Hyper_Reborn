@@ -47,8 +47,28 @@ public:
     /// Returns true if any online UI element needs compositing this frame.
     [[nodiscard]] bool needs_render(const LobbyClient& lobby, const NetplaySession& netplay) const noexcept;
 
+    /// Resets the session win scoreboard (`0 - 0`) when starting or leaving an online match.
+    void reset_match_score() noexcept {
+        p1_wins_ = 0u;
+        p2_wins_ = 0u;
+        prev_round_state_ = 0u;
+        match_win_latched_ = false;
+    }
+
+    /// Tracks P1/P2 match wins on the exact committed `round_state: 0x08 -> 0x0A` transition.
+    void update_match_score(
+        bool in_game,
+        u16 game_mode,
+        u8 active_players,
+        u8 round_state,
+        u32 p1_total_hp,
+        u32 p2_total_hp) noexcept;
+
+    [[nodiscard]] u32 p1_wins() const noexcept { return p1_wins_; }
+    [[nodiscard]] u32 p2_wins() const noexcept { return p2_wins_; }
+
     /// Composites Lobby modal (if open), Arcade "NEW CHALLENGER!" banner (if incoming),
-    /// and/or active Netplay HUD onto `out_rgba` (384x224 or widescreen canvas).
+    /// and/or active Netplay scoreboard HUD onto `out_rgba` (384x224 or widescreen canvas).
     void render_rgba(
         int canvas_w,
         int canvas_h,
@@ -66,6 +86,10 @@ private:
     std::string selected_pid_;
     std::string selected_nick_;
     mutable int banner_age_ = 0;
+    u32 p1_wins_ = 0u;
+    u32 p2_wins_ = 0u;
+    u8 prev_round_state_ = 0u;
+    bool match_win_latched_ = false;
 };
 
 } // namespace xmvsf::net

@@ -143,6 +143,31 @@ bool OnlineOverlay::needs_render(const LobbyClient& lobby, const NetplaySession&
     return lobby_open_ || lobby.incoming_challenge().has_value() || netplay.is_active();
 }
 
+void OnlineOverlay::update_match_score(
+    bool in_game,
+    u16 game_mode,
+    u8 active_players,
+    u8 round_state,
+    u32 p1_total_hp,
+    u32 p2_total_hp) noexcept {
+    if (!in_game || game_mode != 0x0008u || active_players != 0x03u) {
+        prev_round_state_ = round_state;
+        match_win_latched_ = false;
+        return;
+    }
+    if (round_state == 0x08u) {
+        match_win_latched_ = false;
+    } else if (prev_round_state_ == 0x08u && round_state == 0x0Au && !match_win_latched_) {
+        match_win_latched_ = true;
+        if (p1_total_hp > p2_total_hp) {
+            ++p1_wins_;
+        } else if (p2_total_hp > p1_total_hp) {
+            ++p2_wins_;
+        }
+    }
+    prev_round_state_ = round_state;
+}
+
 void OnlineOverlay::render_rgba(
     int canvas_w,
     int canvas_h,
@@ -161,42 +186,80 @@ void OnlineOverlay::render_rgba(
 
     const int ox = (canvas_w - 384) / 2;
 
-    // 1. Active GGPO Netplay compact HUD bar (top edge)
+    // 1. Compact centered Online Scoreboard HUD (sits cleanly above the timer without covering names/HP)
     if (netplay.is_active()) {
         const auto st = netplay.stats();
-        fill_box(out_rgba, canvas_w, canvas_h, ox + 10, 2, 364, 15, 10u, 16u, 32u, 210u);
-        draw_rect_border(out_rgba, canvas_w, canvas_h, ox + 10, 2, 364, 15, 72u, 210u, 255u, 235u);
+        const int cx = ox + 192;
+        constexpr int kBarY = 1;
+        constexpr int kBarH = 13;
 
-        const std::string p1_cc = st.is_host ? st.local_country : st.remote_country;
-        const std::string p1_nk = st.is_host ? st.local_nick : st.remote_nick;
-        const std::string p2_cc = st.is_host ? st.remote_country : st.local_country;
-        const std::string p2_nk = st.is_host ? st.remote_nick : st.local_nick;
-
-        hal::draw_country_flag_rgba(out_rgba, canvas_w, canvas_h, ox + 14, 4, p1_cc.empty() ? "XX" : p1_cc);
-        draw_small_text(out_rgba, canvas_w, canvas_h, ox + 33, 6, p1_nk.empty() ? "P1" : p1_nk, 255u, 235u, 110u);
-
-        char mid[64]{};
         if (st.desync_detected) {
-            std::snprintf(mid, sizeof(mid), "DESYNC F%llu!", static_cast<unsigned long long>(st.desync_frame));
-            draw_small_text(out_rgba, canvas_w, canvas_h, ox + 148, 6, mid, 255u, 70u, 70u);
-        } else if (st.state == NetplayState::Running) {
-            if (st.using_relay) {
-                std::snprintf(mid, sizeof(mid), "%uMS D:%u RB:%u RLY", st.rtt_ms,
-                              static_cast<unsigned>(st.input_delay), st.last_rollback_frames);
-                draw_small_text(out_rgba, canvas_w, canvas_h, ox + 132, 6, mid, 255u, 215u, 90u);
-            } else {
-                std::snprintf(mid, sizeof(mid), "%uMS D:%u RB:%u", st.rtt_ms,
-                              static_cast<unsigned>(st.input_delay), st.last_rollback_frames);
-                draw_small_text(out_rgba, canvas_w, canvas_h, ox + 146, 6, mid, 120u, 245u, 165u);
-            }
+            char msg[48]{};
+            std::snprintf(msg, sizeof(msg), "DESYNC F%llu!", static_cast<unsigned long long>(st.desync_frame));
+            const int tw = static_cast<int>(std::string_view(msg).size()) * 6;
+            const int bw = tw + 16;
+            const int bx = cx - bw / 2;
+            fill_box(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 48u, 10u, 14u, 225u);
+            draw_rect_border(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 255u, 70u, 70u, 245u);
+            draw_small_text(out_rgba, canvas_w, canvas_h, bx + 8, kBarY + 3, msg, 255u, 90u, 90u);
+        } else if (st.state != NetplayState::Running) {
+            const std::string& msg = st.status_text.empty() ? std::string("CONNECTING...") : st.status_text;
+            const int tw = static_cast<int>(msg.size()) * 6;
+            const int bw = std::min(260, tw + 16);
+            const int bx = cx - bw / 2;
+            fill_box(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 10u, 16u, 32u, 215u);
+            draw_rect_border(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 255u, 210u, 80u, 235u);
+            draw_small_text(out_rgba, canvas_w, canvas_h, bx + 8, kBarY + 3, msg, 255u, 220u, 110u);
         } else {
-            draw_small_text(out_rgba, canvas_w, canvas_h, ox + 136, 6, st.status_text, 255u, 210u, 90u);
-        }
+            auto clamp_nick = [](const std::string& s, const char* fallback) -> std::string {
+                if (s.empty()) return fallback;
+                return (s.size() > 10u) ? s.substr(0u, 10u) : s;
+            };
+            const std::string p1_cc = st.is_host ? st.local_country : st.remote_country;
+            const std::string p1_nk = clamp_nick(st.is_host ? st.local_nick : st.remote_nick, "P1");
+            const std::string p2_cc = st.is_host ? st.remote_country : st.local_country;
+            const std::string p2_nk = clamp_nick(st.is_host ? st.remote_nick : st.local_nick, "P2");
+            const std::string p1_sc = std::to_string(p1_wins_);
+            const std::string p2_sc = std::to_string(p2_wins_);
 
-        if (!p2_nk.empty()) {
-            const int p2_x = ox + 354 - static_cast<int>(p2_nk.size()) * 6;
-            draw_small_text(out_rgba, canvas_w, canvas_h, p2_x, 6, p2_nk, 120u, 225u, 255u);
-            hal::draw_country_flag_rgba(out_rgba, canvas_w, canvas_h, ox + 356, 4, p2_cc.empty() ? "XX" : p2_cc);
+            constexpr int kFlagW = 16;
+            constexpr int kPadX  = 4;
+            constexpr int kFlagGap = 3;
+            constexpr int kScoreGap = 4;
+            constexpr int kSepW = 10; // centered "-"
+
+            const int p1_nk_w = static_cast<int>(p1_nk.size()) * 6;
+            const int p1_sc_w = static_cast<int>(p1_sc.size()) * 6;
+            const int p2_sc_w = static_cast<int>(p2_sc.size()) * 6;
+            const int p2_nk_w = static_cast<int>(p2_nk.size()) * 6;
+
+            const int left_w  = kPadX + kFlagW + kFlagGap + p1_nk_w + kScoreGap + p1_sc_w + 3;
+            const int right_w = 3 + p2_sc_w + kScoreGap + p2_nk_w + kFlagGap + kFlagW + kPadX;
+            const int half_w  = std::max(left_w, right_w);
+            const int bw      = half_w * 2 + kSepW;
+            const int bx      = cx - bw / 2;
+
+            fill_box(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 8u, 14u, 28u, 205u);
+            draw_rect_border(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 72u, 200u, 255u, 225u);
+
+            // Center separator "-"
+            draw_small_text(out_rgba, canvas_w, canvas_h, cx - 2, kBarY + 3, "-", 130u, 215u, 255u);
+
+            // Left side (right-aligned toward center): [FLAG] VAGNAROK 3
+            const int p1_sc_x = cx - kSepW / 2 - 3 - p1_sc_w;
+            const int p1_nk_x = p1_sc_x - kScoreGap - p1_nk_w;
+            const int p1_fl_x = p1_nk_x - kFlagGap - kFlagW;
+            hal::draw_country_flag_rgba(out_rgba, canvas_w, canvas_h, p1_fl_x, kBarY + 1, p1_cc.empty() ? "XX" : p1_cc);
+            draw_small_text(out_rgba, canvas_w, canvas_h, p1_nk_x, kBarY + 3, p1_nk, 255u, 235u, 110u);
+            draw_small_text(out_rgba, canvas_w, canvas_h, p1_sc_x, kBarY + 3, p1_sc, 255u, 255u, 255u);
+
+            // Right side (left-aligned from center): 2 KALLEW [FLAG]
+            const int p2_sc_x = cx + kSepW / 2 + 3;
+            const int p2_nk_x = p2_sc_x + p2_sc_w + kScoreGap;
+            const int p2_fl_x = p2_nk_x + p2_nk_w + kFlagGap;
+            draw_small_text(out_rgba, canvas_w, canvas_h, p2_sc_x, kBarY + 3, p2_sc, 255u, 255u, 255u);
+            draw_small_text(out_rgba, canvas_w, canvas_h, p2_nk_x, kBarY + 3, p2_nk, 120u, 225u, 255u);
+            hal::draw_country_flag_rgba(out_rgba, canvas_w, canvas_h, p2_fl_x, kBarY + 1, p2_cc.empty() ? "XX" : p2_cc);
         }
     }
 

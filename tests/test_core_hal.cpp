@@ -4923,6 +4923,28 @@ int test_udp_netplay_and_lobby() {
         CHECK(sess.stats().using_relay);
         sess.stop();
     }
+
+    // 6. OnlineOverlay win-score counter & compact centered HUD (must not overlap HP/character names)
+    {
+        net::OnlineOverlay ov;
+        CHECK(ov.p1_wins() == 0u && ov.p2_wins() == 0u);
+        // Live fight (round 0x08) -> P1 wins (0x0A, p1_hp > p2_hp)
+        ov.update_match_score(true, 0x0008u, 0x03u, 0x08u, 144u, 144u);
+        ov.update_match_score(true, 0x0008u, 0x03u, 0x0Au, 90u, 0u);
+        // Repeated 0x0A frames must NOT double-count
+        ov.update_match_score(true, 0x0008u, 0x03u, 0x0Au, 90u, 0u);
+        CHECK(ov.p1_wins() == 1u && ov.p2_wins() == 0u);
+        // Next fight: P2 wins
+        ov.update_match_score(true, 0x0008u, 0x03u, 0x08u, 144u, 144u);
+        ov.update_match_score(true, 0x0008u, 0x03u, 0x0Au, 0u, 45u);
+        CHECK(ov.p1_wins() == 1u && ov.p2_wins() == 1u);
+        // Draw (equal HP) increments neither
+        ov.update_match_score(true, 0x0008u, 0x03u, 0x08u, 144u, 144u);
+        ov.update_match_score(true, 0x0008u, 0x03u, 0x0Au, 0u, 0u);
+        CHECK(ov.p1_wins() == 1u && ov.p2_wins() == 1u);
+        ov.reset_match_score();
+        CHECK(ov.p1_wins() == 0u && ov.p2_wins() == 0u);
+    }
     return 0;
 }
 
