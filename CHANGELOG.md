@@ -5,6 +5,20 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.17] — 2026-12-25
+
+### Adicionado
+- **Placar Online Compacto e Centralizado com Contador Automático de Vitórias (`include/xmvsf/net/online_overlay.hpp`, `src/net/online_overlay.cpp`, `src/runtime/main.cpp`):**
+  - A barra superior do modo Online foi redesenhada como um placar compacto centralizado logo acima do relógio (`y = 1..14`, `13 px` de altura), exibindo bandeiras, nicknames e contagem de vitórias da sessão (`[BR] VAGNAROK 3 - 2 KALLEW [BR]`) sem texto de debug (`MS / D / RB`) durante a luta — deixando **100% livres** os nomes dos personagens (`WOLVERINE`, `RYU`), retratos e barras de vida.
+  - Detecção automática do vencedor na transição oficial `round_state: 0x08 -> 0x0A` (KO ou Time Over, somando o HP restante de todos os membros do time tanto em **2v2** quanto em **3v3**), com proteção contra contagem dupla em rollbacks e reset automático ao iniciar uma nova sessão online.
+- **Resumo Automático de Telemetria GGPO nos Logs (`include/xmvsf/net/netplay_session.hpp`, `src/net/netplay_session.cpp`, `src/runtime/main.cpp`):**
+  - Ao encerrar ou retornar de uma luta online ao Modo Arcade, grava automaticamente no `last_runtime.log` e no `debug_flight_recorder.log` (`[NETPLAY]`) o resumo completo da sessão: `frames`, `role`, `transport` (`P2P` vs `UDP_RELAY`), `delay`, `avg_rtt`, `last_rtt`, `rollbacks` (`max` e `resim`) e `desyncs`.
+
+### Testes & Verificação
+- Novo teste unitário em `tests/test_core_hal.cpp` cobrindo contagem de vitórias P1/P2, empate por HP igual, proteção contra contagem dupla e reset de placar em `OnlineOverlay`.
+
+---
+
 ## [v0.2.0-alpha.16] — 2026-12-24
 
 ### Corrigido
