@@ -1,7 +1,43 @@
 # Changelog — X-Men vs. Street Fighter: Hyper Reborn
 
 Todas as mudanças notáveis deste projeto são documentadas neste arquivo.
-O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
+O projeto segue versionamento semântico em fase **Beta** (`0.x.y-beta.N`).
+
+---
+
+## [v0.3.0-beta.1] — 2026-12-31
+
+### Adicionado
+- **Replays Determinísticos (`.xvsrep`), Replay Takeover (SF6) & Modo TAS (BizHawk) — Spec 025 (`include/xmvsf/net/replay.hpp`, `src/net/replay.cpp`, `include/xmvsf/net/replay_player.hpp`, `src/net/replay_player.cpp`, `src/runtime/main.cpp`):**
+  - Gravação automática de partidas **Online GGPO** e **Arcade/VS locais** em `<perfil_do_usuario>/replays/` (`auto_replay=1` por padrão, configurável em `TAB` → `AUTO REPLAY`) com compressão RLE + snapshot inicial zero-RLE validado por CRC-32 e rotação automática dos **últimos 50 replays** (protegendo permanentemente favoritos e filmes TAS).
+  - Reprodutor determinístico no jogo (`TAB` → `REPLAYS / TAS` ou `--replay <arquivo.xvsrep>` / botão **Replays / TAS** no Launcher) com **Play/Pause (`Space`)**, **Avanço +1 frame (`.`)**, **Rewind -3s (`←`)**, **Velocidades `0.25x..4x` (`→`/`,`)**, toggle de **Hitboxes/Frame Data (`H`)** e barra HUD em Tipografia Arcade (Spec 022).
+  - **Replay Takeover:** assumir P1 (`F1`) ou P2 (`F2`) em qualquer momento do replay enquanto o oponente repete exatamente os inputs gravados, com retry instantâneo (`Backspace`) e retorno ao Watch (`F3`).
+  - **Modo TAS:** rerecord a partir de qualquer frame (`R` ou `+ INICIAR MODO TAS`), 4 slots de SaveState acoplados à timeline (`F5`–`F8` / `1`–`4`), contador de rerecords e exportação `tas_*.xvsrep` (`S`).
+- **Modo Treino 2.0 (Fighting Game Lab) — Spec 026 (`include/xmvsf/hal/training_mode.hpp`, `src/hal/training_mode.cpp`, `src/hal/overlay_menu.cpp`, `src/runtime/main.cpp`):**
+  - **Reset Rápido de Posição:** 1 botão no controle (`Coin/Select`) ou teclado (`Backspace`) reseta instantaneamente no **Centro**, **Canto Esquerdo (`← + Coin`)** ou **Canto Direito (`→ + Coin`)**, restaurando HP/Super e zerando combo/hitstun.
+  - **Auto-Block (`DUMMY GUARD`):** modos `OFF`, `ALWAYS` (inclusive defesa baixa contra golpes agachados) e `AFTER 1ST` (toma o 1º golpe e bloqueia automaticamente qualquer gap de combo, desarmando após 45f fora de stun).
+  - **Dummy Multi-Slot (`Slot 1 / 2 / 3` + `RANDOM`):** 3 gravações independentes de até 10s (`F9` grava, `Shift+F9` troca de slot, `F10` reproduz em loop sorteando aleatoriamente os slots preenchidos no modo `RANDOM`).
+  - Todos os badges do Modo Treino (`GUARD`, `DUMMY`, `ST/ACT/ADV`, `RESET`) padronizados na **Tipografia Arcade XMVSF (Spec 022)**.
+- **Evolução do Modo Online (Lobby `F1`, Sinal, Quick Chat & Modo Espectador) — Spec 027 (`include/xmvsf/net/spectator.hpp`, `src/net/spectator.cpp`, `include/xmvsf/net/lobby_client.hpp`, `src/net/online_overlay.cpp`, `tools/xmvsf_lobby_server.py`):**
+  - **Indicador Discreto de Sinal:** bolinha 5×5 px (verde `< 75ms`, amarela `75..140ms`, vermelha `> 140ms`) no placar online compacto, sem números de debug.
+  - **Frases Rápidas no Lobby `F1`:** 6 mensagens (`GGS!`, `ONE MORE!`, `WAIT 1 MIN`, `NICE COMBO!`, `BRB / AFK`, `LETS PLAY!`) acionáveis direto no controle/Hitbox (`←/→` + `MP/C`) com rate-limit de 1.5s e feed ao vivo.
+  - **Modo Espectador (Spectator):** assistir lutas em andamento no Lobby `F1` (`WATCH`), tanto desde o **Frame 0** (`XVSP`) quanto **entrando no meio da luta** (snapshot `FullMachineState` zero-RLE fatiado em chunks `XVSS` com `SPEC_NACK` + CRC-32), com buffer suave de 60 frames (~1s) e zero impacto no ping dos jogadores.
+- **Polimento Visual & Escolha Rápida de Ordem 3v3 — Spec 028 (`src/hal/ppu_renderer.cpp`, `src/hal/custom_palette.cpp`, `src/hal/mvc2_team_system.cpp`):**
+  - **Escolha Rápida de Ordem na Tela VS 3v3 (estilo MvC2):** segurar `LB`/`LK` ou `LT`/`MK` na tela VS 3v3 destaca `1ST` e promove o 2º ou 3º personagem para Point via Tag-In nativo (`sub_013AA8`) no 1º frame do combate.
+  - **Revisão fina das paletas `NOIR`:** contraste e brilho refinados nos 9 personagens restantes (**Gambit, Magneto, Ryu, Ken, Dhalsim, Zangief, M. Bison, Akuma, Cammy** + Zero Chun-Li).
+- **Launcher & Qualidade de Release — Spec 029 (`tools/xmvsf_launcher.py`):**
+  - **Verificação Automática de Nova Versão:** consulta em background a última GitHub Release e exibe botão dourado **`Nova: vX.Y.Z`** para abrir o download (`--check-update`).
+  - **Backup & Restauração Clean-Room (`.zip`):** botão **`Backup`** exporta/restaura configurações, perfil online e paletas customizadas sob whitelist estrita (zero ROMs ou `.key`).
+  - **Ícone Oficial & Atalho no Menu do Sistema:** botão **`Atalho`** (`--install-shortcut`) gera o ícone oficial PNG 64×64 e cria atalho `.desktop` (Linux) / `.lnk` (Windows).
+
+### Corrigido
+- **Tela `STAGE 02` na Campanha 3v3 (`src/hal/ppu_renderer.cpp`):** expandida a máscara `0xFDu` para `pal <= 23`, limpando o vazamento de retratos/miniaturas residuais da tela anterior atrás dos 6 lutadores.
+- **Cores Customizadas na Tela de Vitória (`src/hal/custom_palette.cpp`):** `apply_palette_overrides()` agora cobre `game_mode == 0x000C` (Win Pose), preservando a roupa `NOIR` (e demais cores) no encerramento da luta.
+- **Finalização do Especial Triplo 3v3 (`src/hal/mvc2_team_system.cpp`):** eliminada a piscada de invulnerabilidade (`kOffInvuln = 0`) nos parceiros ao concluir o Super e disparado o pulo de saída (`Leap-Out`) imediatamente após ambos concluírem seus especiais.
+- **Seletor de Fase no Chefe Apocalypse & `F12` em Replay/TAS (`src/runtime/main.cpp`):** `stage_select` agora preserva automaticamente o cenário nativo do chefe Apocalypse (`0x0010`), e `F12` agora salva screenshots + JSON também dentro de Replay/Takeover/TAS.
+
+### Testes & Verificação
+- Build C++20 com **0 warnings**, `ctest` **3/3 PASS** (novos testes para `.xvsrep`/Takeover/TAS, Training 2.0, Spectator mid-match/Quick Chat, `0xFDu`/Ordem 3v3 e Update/Backup/Shortcut do Launcher) e determinismo GGPO Rollback **100.00% bit-exact** (`CRC-32 = 0xB6F324F5`, rollback de 8 frames em `11.93 ms` < `16.77 ms`).
 
 ---
 

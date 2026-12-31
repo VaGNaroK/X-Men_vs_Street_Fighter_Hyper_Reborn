@@ -37,7 +37,7 @@ REPO_ISSUES_URL = "https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reb
 REPO_RELEASES_API_URL = "https://api.github.com/repos/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/releases"
 REPO_RELEASES_PAGE_URL = "https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/releases"
 REQUIRED_ASSETS = ("rom_data.bin", "gfx_4bpp.bin")
-DEFAULT_VERSION = "0.2.0-alpha.18"
+DEFAULT_VERSION = "0.3.0-beta.1"
 
 BACKUP_ASSETS_WHITELIST = (
     "xmvsf_config.ini",

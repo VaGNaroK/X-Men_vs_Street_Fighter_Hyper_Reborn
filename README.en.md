@@ -1,8 +1,8 @@
-# X-Men vs. Street Fighter: Hyper Reborn `v0.2.0-alpha.18`
+# X-Men vs. Street Fighter: Hyper Reborn `v0.3.0-beta.1`
 
 [🇧🇷 Português](README.md) | **🇺🇸 English**
 
-> **Alpha Status (`v0.2.0-alpha.18`):** This project is currently in **Alpha** — fully playable end-to-end, actively evolving, and open for community testing and bug reports! Use the **"Reportar Bug (GitHub)"** button inside the Launcher (or open a [GitHub Issue](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) to report any gameplay, visual, or platform issues.
+> **Beta Status (`v0.3.0-beta.1`):** This project has reached **Beta** — fully playable end-to-end with **Deterministic Replays + Replay Takeover + TAS Studio**, **Training Mode 2.0**, **GGPO Online + Quick Chat + Spectator Mode**, and full **3v3 MvC2**! Use the **"Reportar Bug (GitHub)"** button inside the Launcher (or open a [GitHub Issue](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) to share feedback.
 
 A **Clean-Room Native C++20 PC Port & Static Recompilation Engine** for *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961004`), expanded with **Marvel vs. Capcom 2–style 3v3 teams**, **Universal Air Dash**, **Street Fighter III: 3rd Strike Parry**, **Training Mode Pro**, **Secret Roster**, **Widescreen & CRT shaders**, **Visual Debug Toolkit**, **Clean-Room GUI Launcher**, and **100% bit-exact GGPO Rollback determinism**.
 
@@ -30,8 +30,10 @@ A **Clean-Room Native C++20 PC Port & Static Recompilation Engine** for *X-Men v
 - **6-Button Custom Character Colors (`Spec 023`):** **6 independent palettes per fighter** (`LP`, `MP`, `HP` Brown, `LK` Noir, `MK` Violet, `HK` Silver) with live `LB`/`LT` preview on Character Select, keeping 100% of original Capcom skin, eyes, and outlines untouched.
 - **SF3: 3rd Strike Parry System:** Tap Forward (High/Mid/Air) or Down (Low) for authentic frame-accurate parries with blue spark VFX, hitstop, and meter gain (`Classic`, `Easy`, or `Off`).
 - **Secret Roster:** Access **Zero Chun-Li** (`LEFT` on Akuma) and **Shadow** (`RIGHT` on Akuma, with obsidian silhouette & glowing visor palette overrides) directly on the native character select grid.
-- **Training Mode Pro:** Infinite timer & P2 HP refill, live **Hitbox/Hurtbox/Pushbox Viewer**, **Input History**, **Frame Data HUD** (Startup / Active / Frame Advantage), and **P2 Dummy Record & Loop** (`F9` / `F10`).
-- **Clean-Room GUI Launcher (`./xmvsf-launcher`):** Modern **CustomTkinter** launcher (with automatic Tkinter fallback) — pick a ROM `.zip` or folder (auto-detects `.key`), prepare assets in an isolated user folder, select `3v3`/`2v2`, `Air Dash`, `Fullscreen`, `Training`, launch, and generate sanitized Clean-Room GitHub bug reports.
+- **Training Mode 2.0 (Fighting Game Lab — `Spec 026`):** Infinite timer, **Quick Position Reset** (`Coin`/`Backspace` for Center/Left/Right Corner), **Auto-Block** (`OFF` / `ALWAYS` / `AFTER 1ST`), **3-Slot Random Mix-Up Dummy** (`F9` / `Shift+F9` / `F10`), live **Hitbox/Hurtbox/Pushbox Viewer**, **Input History**, and **Frame Data HUD** in official Arcade Typography (Spec 022).
+- **Deterministic Replays (`.xvsrep`), Replay Takeover & TAS Studio (`Spec 025`):** Auto-recording for Online and Arcade/VS matches (50-file rotation), SF6-style **Replay Takeover** (`F1`/`F2` to take control of P1/P2, `Backspace` instant retry), and BizHawk-style **TAS Studio** (`R` rerecord, `.` frame step, `0.25x..4x`, 4 timeline SaveState slots, `tas_*.xvsrep` export).
+- **GGPO Rollback Online + `F1` Lobby + Spectator Mode (`Spec 027`):** Arcade *"Here Comes a New Challenger!"* alerts, discreet connection signal indicator on the scoreboard, controller-friendly Quick Chat in the `F1` Lobby, and **Spectator Mode** (both Frame-0 and mid-match join via zero-RLE chunked snapshots).
+- **Clean-Room GUI Launcher (`./xmvsf-launcher`, `Spec 029`):** Modern **CustomTkinter** launcher (Tkinter fallback) with isolated ROM prep, **Replays / TAS** browser, **automatic GitHub Release update checker**, **Clean-Room `.zip` Backup/Restore**, **desktop shortcut + official icon**, and sanitized bug reports.
 - **Memory Patch & Visual Debug Toolkit:** Declarative RAM patches (`extracted/xmvsf_patches.ini`), address watches, PPU layer toggles (`Shift+1..4`), OBJ sprite inspector (`Shift+5`, `Shift+0`), `gfx_4bpp` tile viewer (`Shift+6`), live CRAM palette viewer (`Shift+7`), and paired PPM+JSON frame captures (`F12`).
 - **Modern Frontend & Quality of Life:**
   - SDL2 + OpenGL 3.3 renderer with **CRT / Scanlines**, **Nearest / Bilinear / Sharp Bilinear** filtering, and **4:3 / Native / Stretch / Widescreen (`480×224`)** aspect options.
