@@ -3805,6 +3805,7 @@ void Mvc2TeamSystem::render_native_3v3_hud(
     // Auto-hide normal Battle HUD whenever Capcom hides it (Super Flash, KO banner, Intro, Victory)
     // or whenever both Point fighters are not actively spawned (Opening Intro / "COMBINE YOUR POWERS").
     if (bus.read16(0xFFFA9Cu) == 0u ||
+        bus.read8(0x00FF500Au) != 0u ||
         bus.read8(kAddrPointBase[0] + kOffActive) == 0u ||
         bus.read8(kAddrPointBase[1] + kOffActive) == 0u) return;
 

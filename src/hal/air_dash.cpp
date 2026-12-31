@@ -340,7 +340,8 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
         const bool rising_dash_btn = cur_dash_btn && (ps.prev_3p == 0u);
         const u8 rising_atk = static_cast<u8>(cur_atk & ~ps.prev_atk_mask);
 
-        if (!battle_live || bus.read8(slot_base + kOffActive) == 0u) {
+        if (!battle_live || bus.read8(slot_base + kOffActive) == 0u ||
+            bus.read16(slot_base + 0x0210u) == 0u) {
             if (ps.active_frames > 0u) restore_gravity(bus, slot_base, ps);
             ps.used = 0u;
             ps.active_frames = 0u;
@@ -397,7 +398,8 @@ void AirDashSystem::pre_frame(MemoryBus& bus) noexcept {
         // after special hits until tag-out, which would permanently lock Air Dash!
         const bool stunned_or_special = (hurt != 0u ||
                                          action == 0x2Au || action == 0x1Eu ||
-                                         action == 0x22u || action == 0x34u || action == 0x36u);
+                                         action == 0x22u || action == 0x2Eu ||
+                                         action == 0x34u || action == 0x36u);
 
         // Active air dash burst management & attack-cancel check
         if (ps.active_frames > 0u) {

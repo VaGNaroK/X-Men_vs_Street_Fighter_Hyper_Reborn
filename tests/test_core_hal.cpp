@@ -3459,6 +3459,7 @@ int test_air_dash_phase1() {
         bus.write8(0x00FF5000u, 0x08u); // Active live fight (after READY... FIGHT!)
         bus.write8(0x00FF500Au, 0u);  // No Super Freeze
         bus.write8(0x00FF4000u + 0x00u, 1u);      // Active
+        bus.write16(0x00FF4000u + 0x210u, 144u);  // Living HP (> 0)
         bus.write16(0x00FF4000u + 0x0Cu, 180u);   // X
         bus.write16(0x00FF4000u + 0x10u, 60u);    // Y
         bus.write32(0x00FF4000u + 0x14u, 0u);     // VelX
@@ -3502,6 +3503,7 @@ int test_air_dash_phase1() {
         b.write16(0x00FFFA9Cu, 1u);
         b.write8(0x00FF5000u, 0x08u);
         b.write8(0x00FF4000u, 1u);
+        b.write16(0x00FF4210u, 144u);  // Living HP (> 0)
         b.write8(0x00FF40A3u, 1u);     // Facing right
         b.write8(0x00FF40A4u, 4u);     // Airborne
         b.write16(0x00FF400Cu, 120u);
@@ -3519,6 +3521,13 @@ int test_air_dash_phase1() {
         ad.pre_frame(b);
         CHECK(ad.player(0).active_frames > 0u);
         CHECK(ad.player(0).dir_x == 1 && ad.player(0).dir_y == 0);
+
+        // KO'd fighter (HP == 0) must NOT trigger Air Dash!
+        ad.reset();
+        b.write16(0x00FF4210u, 0u);
+        ad.pre_frame(b);
+        CHECK(ad.player(0).active_frames == 0u);
+        b.write16(0x00FF4210u, 144u);
 
         // Rogue (0x06) forward air dash does NOT trigger Universal (stays native Capcom forward dash!)
         ad.reset();
@@ -3831,6 +3840,7 @@ int test_air_dash_phase2() {
     bus.write8(0x00FF5100u, 0x01u);
     bus.write8(0x00FF5000u, 0x08u);
     bus.write8(0x00FF4000u + 0x00u, 1u);
+    bus.write16(0x00FF4000u + 0x210u, 144u);
     bus.write16(0x00FF4000u + 0x52u, 0x0012u); // Ryu
     bus.write8(0x00FF4000u + 0x4Bu, 0x01u);    // Facing right (+0x4B bit0)
     bus.write8(0x00FF4000u + 0xA4u, 4u);
