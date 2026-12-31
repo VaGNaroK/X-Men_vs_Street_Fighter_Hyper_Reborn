@@ -1976,6 +1976,36 @@ int test_mvc2_team_hyper_combo() {
     CHECK(bus.read8(0xFF4801u) == 0u);
     CHECK(mvc.team(0).orphan_partner_frames == 0u);
 
+    // 4c. sub_01DDE2 sprite-descriptor guard: corrupted $40(A0) (odd/low ROM or huge tile count)
+    //     is cleanly zeroed before L_01DF20 can overflow OBJRAM and stall M68k; valid ROM headers pass.
+    {
+        std::vector<u8> rom_test(0x00020000u, 0u);
+        // Valid sprite header at 0x00018000: fmt=0, cnt=12
+        rom_test[0x00018002u] = 0x00u;
+        rom_test[0x00018003u] = 0x0Cu;
+        // Corrupted sprite header at 0x00018020: fmt=0, cnt=0x7000 (runaway L_01DF20)
+        rom_test[0x00018022u] = 0x70u;
+        rom_test[0x00018023u] = 0x00u;
+        hal::MemoryBus sbus;
+        sbus.load_program_rom(rom_test, rom_test);
+        m68k::M68kContext ctx{};
+        ctx.reset(sbus);
+        ctx.a[7] = 0x00FF8000u;
+        ctx.a[0] = 0x00FF6000u;
+        // Case 1: odd low-ROM address (like 0x00001713 from frame 7731) -> zeroed
+        sbus.write32(0x00FF6040u, 0x00001713u);
+        ctx.push32(0x01DDE6u);
+        CHECK(sbus.read32(0x00FF6040u) == 0u);
+        // Case 2: huge tile count (0x7000) -> zeroed
+        sbus.write32(0x00FF6040u, 0x00018020u);
+        ctx.push32(0x01DDE6u);
+        CHECK(sbus.read32(0x00FF6040u) == 0u);
+        // Case 3: valid ROM sprite header (fmt=0, cnt=12) -> preserved untouched
+        sbus.write32(0x00FF6040u, 0x00018000u);
+        ctx.push32(0x01DDE6u);
+        CHECK(sbus.read32(0x00FF6040u) == 0x00018000u);
+    }
+
     // 5. All new state is CRC-hashed and restored bit-exact by GGPO rollback.
     net::FullMachineState s{};
     s.has_mvc2_team = 1u;

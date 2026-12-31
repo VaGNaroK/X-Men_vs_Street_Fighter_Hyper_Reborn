@@ -187,6 +187,34 @@ void M68kContext::push32(u32 v) noexcept {
         // emission, independent of which frame routine the current game mode uses. The duplicate
         // guard inside `run_mvc2_partner2_pass(true)` keeps it queued only once per frame.
         run_mvc2_partner2_pass(true);
+    } else if (v == 0x01DDE6u && bus != nullptr) [[unlikely]] {
+        // Guard Capcom's sprite emitter (`sub_01DDE2 -> sub_01DE48 -> L_01DF20`) against a
+        // corrupted/uninitialized object sprite pointer `$40(A0)`. On CPS-2 XMVSF, every valid
+        // sprite descriptor lives in even-aligned ROM (`0x00010000..0x0037FFFE`) with a bounded
+        // tile count (`1..256` when format != 4). If `$40(A0)` is odd, out-of-ROM, or has an
+        // invalid tile count (0 -> 0xFFFF underflow or >256), `L_01DF20` loops thousands of times,
+        // wraps OBJRAM (0x708000..0x709FFF), wipes all 1024 sprites, and stalls the M68k frame.
+        // Zeroing a corrupted `$40(A0)` causes `01DDF0: BEQ $01DE2E` to cleanly skip that object.
+        const u32 obj_addr = a[0] & 0x00FFFFFFu;
+        const bool valid_obj =
+            (obj_addr >= 0x00FF0000u && obj_addr <= 0x00FFFFBCu) ||
+            (obj_addr >= 0x00FE0000u && obj_addr <= 0x00FE07BCu);
+        if (valid_obj) {
+            const u32 spr = bus->read32(obj_addr + 0x0040u);
+            if (spr != 0u) {
+                bool bad = ((spr & 1u) != 0u) || (spr < 0x00010000u) || (spr >= 0x00380000u);
+                if (!bad) {
+                    const u16 fmt = bus->read16(spr);
+                    const u16 cnt = bus->read16(spr + 2u);
+                    if (fmt != 4u && (cnt == 0u || cnt > 256u)) {
+                        bad = true;
+                    }
+                }
+                if (bad) {
+                    bus->write32(obj_addr + 0x0040u, 0u);
+                }
+            }
+        }
     }
     a[7] -= 4u;
     bus->write32(a[7], v);
