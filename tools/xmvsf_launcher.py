@@ -13,10 +13,12 @@ and never modifies files inside the source repository.
 
 from __future__ import annotations
 
+import json
 import os
 import platform
 import queue
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -25,14 +27,253 @@ import urllib.parse
 import urllib.request
 import webbrowser
 import zipfile
+import zlib
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
 REPO_ISSUES_URL = "https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues/new"
+REPO_RELEASES_API_URL = "https://api.github.com/repos/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/releases"
+REPO_RELEASES_PAGE_URL = "https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/releases"
 REQUIRED_ASSETS = ("rom_data.bin", "gfx_4bpp.bin")
 DEFAULT_VERSION = "0.2.0-alpha.18"
+
+BACKUP_ASSETS_WHITELIST = (
+    "xmvsf_config.ini",
+    "xmvsf_custom_palettes.ini",
+    "xmvsf_patches.ini",
+)
+BACKUP_PROFILE_WHITELIST = (
+    "xmvsf_identity.ini",
+    "xmvsf_blocked.ini",
+)
+
+
+@dataclass(frozen=True)
+class UpdateInfo:
+    tag: str
+    html_url: str
+    title: str
+
+
+def parse_semver_tuple(raw: str) -> tuple[int, int, int, int, int]:
+    """Parse version string like 'v0.2.0-alpha.18' or '0.3.0-beta.1' into a sortable tuple.
+    Order: alpha (1) < beta (2) < rc (3) < stable (4).
+    """
+    s = raw.strip().lstrip("vV")
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:-(alpha|beta|rc)\.?(\d+)?)?", s, re.IGNORECASE)
+    if not m:
+        return (0, 0, 0, 0, 0)
+    maj, mn, pat = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    pre = (m.group(4) or "").lower()
+    pre_num = int(m.group(5)) if m.group(5) else 0
+    stage_rank = {"alpha": 1, "beta": 2, "rc": 3, "": 4}.get(pre, 0)
+    return (maj, mn, pat, stage_rank, pre_num)
+
+
+def check_latest_github_release(
+    current_version: str,
+    *,
+    fetcher: Optional[Callable[[str, float], str]] = None,
+    timeout: float = 4.0,
+) -> Optional[UpdateInfo]:
+    """Query GitHub Releases (including pre-releases) and return UpdateInfo if a newer version exists."""
+    def _default_fetch(url: str, tmo: float) -> str:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": f"XMVSF-Hyper-Reborn-Launcher/{current_version}",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=tmo) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+
+    try:
+        body = (fetcher or _default_fetch)(REPO_RELEASES_API_URL, timeout)
+        releases = json.loads(body)
+        if not isinstance(releases, list):
+            return None
+        cur_t = parse_semver_tuple(current_version)
+        best: Optional[tuple[tuple[int, int, int, int, int], UpdateInfo]] = None
+        for rel in releases:
+            if not isinstance(rel, dict) or rel.get("draft"):
+                continue
+            tag = str(rel.get("tag_name", "")).strip()
+            if not tag:
+                continue
+            rt = parse_semver_tuple(tag)
+            if rt > cur_t and (best is None or rt > best[0]):
+                url = str(rel.get("html_url") or REPO_RELEASES_PAGE_URL)
+                title = str(rel.get("name") or tag)
+                best = (rt, UpdateInfo(tag=tag, html_url=url, title=title))
+        return best[1] if best is not None else None
+    except Exception:
+        return None
+
+
+def export_user_backup_zip(
+    paths: LauncherPaths,
+    dest_zip: Path,
+    *,
+    profile_dir: Optional[Path] = None,
+) -> list[str]:
+    """Export Clean-Room user settings, online profile, and custom palettes to a .zip archive.
+    Strictly whitelisted — NEVER includes ROMs, keys, or extracted binary assets.
+    """
+    prof = _default_user_profile_dir() if profile_dir is None else profile_dir
+    dest_zip.parent.mkdir(parents=True, exist_ok=True)
+    exported: list[str] = []
+    with zipfile.ZipFile(dest_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for fname in BACKUP_ASSETS_WHITELIST:
+            src = paths.assets_dir / fname
+            if src.is_file():
+                arc = f"assets/{fname}"
+                zf.write(src, arcname=arc)
+                exported.append(arc)
+        for fname in BACKUP_PROFILE_WHITELIST:
+            src = prof / fname
+            if src.is_file():
+                arc = f"profile/{fname}"
+                zf.write(src, arcname=arc)
+                exported.append(arc)
+        manifest = {
+            "app": "XMVSF: Hyper Reborn",
+            "version": detect_app_version(paths.root_dir),
+            "created_at": datetime.now().isoformat(timespec="seconds"),
+            "files": exported,
+        }
+        zf.writestr("backup_manifest.json", json.dumps(manifest, indent=2))
+    return exported
+
+
+def restore_user_backup_zip(
+    paths: LauncherPaths,
+    src_zip: Path,
+    *,
+    profile_dir: Optional[Path] = None,
+) -> list[str]:
+    """Safely restore whitelisted Clean-Room settings/profile files from a backup .zip."""
+    prof = _default_user_profile_dir() if profile_dir is None else profile_dir
+    allowed_assets = {f"assets/{f}": paths.assets_dir / f for f in BACKUP_ASSETS_WHITELIST}
+    allowed_profile = {f"profile/{f}": prof / f for f in BACKUP_PROFILE_WHITELIST}
+    restored: list[str] = []
+    with zipfile.ZipFile(src_zip, "r") as zf:
+        for member in zf.infolist():
+            name = member.filename.replace("\\", "/")
+            if name in allowed_assets:
+                dst = allowed_assets[name]
+            elif name in allowed_profile:
+                dst = allowed_profile[name]
+            else:
+                continue  # Ignore manifest or any non-whitelisted path safely
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(zf.read(member))
+            restored.append(name)
+    return restored
+
+
+def generate_arcade_icon_png(dest_png: Path) -> Path:
+    """Generate a crisp 64x64 RGBA PNG emblem for XMVSF: Hyper Reborn using Python stdlib only."""
+    W, H = 64, 64
+    rows = bytearray()
+    for y in range(H):
+        rows.append(0)  # PNG filter type 0
+        for x in range(W):
+            border = (x < 3 or x >= W - 3 or y < 3 or y >= H - 3)
+            inner_b = (x == 3 or x == W - 4 or y == 3 or y == H - 4)
+            # Bold X-Men diagonal 'X' emblem in gold-fire over electric-blue arcade backdrop
+            d1 = abs(x - y)
+            d2 = abs((W - 1 - x) - y)
+            in_x = (10 <= x < W - 10 and 10 <= y < H - 10) and (d1 <= 6 or d2 <= 6)
+            in_x_outline = (9 <= x < W - 9 and 9 <= y < H - 9) and (d1 <= 8 or d2 <= 8)
+            if border:
+                r, g, b, a = 248, 200, 48, 255
+            elif inner_b:
+                r, g, b, a = 56, 212, 255, 255
+            elif in_x:
+                t = (y - 10) / 44.0
+                r = 255
+                g = int(240 - 110 * t)
+                b = int(96 - 72 * t)
+                a = 255
+            elif in_x_outline:
+                r, g, b, a = 12, 16, 32, 255
+            else:
+                t = y / float(H - 1)
+                r = int(14 + 18 * t)
+                g = int(28 + 38 * t)
+                b = int(78 + 68 * t)
+                a = 255
+            rows.extend((r, g, b, a))
+
+    def _chunk(ctype: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(ctype + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + ctype + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", ihdr) + _chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + _chunk(b"IEND", b"")
+    dest_png.parent.mkdir(parents=True, exist_ok=True)
+    dest_png.write_bytes(png)
+    return dest_png
+
+
+def install_desktop_shortcut(
+    paths: LauncherPaths,
+    *,
+    apps_dir: Optional[Path] = None,
+    icons_dir: Optional[Path] = None,
+    is_windows: Optional[bool] = None,
+) -> Path:
+    """Install an official desktop application menu shortcut + arcade icon (Linux .desktop / Windows .lnk)."""
+    win = (os.name == "nt") if is_windows is None else is_windows
+    if not win:
+        ic_dir = (Path.home() / ".local" / "share" / "icons" / "hicolor" / "64x64" / "apps") if icons_dir is None else icons_dir
+        ap_dir = (Path.home() / ".local" / "share" / "applications") if apps_dir is None else apps_dir
+        icon_path = generate_arcade_icon_png(ic_dir / "xmvsf-hyper-reborn.png")
+        ap_dir.mkdir(parents=True, exist_ok=True)
+        appimage = os.environ.get("APPIMAGE")
+        if paths.mode == "appimage" and appimage:
+            exec_cmd = f'"{appimage}"'
+        else:
+            exec_cmd = f'"{sys.executable}" "{Path(__file__).resolve()}"'
+        desktop_file = ap_dir / "xmvsf-hyper-reborn.desktop"
+        desktop_file.write_text(
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=X-Men vs. Street Fighter: Hyper Reborn\n"
+            "Comment=Clean-Room Native C++20 PC Port with 3v3 MvC2 & GGPO Rollback\n"
+            f"Exec={exec_cmd}\n"
+            f"Icon={icon_path}\n"
+            "Terminal=false\n"
+            "Categories=Game;ArcadeGame;\n",
+            encoding="utf-8",
+        )
+        try:
+            os.chmod(desktop_file, 0o755)
+        except OSError:
+            pass
+        return desktop_file
+
+    # Windows Start Menu shortcut (.lnk via PowerShell WScript.Shell, or .cmd fallback)
+    start_menu = (Path(os.environ.get("APPDATA", str(Path.home()))) / "Microsoft" / "Windows" / "Start Menu" / "Programs") if apps_dir is None else apps_dir
+    start_menu.mkdir(parents=True, exist_ok=True)
+    target = str(Path(sys.executable).resolve()) if getattr(sys, "frozen", False) else str(Path(__file__).resolve())
+    lnk = start_menu / "XMVSF Hyper Reborn.lnk"
+    ps_script = (
+        f'$s=(New-Object -COM WScript.Shell).CreateShortcut("{lnk}");'
+        f'$s.TargetPath="{target}";'
+        f'$s.WorkingDirectory="{paths.root_dir}";'
+        "$s.Save()"
+    )
+    try:
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps_script], check=True, timeout=8)
+        return lnk
+    except Exception:
+        cmd_file = start_menu / "XMVSF Hyper Reborn.cmd"
+        cmd_file.write_text(f'@echo off\r\nstart "" "{target}"\r\n', encoding="utf-8")
+        return cmd_file
 
 
 def detect_app_version(root_dir: Path) -> str:
@@ -1360,10 +1601,48 @@ def launch_gui() -> int:
         hover_color=BLUE_H,
         text_color=FG,
         height=42,
-        width=135,
+        width=120,
         corner_radius=10,
     )
-    replay_btn.pack(side="left", padx=(0, 10))
+    replay_btn.pack(side="left", padx=(0, 8))
+
+    backup_btn = ctk.CTkButton(
+        btn_row,
+        text="Backup",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        fg_color="#1F325C",
+        hover_color="#2B447A",
+        text_color=FG,
+        height=42,
+        width=82,
+        corner_radius=10,
+    )
+    backup_btn.pack(side="left", padx=(0, 8))
+
+    shortcut_btn = ctk.CTkButton(
+        btn_row,
+        text="Atalho",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        fg_color="#1F325C",
+        hover_color="#2B447A",
+        text_color=FG,
+        height=42,
+        width=76,
+        corner_radius=10,
+    )
+    shortcut_btn.pack(side="left", padx=(0, 8))
+
+    update_btn = ctk.CTkButton(
+        btn_row,
+        text="",
+        font=ctk.CTkFont(size=11, weight="bold"),
+        fg_color=GOLD,
+        hover_color="#FFE27A",
+        text_color="#0A1020",
+        height=42,
+        width=130,
+        corner_radius=10,
+    )
 
     bug_btn = ctk.CTkButton(
         btn_row,
@@ -1373,7 +1652,7 @@ def launch_gui() -> int:
         hover_color=CRIM_H,
         text_color=FG,
         height=42,
-        width=185,
+        width=170,
         corner_radius=10,
     )
     bug_btn.pack(side="right")
@@ -1578,10 +1857,58 @@ def launch_gui() -> int:
         if picked:
             start_game(replay_file=picked)
 
+    def manage_backup() -> None:
+        ans = messagebox.askyesnocancel(
+            "Backup de Configuracoes & Perfil",
+            "Escolha uma acao:\n\n"
+            "• SIM = Exportar backup (.zip) com configuracoes, perfil online e paletas\n"
+            "• NAO = Restaurar um backup (.zip) existente\n"
+            "• CANCELAR = Fechar",
+        )
+        if ans is True:
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            dest = filedialog.asksaveasfilename(
+                title="Salvar Backup Clean-Room (.zip)",
+                defaultextension=".zip",
+                initialfile=f"xmvsf_backup_{ts}.zip",
+                filetypes=[("Backup ZIP", "*.zip")],
+            )
+            if dest:
+                files = export_user_backup_zip(paths, Path(dest))
+                append_log(f"[Backup] Exportados {len(files)} arquivo(s) -> {sanitize_text_paths(dest)}")
+                messagebox.showinfo("Backup Exportado", f"Backup salvo com {len(files)} arquivo(s) de configuracao/perfil!")
+        elif ans is False:
+            src = filedialog.askopenfilename(
+                title="Selecionar Backup (.zip) para Restaurar",
+                filetypes=[("Backup ZIP", "*.zip")],
+            )
+            if src:
+                files = restore_user_backup_zip(paths, Path(src))
+                append_log(f"[Backup] Restaurados {len(files)} arquivo(s) de {sanitize_text_paths(src)}")
+                messagebox.showinfo("Backup Restaurado", f"{len(files)} arquivo(s) restaurados com sucesso!\nReabra o Launcher para ver o perfil atualizado.")
+
+    def create_app_shortcut() -> None:
+        try:
+            out_p = install_desktop_shortcut(paths)
+            append_log(f"[Atalho] Criado atalho + icone oficial em {sanitize_text_paths(str(out_p))}")
+            messagebox.showinfo("Atalho Criado", f"Atalho instalado no menu de aplicativos:\n{out_p}")
+        except Exception as exc:
+            messagebox.showerror("Erro ao Criar Atalho", str(exc))
+
     prepare_btn.configure(command=start_prepare_rom)
     play_btn.configure(command=start_game)
     replay_btn.configure(command=pick_and_play_replay)
+    backup_btn.configure(command=manage_backup)
+    shortcut_btn.configure(command=create_app_shortcut)
     bug_btn.configure(command=open_bug_report)
+
+    def start_update_check() -> None:
+        cur_v = detect_app_version(paths.root_dir)
+        def worker() -> None:
+            upd = check_latest_github_release(cur_v)
+            if upd is not None:
+                emit("update_available", upd)
+        threading.Thread(target=worker, daemon=True).start()
 
     def poll_queue() -> None:
         nonlocal busy
@@ -1601,6 +1928,14 @@ def launch_gui() -> int:
                     append_log(f"[ERRO] {payload}")
                     refresh_status()
                     messagebox.showerror("Erro", str(payload))
+                elif kind == "update_available":
+                    if isinstance(payload, UpdateInfo):
+                        update_btn.configure(
+                            text=f"Nova: {payload.tag}",
+                            command=lambda url=payload.html_url: webbrowser.open(url),
+                        )
+                        update_btn.pack(side="left", padx=(0, 8))
+                        append_log(f"[Update] Nova versao disponivel no GitHub: {payload.tag} ({payload.html_url})")
                 elif kind == "bug_report_ready":
                     bug_btn.configure(state="normal", text="Reportar Bug (GitHub)")
                     if isinstance(payload, BugReportBundle):
@@ -1616,6 +1951,7 @@ def launch_gui() -> int:
     refresh_status()
     append_log("Bem-vindo ao Launcher Clean-Room do X-Men vs. Street Fighter: Hyper Reborn!")
     append_log(f"Pasta isolada de dados do usuario: {sanitize_text_paths(str(paths.assets_dir))}")
+    start_update_check()
     poll_queue()
     root.mainloop()
     return 0
@@ -1955,10 +2291,58 @@ def _launch_tk_fallback_gui() -> int:
         if picked:
             start_game(replay_file=picked)
 
+    def manage_backup() -> None:
+        ans = messagebox.askyesnocancel(
+            "Backup de Configuracoes & Perfil",
+            "Escolha uma acao:\n\n"
+            "• SIM = Exportar backup (.zip) com configuracoes, perfil online e paletas\n"
+            "• NAO = Restaurar um backup (.zip) existente\n"
+            "• CANCELAR = Fechar",
+        )
+        if ans is True:
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            dest = filedialog.asksaveasfilename(
+                title="Salvar Backup Clean-Room (.zip)",
+                defaultextension=".zip",
+                initialfile=f"xmvsf_backup_{ts}.zip",
+                filetypes=[("Backup ZIP", "*.zip")],
+            )
+            if dest:
+                files = export_user_backup_zip(paths, Path(dest))
+                append_log(f"[Backup] Exportados {len(files)} arquivo(s) -> {sanitize_text_paths(dest)}")
+                messagebox.showinfo("Backup Exportado", f"Backup salvo com {len(files)} arquivo(s) de configuracao/perfil!")
+        elif ans is False:
+            src = filedialog.askopenfilename(
+                title="Selecionar Backup (.zip) para Restaurar",
+                filetypes=[("Backup ZIP", "*.zip")],
+            )
+            if src:
+                files = restore_user_backup_zip(paths, Path(src))
+                append_log(f"[Backup] Restaurados {len(files)} arquivo(s) de {sanitize_text_paths(src)}")
+                messagebox.showinfo("Backup Restaurado", f"{len(files)} arquivo(s) restaurados com sucesso!\nReabra o Launcher para ver o perfil atualizado.")
+
+    def create_app_shortcut() -> None:
+        try:
+            out_p = install_desktop_shortcut(paths)
+            append_log(f"[Atalho] Criado atalho + icone oficial em {sanitize_text_paths(str(out_p))}")
+            messagebox.showinfo("Atalho Criado", f"Atalho instalado no menu de aplicativos:\n{out_p}")
+        except Exception as exc:
+            messagebox.showerror("Erro ao Criar Atalho", str(exc))
+
     prepare_btn.configure(command=start_prepare_rom)
     play_btn.configure(command=start_game)
     replay_btn.configure(command=pick_and_play_replay)
+    backup_btn.configure(command=manage_backup)
+    shortcut_btn.configure(command=create_app_shortcut)
     bug_btn.configure(command=open_bug_report)
+
+    def start_update_check() -> None:
+        cur_v = detect_app_version(paths.root_dir)
+        def worker() -> None:
+            upd = check_latest_github_release(cur_v)
+            if upd is not None:
+                emit("update_available", upd)
+        threading.Thread(target=worker, daemon=True).start()
 
     def poll_queue() -> None:
         nonlocal busy
@@ -1978,6 +2362,14 @@ def _launch_tk_fallback_gui() -> int:
                     append_log(f"[ERRO] {payload}")
                     refresh_status()
                     messagebox.showerror("Erro", str(payload))
+                elif kind == "update_available":
+                    if isinstance(payload, UpdateInfo):
+                        update_btn.configure(
+                            text=f"Nova: {payload.tag}",
+                            command=lambda url=payload.html_url: webbrowser.open(url),
+                        )
+                        update_btn.pack(side="left", padx=(0, 8))
+                        append_log(f"[Update] Nova versao disponivel no GitHub: {payload.tag} ({payload.html_url})")
                 elif kind == "bug_report_ready":
                     bug_btn.configure(state=tk.NORMAL, text="Reportar Bug (GitHub)")
                     if isinstance(payload, BugReportBundle):
@@ -1993,6 +2385,7 @@ def _launch_tk_fallback_gui() -> int:
     refresh_status()
     append_log("Bem-vindo ao Launcher Clean-Room do X-Men vs. Street Fighter: Hyper Reborn!")
     append_log(f"Pasta isolada de dados do usuario: {sanitize_text_paths(str(paths.assets_dir))}")
+    start_update_check()
     poll_queue()
     root.mainloop()
     return 0
@@ -2010,6 +2403,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
     if "--print-seeds-report" in args:
         print(build_clean_bug_report(resolve_launcher_paths(), report_kind="seeds", include_seeds=True))
+        return 0
+    if "--install-shortcut" in args:
+        out_p = install_desktop_shortcut(resolve_launcher_paths())
+        print(f"Shortcut installed: {out_p}")
+        return 0
+    if "--check-update" in args:
+        paths = resolve_launcher_paths()
+        cur_v = detect_app_version(paths.root_dir)
+        upd = check_latest_github_release(cur_v)
+        if upd:
+            print(f"Update available: {upd.tag} -> {upd.html_url}")
+            return 0
+        print(f"Up to date (v{cur_v})")
         return 0
     return launch_gui()
 

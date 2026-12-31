@@ -504,6 +504,77 @@ class TestLauncherRomAndReady(unittest.TestCase):
         self.assertEqual(fake.sent[0], (xvsp, sp[4]))
         self.assertEqual(fake.sent[1], (xvss, sp[4]))
 
+    def test_update_check_backup_restore_and_shortcut(self) -> None:
+        import json
+        import zipfile
+
+        # 1. Semver comparison & GitHub Release update checker (mocked offline)
+        self.assertLess(
+            launcher.parse_semver_tuple("0.2.0-alpha.18"),
+            launcher.parse_semver_tuple("v0.2.0-alpha.19"),
+        )
+        self.assertLess(
+            launcher.parse_semver_tuple("0.2.0-alpha.19"),
+            launcher.parse_semver_tuple("v0.3.0-beta.1"),
+        )
+        fake_json = json.dumps([
+            {"tag_name": "v0.3.0-beta.1", "name": "Beta 1", "html_url": "https://example.com/b1", "draft": False},
+            {"tag_name": "v0.2.0-alpha.18", "name": "Alpha 18", "html_url": "https://example.com/a18", "draft": False},
+        ])
+        upd = launcher.check_latest_github_release("0.2.0-alpha.18", fetcher=lambda _u, _t: fake_json)
+        self.assertIsNotNone(upd)
+        assert upd is not None
+        self.assertEqual(upd.tag, "v0.3.0-beta.1")
+        self.assertIsNone(launcher.check_latest_github_release("0.3.0-beta.1", fetcher=lambda _u, _t: fake_json))
+
+        # 2. Clean-Room Backup & Restore (must NEVER export ROMs/.key, must restore whitelisted files)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            assets = root / "extracted"
+            prof = root / "profile"
+            assets.mkdir()
+            prof.mkdir()
+            (assets / "xmvsf_config.ini").write_text("team_mode=3v3\n", encoding="utf-8")
+            (assets / "xmvsf_custom_palettes.ini").write_text("[0x00:C4]\n", encoding="utf-8")
+            (assets / "rom_data.bin").write_bytes(b"PROPRIETARY_ROM_NEVER_EXPORT")
+            (assets / "xmvsf.key").write_bytes(b"0" * 20)
+            (prof / "xmvsf_identity.ini").write_text("nickname=VAGNAROK\n", encoding="utf-8")
+
+            paths = launcher.LauncherPaths(
+                mode="source", root_dir=root, bin_dir=root / "build", assets_dir=assets, exe_suffix=""
+            )
+            bzip = root / "backup.zip"
+            exported = launcher.export_user_backup_zip(paths, bzip, profile_dir=prof)
+            self.assertIn("assets/xmvsf_config.ini", exported)
+            self.assertIn("assets/xmvsf_custom_palettes.ini", exported)
+            self.assertIn("profile/xmvsf_identity.ini", exported)
+            with zipfile.ZipFile(bzip, "r") as zf:
+                names = zf.namelist()
+                self.assertFalse(any("rom_data" in n or ".key" in n for n in names))
+
+            # Restore into clean directories
+            assets2 = root / "extracted2"
+            prof2 = root / "profile2"
+            paths2 = launcher.LauncherPaths(
+                mode="source", root_dir=root, bin_dir=root / "build", assets_dir=assets2, exe_suffix=""
+            )
+            restored = launcher.restore_user_backup_zip(paths2, bzip, profile_dir=prof2)
+            self.assertEqual(len(restored), 3)
+            self.assertEqual((assets2 / "xmvsf_config.ini").read_text(encoding="utf-8"), "team_mode=3v3\n")
+            self.assertEqual((prof2 / "xmvsf_identity.ini").read_text(encoding="utf-8"), "nickname=VAGNAROK\n")
+
+            # 3. Official PNG Icon + Linux .desktop shortcut generation
+            apps_d = root / "apps"
+            icons_d = root / "icons"
+            desk = launcher.install_desktop_shortcut(
+                paths, apps_dir=apps_d, icons_dir=icons_d, is_windows=False
+            )
+            self.assertTrue(desk.is_file())
+            self.assertIn("X-Men vs. Street Fighter: Hyper Reborn", desk.read_text(encoding="utf-8"))
+            icon_p = icons_d / "xmvsf-hyper-reborn.png"
+            self.assertTrue(icon_p.is_file())
+            self.assertTrue(icon_p.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"))
+
 
 if __name__ == "__main__":
     unittest.main()
