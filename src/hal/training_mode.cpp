@@ -1064,7 +1064,7 @@ void TrainingSystem::render_overlay_rgba(
         }
     }
 
-    // 1b. P2 Dummy Multi-Slot Record / Playback / Loop top-center indicator badge
+    // 1b. P2 Dummy Multi-Slot Record / Playback / Loop top-center callout (Spec 022 Arcade Typography)
     if (dummy_state_ != DummyState::Idle) {
         char dbuf[40]{};
         const std::size_t active_len = dummy_lens_[dummy_playing_slot_];
@@ -1084,39 +1084,37 @@ void TrainingSystem::render_overlay_rgba(
             std::snprintf(dbuf, sizeof(dbuf), "PLAY S%u %u.%u/%u.%uS",
                           snum, cur_tenths / 10u, cur_tenths % 10u, tot_tenths / 10u, tot_tenths % 10u);
         }
-        const std::string dtxt(dbuf);
-        const int dw = static_cast<int>(dtxt.size()) * 6 + 10;
-        const int dx = (canvas_w - dw) / 2;
-        const int dy = 48;
-        const Col4 dcol = (dummy_state_ == DummyState::Recording)
-            ? Col4{255, 84, 84, 255}
-            : Col4{96, 232, 255, 255};
-        fill_rect(out_rgba, canvas_w, canvas_h, dx, dy, dw, 11, Col4{18, 12, 24, 215});
-        stroke_rect(out_rgba, canvas_w, canvas_h, dx, dy, dw, 11, dcol);
-        draw_str5(out_rgba, canvas_w, canvas_h, dx + 5, dy + 2, dtxt, dcol);
+        const int tw = measure_xmvsf_arcade_text_w(dbuf, 1);
+        const int dx = (canvas_w - tw) / 2;
+        const auto pal = (dummy_state_ == DummyState::Recording)
+            ? ArcadeTextPalette::GoldFire
+            : ArcadeTextPalette::ElectricCyan;
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, dx, 48, dbuf, pal, 1, -1, 255u);
     } else if (slot_toast_timer_ > 0u) {
-        const char* stxt = (dummy_slot_mode_ == DummySlotMode::Random) ? "DUMMY: RANDOM"
-                         : (dummy_slot_mode_ == DummySlotMode::Slot2)  ? "DUMMY: SLOT 2"
-                         : (dummy_slot_mode_ == DummySlotMode::Slot3)  ? "DUMMY: SLOT 3"
-                                                                       : "DUMMY: SLOT 1";
-        const int dw = static_cast<int>(std::string_view(stxt).size()) * 6 + 10;
-        const int dx = (canvas_w - dw) / 2;
-        const int dy = 48;
-        fill_rect(out_rgba, canvas_w, canvas_h, dx, dy, dw, 11, Col4{12, 22, 42, 215});
-        stroke_rect(out_rgba, canvas_w, canvas_h, dx, dy, dw, 11, Col4{255, 224, 96, 255});
-        draw_str5(out_rgba, canvas_w, canvas_h, dx + 5, dy + 2, stxt, Col4{255, 232, 120, 255});
+        const char* stxt = (dummy_slot_mode_ == DummySlotMode::Random) ? "DUMMY:RANDOM"
+                         : (dummy_slot_mode_ == DummySlotMode::Slot2)  ? "DUMMY:SLOT 2"
+                         : (dummy_slot_mode_ == DummySlotMode::Slot3)  ? "DUMMY:SLOT 3"
+                                                                       : "DUMMY:SLOT 1";
+        const int tw = measure_xmvsf_arcade_text_w(stxt, 1);
+        const int dx = (canvas_w - tw) / 2;
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, dx, 48, stxt,
+                               ArcadeTextPalette::GoldFire, 1, -1, 255u);
     } else if (guard_mode_ != DummyGuardMode::Off) {
-        const char* gtxt = (guard_mode_ == DummyGuardMode::Always) ? "GUARD: ALWAYS"
-                         : (state_.guard_armed != 0u ? "GUARD: BLOCK!" : "GUARD: 1ST HIT");
-        const Col4 gcol = (state_.guard_armed != 0u || guard_mode_ == DummyGuardMode::Always)
-            ? Col4{110, 240, 255, 255}
-            : Col4{200, 220, 245, 230};
-        const int gw = static_cast<int>(std::string_view(gtxt).size()) * 6 + 8;
-        const int gx = canvas_w - gw - 6;
-        const int gy = canvas_h - 14;
-        fill_rect(out_rgba, canvas_w, canvas_h, gx, gy, gw, 11, Col4{10, 18, 36, 195});
-        stroke_rect(out_rgba, canvas_w, canvas_h, gx, gy, gw, 11, gcol);
-        draw_str5(out_rgba, canvas_w, canvas_h, gx + 4, gy + 2, gtxt, gcol);
+        const char* gpart1 = "GUARD:";
+        const char* gpart2 = (guard_mode_ == DummyGuardMode::Always) ? "ALWAYS"
+                           : (state_.guard_armed != 0u ? "BLOCK!" : "1ST");
+        const int w1 = measure_xmvsf_arcade_text_w(gpart1, 1);
+        const int w2 = measure_xmvsf_arcade_text_w(gpart2, 1);
+        const int total_w = w1 + 2 + w2;
+        const int gx = std::max(4, canvas_w - total_w - 6);
+        const int gy = canvas_h - 13;
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, gx, gy, gpart1,
+                               ArcadeTextPalette::ElectricCyan, 1, -1, 255u);
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, gx + w1 + 2, gy, gpart2,
+                               (guard_mode_ == DummyGuardMode::Always || state_.guard_armed != 0u)
+                                   ? ArcadeTextPalette::GoldFire
+                                   : ArcadeTextPalette::ElectricCyan,
+                               1, -1, 255u);
     }
 
     // 1c. Quick Position Reset callout (Spec 022 Arcade Typography)
@@ -1130,30 +1128,29 @@ void TrainingSystem::render_overlay_rgba(
                                ArcadeTextPalette::ElectricCyan, 1, -1, 255u);
     }
 
-    // 2. Live Frame Data bar right above the bottom-center Training badge
+    // 2. Live Frame Data callout right above the bottom-center Training badge (Spec 022 Arcade Typography)
     if (show_frame_data_ && fd_.display_timer > 0u && (fd_.has_startup || fd_.has_advantage)) {
-        char fdbuf[48]{};
+        char p1buf[28]{};
+        std::snprintf(p1buf, sizeof(p1buf), "ST:%02u ACT:%02u",
+                      static_cast<unsigned>(fd_.last_startup),
+                      static_cast<unsigned>(fd_.last_active));
+        const int fy = canvas_h - 26;
         if (fd_.has_advantage) {
-            std::snprintf(fdbuf, sizeof(fdbuf), "ST:%02u ACT:%02u ADV:%+dF",
-                          static_cast<unsigned>(fd_.last_startup),
-                          static_cast<unsigned>(fd_.last_active),
-                          static_cast<int>(fd_.last_advantage));
+            char p2buf[20]{};
+            std::snprintf(p2buf, sizeof(p2buf), "ADV:%+dF", static_cast<int>(fd_.last_advantage));
+            const int w1 = measure_xmvsf_arcade_text_w(p1buf, 1);
+            const int w2 = measure_xmvsf_arcade_text_w(p2buf, 1);
+            const int fx = (canvas_w - (w1 + 4 + w2)) / 2;
+            draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, fx, fy, p1buf,
+                                   ArcadeTextPalette::ElectricCyan, 1, -1, 255u);
+            draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, fx + w1 + 4, fy, p2buf,
+                                   ArcadeTextPalette::GoldFire, 1, -1, 255u);
         } else {
-            std::snprintf(fdbuf, sizeof(fdbuf), "ST:%02u ACT:%02u",
-                          static_cast<unsigned>(fd_.last_startup),
-                          static_cast<unsigned>(fd_.last_active));
+            const int tw = measure_xmvsf_arcade_text_w(p1buf, 1);
+            const int fx = (canvas_w - tw) / 2;
+            draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, fx, fy, p1buf,
+                                   ArcadeTextPalette::ElectricCyan, 1, -1, 255u);
         }
-        const std::string ftxt(fdbuf);
-        const int fw = static_cast<int>(ftxt.size()) * 6 + 10;
-        const int fx = (canvas_w - fw) / 2;
-        const int fy = canvas_h - 27;
-        const Col4 adv_col = !fd_.has_advantage ? Col4{164, 224, 255, 255}
-                           : (fd_.last_advantage > 0 ? Col4{104, 255, 136, 255}
-                           : (fd_.last_advantage < 0 ? Col4{255, 108, 108, 255}
-                                                     : Col4{255, 232, 96, 255}));
-        fill_rect(out_rgba, canvas_w, canvas_h, fx, fy, fw, 11, Col4{8, 18, 36, 208});
-        stroke_rect(out_rgba, canvas_w, canvas_h, fx, fy, fw, 11, adv_col);
-        draw_str5(out_rgba, canvas_w, canvas_h, fx + 5, fy + 2, ftxt, adv_col);
     }
 
     // 3. Bottom-center Training Mode / Live Damage callout in official Spec 022 XMVSF Arcade Typography
