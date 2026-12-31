@@ -5482,18 +5482,20 @@ int test_visual_polish_and_3v3_quick_order() {
         bus.write16(0x00FF4400u + 0x52u, 0x0012u);
         bus.write16(0x00FF4C00u + 0x52u, 0x0014u);
 
-        // Hold LT (assist2) on VS screen -> selects Member #2 (Storm 0x04) as Point!
+        // Hold LT (assist2) on VS screen -> swaps Storm (0x04) LIVE into Point (0xFF4052) BEFORE Battle!
         bus.input().p1.assist2 = true;
         team.pre_frame(bus);
         CHECK(team.team(0).vs_order_pick == 2u);
+        CHECK(bus.read16(0x00FF4000u + 0x52u) == 0x0004u); // Storm already in Point BEFORE sub_00FEB2!
+        CHECK(team.team(0).members[0].char_id == 0x0004u);
 
-        // Transition into Battle -> loads Storm (0x04) cleanly into Partner slot & queues native Tag-In!
+        // Transition into Battle -> Storm starts natively as Point with zero mid-fight Tag-In!
         bus.input().p1.assist2 = false;
         bus.write16(0x00FF5104u, 0x0008u);
         bus.write8(0x00FF5000u, 0x08u);
         team.pre_frame(bus);
-        CHECK(bus.read16(0x00FF4800u + 0x52u) == 0x0004u); // Storm loaded cleanly into Partner slot!
-        CHECK(team.team(0).tag_pulse_frames > 0u);          // Native Capcom Tag-In pulse armed!
+        CHECK(team.team(0).members[0].char_id == 0x0004u);
+        CHECK(team.team(0).tag_pulse_frames == 0u);
         CHECK(team.team(0).vs_order_pick == 0u);
     }
     return 0;

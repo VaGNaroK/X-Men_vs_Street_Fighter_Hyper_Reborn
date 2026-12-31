@@ -2212,17 +2212,8 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.assist_prev_hp      = kMaxHp;
         tm.assist_was_hit      = 0u;
         tm.assist_dir          = static_cast<u8>(t == 0 ? 1u : 0u);
-
-        // Spec 028 (MvC2 Quick Order Select): safely promote the fighter chosen on the 3v3 VS screen
-        // via Capcom's authentic Tag-In (sub_013AA8) on Frame 1 of live battle — 100% immune to
-        // sub_00FEB2 intro/sprite pointer corruption!
-        if (!is_solo_boss && (tm.vs_order_pick == 1u || tm.vs_order_pick == 2u)) {
-            const u8 pick = tm.vs_order_pick;
-            tm.vs_order_pick = 0u;
-            trigger_direct_tag_in(bus, t, pick);
-        } else {
-            tm.vs_order_pick = 0u;
-        }
+        tm.vs_order_pick       = 0u;
+        tm.vs_orig_captured    = 0u;
 
         // 008: fresh Team Hyper state & clean virtual Partner 2 RAM for this battle.
         tm.team_hyper_active          = 0u;
@@ -2321,23 +2312,71 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
             if (state_.vs_screen_frames < 255u) {
                 ++state_.vs_screen_frames;
             }
-            // Spec 028 (MvC2 Quick Order Select): holding LB/LK picks Member #2 as Point,
-            // holding LT/MK picks Member #3 as Point during the 3v3 VS screen!
+            // Spec 028 (MvC2 Quick Order Select): swap 0xFF4052/0xFF4852 & alt_color LIVE on the
+            // VS screen BEFORE Capcom exits to game_mode==0x0008 and calls sub_00FCFC/sub_00FEB2!
+            // That way the chosen Point fighter enters natively from the READY! intro with 100%
+            // authentic sprites, animations, voice, palettes, and HUD — zero mid-fight Tag-In!
             const u8 active_p = bus.read8(kAddrActivePlayers);
             for (int t = 0; t < 2; ++t) {
                 if ((active_p & static_cast<u8>(1u << t)) == 0u) continue;
-                const auto& pinp = player_input_for(bus, t);
                 auto& tm = state_.teams[static_cast<std::size_t>(t)];
-                if (pinp.assist1 || pinp.lk) {
-                    tm.vs_order_pick = 1u;
-                } else if (pinp.assist2 || pinp.mk) {
-                    tm.vs_order_pick = 2u;
-                } else {
-                    tm.vs_order_pick = 0u;
+                const u32 point_base   = kAddrPointBase[static_cast<std::size_t>(t)];
+                const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
+                const u16 hw_c0 = bus.read16(point_base + kOffCharId2);
+                const u16 hw_c1 = bus.read16(partner_base + kOffCharId2);
+                if (hw_c0 == kCharApocalypse || hw_c1 == kCharApocalypse) continue;
+
+                // Snapshot the team's true 3-member roster once at VS screen entry
+                if (tm.vs_orig_captured == 0u) {
+                    const auto prev = tm.members;
+                    tm.vs_orig_members[0].char_id     = hw_c0;
+                    tm.vs_orig_members[0].alt_color   = bus.read8(point_base + kOffAltColor);
+                    tm.vs_orig_members[0].initialized = 1u;
+                    tm.vs_orig_members[1].char_id     = hw_c1;
+                    tm.vs_orig_members[1].alt_color   = bus.read8(partner_base + kOffAltColor);
+                    tm.vs_orig_members[1].initialized = 1u;
+                    bool found3 = false;
+                    for (const std::size_t idx : std::array<std::size_t, 3>{2u, 1u, 0u}) {
+                        if (prev[idx].initialized != 0u &&
+                            prev[idx].char_id != hw_c0 && prev[idx].char_id != hw_c1) {
+                            tm.vs_orig_members[2] = prev[idx];
+                            found3 = true;
+                            break;
+                        }
+                    }
+                    if (!found3) {
+                        tm.vs_orig_members[2].char_id     = pick_distinct_fallback_char(hw_c0, hw_c1, t);
+                        tm.vs_orig_members[2].alt_color   = static_cast<u8>(t);
+                        tm.vs_orig_members[2].initialized = 1u;
+                    }
+                    tm.vs_orig_captured = 1u;
                 }
+
+                const auto& pinp = player_input_for(bus, t);
+                const u8 new_pick = (pinp.assist1 || pinp.lk) ? 1u
+                                  : (pinp.assist2 || pinp.mk) ? 2u : 0u;
+                tm.vs_order_pick = new_pick;
+
+                // Apply chosen order directly to Capcom's pre-battle char_id / alt_color slots
+                // so sub_00FCFC -> sub_00FEB2 initializes the chosen fighter natively!
+                std::array<TeamMember, 3> ordered = tm.vs_orig_members;
+                if (new_pick == 1u || new_pick == 2u) {
+                    std::swap(ordered[0], ordered[new_pick]);
+                }
+                tm.members[0] = ordered[0];
+                tm.members[1] = ordered[1];
+                tm.members[2] = ordered[2];
+                bus.write16(point_base + kOffCharId2, ordered[0].char_id);
+                bus.write8(point_base + kOffAltColor, ordered[0].alt_color);
+                bus.write16(mirror_addr_for(t, 0u), ordered[0].char_id);
+                bus.write16(partner_base + kOffCharId2, ordered[1].char_id);
+                bus.write8(partner_base + kOffAltColor, ordered[1].alt_color);
+                bus.write16(mirror_addr_for(t, 1u), ordered[1].char_id);
             }
         } else {
             state_.vs_screen_frames = 0u;
+            state_.teams[0].vs_orig_captured = 0u;
+            state_.teams[1].vs_orig_captured = 0u;
         }
         return;
     }
@@ -4518,11 +4557,11 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
             draw_vs_portrait(members[static_cast<std::size_t>(s)], slide, kSlotY[static_cast<std::size_t>(s)], is_p1);
         }
 
-        // Spec 028: Highlight selected Point fighter ("1ST") when holding LB/LT on the VS screen
+        // Spec 028: Highlight chosen Point fighter ("1ST") at Slot 0 when holding LB/LT on VS screen
         const u8 pick = state_.teams[static_cast<std::size_t>(t)].vs_order_pick;
         if (pick == 1u || pick == 2u) {
             const int bx = is_p1 ? (ox + 18) : (ox + kCps2NativeWidth - 46);
-            const int by = kSlotY[pick] + 22;
+            const int by = kSlotY[0] + 22;
             draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, bx, by, "1ST",
                                    ArcadeTextPalette::GoldFire, 1, -1, 255u);
         }
