@@ -63,6 +63,7 @@ struct RuntimeConfig {
     AirDashMode air_dash_mode = AirDashMode::EightWay;
     RollMode roll_mode = RollMode::KofGuard; ///< KOF Roll / Guard Cancel Roll (Spec 020; ON by default)
     ComboBreakerMode combo_breaker_mode = ComboBreakerMode::On; ///< Combo Breaker MP+MK (Spec 021; ON by default)
+    bool auto_replay = true; ///< Auto-record Arcade/VS & Online matches to .xvsrep (Spec 025; keeps last 50)
     std::array<GamepadButtonMap, 2> pad_maps{
         GamepadButtonMap::default_capcom(),
         GamepadButtonMap::default_capcom()
@@ -89,6 +90,15 @@ enum class MenuAction : u8 {
     EnterTestMenu,
     ResetGame,
     QuitGame,
+    PlayReplay,
+    StartTasMode,
+};
+
+/// Lightweight replay row supplied by the runtime host for the in-game `REPLAYS / TAS` submenu.
+struct MenuReplayItem {
+    std::filesystem::path path;
+    std::string label;
+    std::string meta;
 };
 
 /// Live runtime status displayed inside the Pause Menu footer / items.
@@ -146,6 +156,15 @@ public:
     [[nodiscard]] bool is_capturing_any() const noexcept { return open_ && in_btn_config_ && capturing_; }
     [[nodiscard]] int button_config_player() const noexcept { return btn_player_; }
     [[nodiscard]] bool is_in_patch_menu() const noexcept { return open_ && in_patch_menu_; }
+    [[nodiscard]] bool is_in_replay_menu() const noexcept { return open_ && in_replay_menu_; }
+    [[nodiscard]] const std::filesystem::path& selected_replay_path() const noexcept {
+        return selected_replay_path_;
+    }
+    void set_replay_entries(std::vector<MenuReplayItem> entries) {
+        replay_entries_ = std::move(entries);
+        replay_selected_ = 0;
+        replay_scroll_ = 0;
+    }
     void set_default_controls_keyboard(bool use_keyboard) noexcept {
         player_has_gamepad_[0] = !use_keyboard;
         player_has_gamepad_[1] = !use_keyboard;
@@ -175,7 +194,7 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 29;
+    static constexpr int kItemCount = 31;
     static constexpr int kVisibleRows = 17;
     static constexpr int kBtnConfigPadItems = 18; // Player + Device + 14 pad actions + Reset + Back
     static constexpr int kBtnConfigKeyItems = 18; // Player + Device + 14 key actions + Reset + Back
@@ -189,10 +208,12 @@ private:
     [[nodiscard]] MenuAction activate_or_adjust(int item, int dir, RuntimeConfig& cfg) noexcept;
     [[nodiscard]] MenuAction activate_or_adjust_btn_config(int item, int dir, RuntimeConfig& cfg) noexcept;
     [[nodiscard]] MenuAction activate_or_adjust_patch_menu(int item, int dir, RuntimeConfig& cfg) noexcept;
+    [[nodiscard]] MenuAction activate_or_adjust_replay_menu(int item, int dir) noexcept;
 
     bool open_ = false;
     bool in_btn_config_ = false;
     bool in_patch_menu_ = false;
+    bool in_replay_menu_ = false;
     bool capturing_ = false;
     bool btn_is_keyboard_ = false;
     std::array<bool, 2> player_has_gamepad_{true, true};
@@ -202,6 +223,10 @@ private:
     int patch_selected_ = 0;
     mutable int patch_scroll_ = 0;
     std::vector<std::string> patch_sections_;
+    int replay_selected_ = 0;
+    mutable int replay_scroll_ = 0;
+    std::vector<MenuReplayItem> replay_entries_;
+    std::filesystem::path selected_replay_path_;
     int capture_timeout_ = 0;
     int selected_ = 0;
     mutable int scroll_offset_ = 0;

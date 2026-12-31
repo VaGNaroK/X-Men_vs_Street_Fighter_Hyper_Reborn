@@ -424,6 +424,25 @@ class TestLauncherRomAndReady(unittest.TestCase):
             )
             self.assertEqual(resolved_after, primary_id)
 
+    def test_build_runtime_command_with_replay_flag(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = launcher.LauncherPaths(
+                mode="source",
+                root_dir=root,
+                bin_dir=root / "build",
+                assets_dir=root / "extracted",
+                exe_suffix="",
+            )
+            cmd = launcher.build_runtime_command(
+                paths,
+                mode_3v3=True,
+                replay_path="/tmp/match_01.xvsrep",
+            )
+            self.assertIn("--replay", cmd)
+            idx = cmd.index("--replay")
+            self.assertEqual(cmd[idx + 1], "/tmp/match_01.xvsrep")
+
 
 if __name__ == "__main__":
     unittest.main()

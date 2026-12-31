@@ -24,6 +24,8 @@
 #include "xmvsf/net/netplay_session.hpp"
 #include "xmvsf/net/online_overlay.hpp"
 #include "xmvsf/net/player_identity.hpp"
+#include "xmvsf/net/replay.hpp"
+#include "xmvsf/net/replay_player.hpp"
 #include "xmvsf/net/rollback.hpp"
 
 #ifdef XMVSF_HAS_RECOMP
@@ -96,6 +98,7 @@ void print_usage(const char* argv0) {
         << "  --accept-challenges <on|off>      Accept Arcade 'New Challenger!' requests (default on)\n"
         << "  --net-sim-rtt <ms>                Artificial RTT ms for local netplay stress testing\n"
         << "  --net-sim-loss <pct>              Artificial packet loss % for local netplay stress testing\n"
+        << "  --replay <file.xvsrep>            Play a deterministic replay (supports Takeover & TAS Mode)\n"
         << "  -h, --help                        Show this help\n";
 }
 
@@ -260,6 +263,7 @@ int main(int argc, char** argv) {
     bool cli_accept_challenges = false;
     u32 net_sim_rtt_ms = 0u;
     u32 net_sim_loss_pct = 0u;
+    fs::path replay_cli_path;
 
     for (int i = 1; i < argc; ++i) {
         const std::string arg = argv[i];
@@ -416,6 +420,8 @@ int main(int argc, char** argv) {
             net_sim_rtt_ms = static_cast<u32>(std::stoul(argv[++i]));
         } else if (arg == "--net-sim-loss" && i + 1 < argc) {
             net_sim_loss_pct = static_cast<u32>(std::min<unsigned long>(100ul, std::stoul(argv[++i])));
+        } else if (arg == "--replay" && i + 1 < argc) {
+            replay_cli_path = argv[++i];
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             print_usage(argv[0]);
@@ -893,8 +899,191 @@ int main(int argc, char** argv) {
         bool had_incoming_chal = false;
         int netplay_ended_frames = 0;
 
+        // Deterministic Replay Recorder + Player + Replay Takeover + TAS Studio (Spec 025)
+        const fs::path replays_dir = net::resolve_replays_dir(assets_dir);
+        net::ReplayRecorder replay_rec;
+        net::ReplayPlayer replay_player;
+        std::optional<hal::RuntimeConfig> pre_replay_cfg;
+        bool local_battle_was_active = false;
+        bool replay_force_render = false;
+
+        auto capture_state_now = [&](u64 f) -> net::FullMachineState {
+            return net::capture_full_state(
+                f, bus, runner, audio_active ? &audio_sys : nullptr,
+                &secret_roster, &parry_sys, &training_sys, &mvc2_team,
+                &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette);
+        };
+        auto restore_state_now = [&](const net::FullMachineState& st) -> bool {
+            const bool ok = net::restore_full_state(
+                st, bus, runner, audio_active ? &audio_sys : nullptr,
+                &secret_roster, &parry_sys, &training_sys, &mvc2_team,
+                &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette);
+            if (ok) {
+                frame = st.frame_number;
+                replay_force_render = true;
+            }
+            return ok;
+        };
+        auto make_replay_rules = [&]() -> net::ReplayRules {
+            net::ReplayRules r{};
+            r.rules_hash = net::compute_rules_hash(
+                static_cast<u8>(rt_cfg.team_mode),
+                rt_cfg.secret_roster,
+                rt_cfg.secret_boost,
+                static_cast<u8>(rt_cfg.parry_mode),
+                static_cast<u8>(rt_cfg.air_dash_mode),
+                static_cast<u8>(rt_cfg.roll_mode),
+                static_cast<u8>(rt_cfg.combo_breaker_mode),
+                patch_sys.config_hash());
+            r.team_mode = static_cast<u8>(rt_cfg.team_mode);
+            r.secret_roster = rt_cfg.secret_roster ? 1u : 0u;
+            r.secret_boost = rt_cfg.secret_boost ? 1u : 0u;
+            r.parry_mode = static_cast<u8>(rt_cfg.parry_mode);
+            r.air_dash_mode = static_cast<u8>(rt_cfg.air_dash_mode);
+            r.roll_mode = static_cast<u8>(rt_cfg.roll_mode);
+            r.combo_breaker_mode = static_cast<u8>(rt_cfg.combo_breaker_mode);
+            r.free_play = rt_cfg.free_play ? 1u : 0u;
+            r.stage_select = rt_cfg.stage_select;
+            return r;
+        };
+        auto apply_replay_rules = [&](const net::ReplayRules& r) {
+            rt_cfg.team_mode = (r.team_mode != 0u) ? hal::TeamMode::Mvc2_3v3 : hal::TeamMode::Arcade2v2;
+            rt_cfg.secret_roster = (r.secret_roster != 0u);
+            rt_cfg.secret_boost = (r.secret_boost != 0u);
+            rt_cfg.parry_mode = static_cast<hal::ParryMode>(std::min<u8>(r.parry_mode, 2u));
+            rt_cfg.air_dash_mode = static_cast<hal::AirDashMode>(std::min<u8>(r.air_dash_mode, 2u));
+            rt_cfg.roll_mode = static_cast<hal::RollMode>(std::min<u8>(r.roll_mode, 2u));
+            rt_cfg.combo_breaker_mode = (r.combo_breaker_mode != 0u) ? hal::ComboBreakerMode::On : hal::ComboBreakerMode::Off;
+            rt_cfg.free_play = (r.free_play != 0u);
+            rt_cfg.stage_select = r.stage_select;
+            mvc2_team.set_mode(rt_cfg.team_mode);
+            secret_roster.set_enabled(rt_cfg.secret_roster);
+            secret_roster.set_boost_enabled(rt_cfg.secret_boost);
+            parry_sys.set_mode(rt_cfg.parry_mode);
+            air_dash_sys.set_mode(rt_cfg.air_dash_mode);
+            roll_sys.set_mode(rt_cfg.roll_mode);
+            combo_breaker_sys.set_mode(rt_cfg.combo_breaker_mode);
+            training_sys.set_mode(hal::TrainingMode::Off);
+        };
+        auto refresh_menu_replays = [&]() {
+            const auto list = net::list_replays(replays_dir, 60u);
+            std::vector<hal::MenuReplayItem> items;
+            items.reserve(list.size());
+            for (const auto& entry : list) {
+                hal::MenuReplayItem it{};
+                it.path = entry.path;
+                const char* tag = (entry.header.kind == net::ReplayKind::TasMovie) ? "[TAS] "
+                                : (entry.header.kind == net::ReplayKind::AutoOnline) ? "[NET] "
+                                : "";
+                it.label = std::string(tag) + entry.header.p1_nick + " VS " + entry.header.p2_nick;
+                const u32 secs = entry.header.total_frames / 60u;
+                char mbuf[32]{};
+                std::snprintf(mbuf, sizeof(mbuf), "%s %02u:%02u",
+                              (entry.header.rules.team_mode != 0u) ? "3V3" : "2V2",
+                              static_cast<unsigned>(secs / 60u),
+                              static_cast<unsigned>(secs % 60u));
+                it.meta = mbuf;
+                items.push_back(std::move(it));
+            }
+            menu.set_replay_entries(std::move(items));
+        };
+        auto flush_active_replay_rec = [&]() {
+            if (!replay_rec.is_recording()) return;
+            const u32 crc = capture_state_now(frame).checksum_crc32;
+            fs::path saved_p;
+            if (replay_rec.finish_and_save(replays_dir, crc, net::kDefaultMaxAutoReplays, 120u, &saved_p)) {
+                std::printf("[Replay] Saved deterministic replay -> %s (%u frames)\n",
+                            saved_p.string().c_str(),
+                            static_cast<unsigned>(replay_rec.data().header.total_frames));
+            }
+        };
+        auto exit_replay_mode = [&]() {
+            if (!replay_player.is_active()) return;
+            replay_player.stop();
+            if (pre_replay_cfg.has_value()) {
+                rt_cfg = *pre_replay_cfg;
+                pre_replay_cfg.reset();
+                mvc2_team.set_mode(rt_cfg.team_mode);
+                secret_roster.set_enabled(rt_cfg.secret_roster);
+                secret_roster.set_boost_enabled(rt_cfg.secret_boost);
+                parry_sys.set_mode(rt_cfg.parry_mode);
+                air_dash_sys.set_mode(rt_cfg.air_dash_mode);
+                roll_sys.set_mode(rt_cfg.roll_mode);
+                combo_breaker_sys.set_mode(rt_cfg.combo_breaker_mode);
+                training_sys.set_mode(rt_cfg.training_mode);
+                training_sys.set_show_hitboxes(rt_cfg.training_hitboxes);
+                training_sys.set_show_input_history(rt_cfg.training_inputs);
+                training_sys.set_show_frame_data(rt_cfg.training_framedata);
+            }
+            if (audio_active) audio_sys.set_sdl_paused(false);
+            local_battle_was_active = false;
+            std::printf("[Replay] Exited replay/TAS mode.\n");
+        };
+        auto enter_replay_file = [&](const fs::path& path) -> bool {
+            net::ReplayData rdata{};
+            std::string rerr;
+            if (!net::load_replay_file(path, rdata, &rerr)) {
+                std::printf("[Replay] Failed to load %s: %s\n", path.string().c_str(), rerr.c_str());
+                return false;
+            }
+            replay_rec.discard();
+            local_battle_was_active = false;
+            if (!pre_replay_cfg.has_value()) pre_replay_cfg = rt_cfg;
+            apply_replay_rules(rdata.header.rules);
+            if (rdata.initial_state.has_value()) {
+                if (!restore_state_now(*rdata.initial_state)) {
+                    std::printf("[Replay] Failed to restore initial snapshot for %s\n", path.string().c_str());
+                    return false;
+                }
+            } else {
+                const auto eep_snap = bus.eeprom().capture();
+                bus.reset();
+                bus.eeprom().restore(eep_snap);
+                runner.reset();
+                if (audio_active) audio_sys.reset();
+                secret_roster.reset();
+                custom_palette.reset();
+                parry_sys.reset();
+                air_dash_sys.reset();
+                roll_sys.reset();
+                combo_breaker_sys.reset();
+                mvc2_team.reset();
+                frame = 0u;
+            }
+            replay_player.start(std::move(rdata), path);
+            replay_player.maybe_capture_keyframe(capture_state_now(frame));
+            replay_force_render = true;
+            if (audio_active) audio_sys.set_sdl_paused(false);
+            std::printf("[Replay] Playing %s (%u frames, kind=%u)\n",
+                        path.string().c_str(),
+                        static_cast<unsigned>(replay_player.total_frames()),
+                        static_cast<unsigned>(replay_player.header().kind));
+            return true;
+        };
+        auto enter_fresh_tas_mode = [&]() {
+            replay_rec.discard();
+            local_battle_was_active = false;
+            if (!pre_replay_cfg.has_value()) pre_replay_cfg = rt_cfg;
+            const auto snap = capture_state_now(frame);
+            net::ReplayHeader hdr{};
+            hdr.kind = net::ReplayKind::TasMovie;
+            hdr.rules = make_replay_rules();
+            hdr.p1_nick = player_id.nickname;
+            hdr.p1_country = player_id.country;
+            hdr.p2_nick = "TAS";
+            hdr.p2_country = "XX";
+            replay_player.start_fresh_tas(hdr, &snap);
+            replay_player.set_paused(true);
+            replay_player.set_toast("TAS READY: SPACE=PLAY  .=+1F  F5-8=SLOTS  S=SAVE", 240);
+            replay_force_render = true;
+            if (audio_active) audio_sys.set_sdl_paused(true);
+            std::printf("[TAS] Started fresh TAS movie at frame %llu.\n",
+                        static_cast<unsigned long long>(frame));
+        };
+
         auto leave_online_match_to_arcade = [&](u64 now_ms) {
             if (!netplay_sess.is_active()) return;
+            flush_active_replay_rec();
             const std::string summary = netplay_sess.stats().format_summary();
             std::printf("[Netplay] %s\n", summary.c_str());
             flight_rec.record_note(frame, "NETPLAY", summary);
@@ -905,6 +1094,10 @@ int main(int argc, char** argv) {
             training_sys.set_mode(rt_cfg.training_mode);
             std::printf("[Netplay] Returned cleanly to local Arcade / Lobby.\n");
         };
+
+        if (!replay_cli_path.empty()) {
+            (void)enter_replay_file(replay_cli_path);
+        }
 
         if (net_host_port != 0u) {
             if (netplay_sess.start_host(net_host_port, make_netplay_cfg())) {
@@ -973,8 +1166,9 @@ int main(int argc, char** argv) {
                             menu.set_player_gamepads_connected(
                                 input_mgr.has_gamepad_for_player(0),
                                 input_mgr.has_gamepad_for_player(1));
+                            if (!menu.is_open()) refresh_menu_replays();
                             menu.toggle();
-                            if (audio_active) audio_sys.set_sdl_paused(menu.is_open());
+                            if (audio_active) audio_sys.set_sdl_paused(menu.is_open() || replay_player.is_paused());
                         } else if (sym == SDLK_F11 ||
                                    (alt_held && (sym == SDLK_RETURN || sym == SDLK_KP_ENTER))) {
                             rt_cfg.fullscreen = !rt_cfg.fullscreen;
@@ -982,6 +1176,61 @@ int main(int argc, char** argv) {
                         } else if (menu.is_open()) {
                             if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) key_confirm = true;
                             else if (sym == SDLK_ESCAPE || sym == SDLK_BACKSPACE) key_cancel = true;
+                        } else if (replay_player.is_active()) {
+                            const auto rmode = replay_player.mode();
+                            if (sym == SDLK_ESCAPE) {
+                                exit_replay_mode();
+                            } else if (sym == SDLK_SPACE) {
+                                replay_player.toggle_pause();
+                                if (audio_active) audio_sys.set_sdl_paused(replay_player.is_paused());
+                            } else if (sym == SDLK_PERIOD) {
+                                replay_player.request_frame_step();
+                                if (audio_active) audio_sys.set_sdl_paused(true);
+                            } else if (sym == SDLK_F1) {
+                                replay_player.begin_takeover(0, capture_state_now(frame));
+                                if (audio_active) audio_sys.set_sdl_paused(false);
+                            } else if (sym == SDLK_F2) {
+                                replay_player.begin_takeover(1, capture_state_now(frame));
+                                if (audio_active) audio_sys.set_sdl_paused(false);
+                            } else if (sym == SDLK_BACKSPACE &&
+                                       (rmode == net::ReplayMode::TakeoverP1 || rmode == net::ReplayMode::TakeoverP2)) {
+                                (void)replay_player.retry_takeover(restore_state_now);
+                            } else if (sym == SDLK_F3 &&
+                                       (rmode == net::ReplayMode::TakeoverP1 || rmode == net::ReplayMode::TakeoverP2)) {
+                                (void)replay_player.resume_watch_from_takeover(restore_state_now);
+                            } else if (sym == SDLK_r && rmode != net::ReplayMode::TasRecord) {
+                                replay_player.begin_tas_rerecord(3u);
+                            } else if (sym == SDLK_s) {
+                                fs::path tas_out;
+                                const u32 crc = capture_state_now(frame).checksum_crc32;
+                                if (replay_player.save_tas_movie(replays_dir, crc, &tas_out)) {
+                                    std::printf("[TAS] Saved movie -> %s (rerecords=%u)\n",
+                                                tas_out.string().c_str(),
+                                                static_cast<unsigned>(replay_player.rerecord_count()));
+                                }
+                            } else if (sym == SDLK_F5 || sym == SDLK_F6 || sym == SDLK_F7 || sym == SDLK_F8) {
+                                const std::size_t slot = static_cast<std::size_t>(sym - SDLK_F5);
+                                (void)replay_player.save_tas_slot(slot, capture_state_now(frame));
+                            } else if ((rmode == net::ReplayMode::TasRecord || replay_player.is_paused()) &&
+                                       (sym == SDLK_1 || sym == SDLK_2 || sym == SDLK_3 || sym == SDLK_4)) {
+                                const std::size_t slot = static_cast<std::size_t>(sym - SDLK_1);
+                                (void)replay_player.load_tas_slot(slot, restore_state_now);
+                            } else if (sym == SDLK_h) {
+                                replay_player.toggle_training_overlay();
+                                const bool ton = replay_player.training_overlay_on();
+                                training_sys.set_show_hitboxes(ton);
+                                training_sys.set_show_input_history(ton);
+                                training_sys.set_show_frame_data(ton);
+                                replay_player.set_toast(ton ? "OVERLAY: HITBOX + FRAMEDATA ON" : "OVERLAY: OFF", 90);
+                            } else if (sym == SDLK_v) {
+                                replay_player.toggle_hud_bar();
+                            } else if (rmode == net::ReplayMode::Watch && sym == SDLK_LEFT) {
+                                (void)replay_player.rewind(restore_state_now);
+                            } else if (rmode == net::ReplayMode::Watch && sym == SDLK_RIGHT) {
+                                replay_player.cycle_speed_faster();
+                            } else if (rmode == net::ReplayMode::Watch && sym == SDLK_COMMA) {
+                                replay_player.cycle_speed_slower();
+                            }
                         } else if (sym == SDLK_F1) {
                             if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && netplay_sess.is_active()) {
                                 leave_online_match_to_arcade(net::monotonic_time_ms());
@@ -1215,6 +1464,11 @@ int main(int argc, char** argv) {
                             if (audio_active) audio_sys.set_sdl_paused(false);
                             break;
                         case hal::MenuAction::ResetGame: {
+                            if (replay_player.is_active()) {
+                                exit_replay_mode();
+                            }
+                            flush_active_replay_rec();
+                            local_battle_was_active = false;
                             if (netplay_sess.is_active()) {
                                 leave_online_match_to_arcade(net::monotonic_time_ms());
                             }
@@ -1239,6 +1493,20 @@ int main(int argc, char** argv) {
                             frame = 0;
                             break;
                         }
+                        case hal::MenuAction::PlayReplay:
+                            if (netplay_sess.is_active()) {
+                                leave_online_match_to_arcade(net::monotonic_time_ms());
+                            }
+                            if (!enter_replay_file(menu.selected_replay_path())) {
+                                menu.set_toast("FAILED TO LOAD REPLAY");
+                            }
+                            break;
+                        case hal::MenuAction::StartTasMode:
+                            if (netplay_sess.is_active()) {
+                                leave_online_match_to_arcade(net::monotonic_time_ms());
+                            }
+                            enter_fresh_tas_mode();
+                            break;
                         case hal::MenuAction::QuitGame:
                             running = false;
                             break;
@@ -1329,6 +1597,9 @@ int main(int argc, char** argv) {
                         }
 
                         if (const auto ms = lobby_client.consume_match_start(); ms.has_value()) {
+                            if (replay_player.is_active()) exit_replay_mode();
+                            flush_active_replay_rec();
+                            local_battle_was_active = false;
                             online_ui.close_lobby();
                             online_ui.reset_match_score();
                             // Reset machine to deterministic Frame 0 so both peers start bit-exact!
@@ -1359,6 +1630,16 @@ int main(int argc, char** argv) {
                             } else {
                                 (void)netplay_sess.start_connect(ms->peer_addr, 0u, ncfg);
                             }
+                            if (rt_cfg.auto_replay) {
+                                net::ReplayHeader rh{};
+                                rh.kind = net::ReplayKind::AutoOnline;
+                                rh.rules = make_replay_rules();
+                                rh.p1_nick = ms->is_host ? player_id.nickname : ms->peer_nick;
+                                rh.p1_country = ms->is_host ? player_id.country : ms->peer_country;
+                                rh.p2_nick = ms->is_host ? ms->peer_nick : player_id.nickname;
+                                rh.p2_country = ms->is_host ? ms->peer_country : player_id.country;
+                                replay_rec.start(rh, nullptr);
+                            }
                             std::printf("[Lobby] MATCH START vs %s [%s] (%s, role=%s, delay=%uf)\n",
                                         ms->peer_nick.c_str(), ms->peer_country.c_str(),
                                         ms->peer_addr.to_string().c_str(),
@@ -1367,7 +1648,8 @@ int main(int argc, char** argv) {
                         }
                     }
 
-                    if (!online_ui.is_lobby_open() && menu.update_gameplay_hold(any_start)) {
+                    if (!online_ui.is_lobby_open() && !replay_player.is_active() && menu.update_gameplay_hold(any_start)) {
+                        refresh_menu_replays();
                         if (audio_active) audio_sys.set_sdl_paused(true);
                     } else if (!online_ui.is_lobby_open()) {
                         const auto t_step0 = std::chrono::steady_clock::now();
@@ -1493,17 +1775,36 @@ int main(int argc, char** argv) {
                         u8 cb_mask = 0u;
                         bool stepped_frame = false;
 
-                        if (netplay_sess.is_active()) {
+                        if (replay_player.is_active()) {
+                            const int steps = replay_player.compute_steps_for_tick();
+                            const net::FrameInput live_fi{raw_p1, raw_p2};
+                            for (int s = 0; s < steps; ++s) {
+                                const auto fi_opt = replay_player.next_frame_input(live_fi);
+                                if (!fi_opt.has_value()) {
+                                    if (audio_active) audio_sys.set_sdl_paused(true);
+                                    break;
+                                }
+                                net::unpack_frame_input(*fi_opt, bus.input());
+                                const bool fast_skip = (s + 1 < steps);
+                                const auto [pc, cbm] = run_one_deterministic_frame(fast_skip);
+                                if (!fast_skip) { parry_chain = pc; cb_mask = cbm; }
+                                ++frame;
+                                stepped_frame = true;
+                                if ((replay_player.current_frame() % net::ReplayPlayer::kKeyframeInterval) == 0u) {
+                                    replay_player.maybe_capture_keyframe(capture_state_now(frame));
+                                }
+                            }
+                        } else if (netplay_sess.is_active()) {
                             const auto step_cb = [&](net::FrameInput fi, bool is_resim) {
                                 net::unpack_frame_input(fi, bus.input());
+                                if (!is_resim && replay_rec.is_recording()) {
+                                    replay_rec.record_frame(fi);
+                                }
                                 const auto [pc, cbm] = run_one_deterministic_frame(is_resim);
                                 if (!is_resim) { parry_chain = pc; cb_mask = cbm; }
                             };
                             const auto save_cb = [&](u64 f) -> net::FullMachineState {
-                                return net::capture_full_state(
-                                    f, bus, runner, audio_active ? &audio_sys : nullptr,
-                                    &secret_roster, &parry_sys, &training_sys, &mvc2_team,
-                                    &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette);
+                                return capture_state_now(f);
                             };
                             const auto load_cb = [&](const net::FullMachineState& st) -> bool {
                                 return net::restore_full_state(
@@ -1532,13 +1833,38 @@ int main(int argc, char** argv) {
                                     p1_hp,
                                     p2_hp);
                             }
+                            if (stepped_frame) ++frame;
                         } else {
+                            // Auto-record local Arcade/VS battles (Spec 025: keeps last 50 auto replays)
+                            if (rt_cfg.auto_replay) {
+                                const bool in_battle = (bus.read8(0x00FF5100u) == 1u && bus.read16(0x00FF5104u) == 0x0008u);
+                                if (in_battle && !local_battle_was_active) {
+                                    const auto snap = capture_state_now(frame);
+                                    net::ReplayHeader rh{};
+                                    rh.kind = net::ReplayKind::AutoArcade;
+                                    rh.rules = make_replay_rules();
+                                    rh.p1_nick = player_id.nickname;
+                                    rh.p1_country = player_id.country;
+                                    rh.p2_nick = "CPU";
+                                    rh.p2_country = "XX";
+                                    replay_rec.start(rh, &snap);
+                                } else if (!in_battle && local_battle_was_active) {
+                                    flush_active_replay_rec();
+                                }
+                                local_battle_was_active = in_battle;
+                                if (replay_rec.is_recording()) {
+                                    replay_rec.record_frame(net::FrameInput{raw_p1, raw_p2});
+                                }
+                            } else if (replay_rec.is_recording()) {
+                                flush_active_replay_rec();
+                                local_battle_was_active = false;
+                            }
                             const auto [pc, cbm] = run_one_deterministic_frame(false);
                             parry_chain = pc;
                             cb_mask = cbm;
                             stepped_frame = true;
+                            ++frame;
                         }
-                        if (stepped_frame) ++frame;
 
                         {
                             const double frame_ms = std::chrono::duration<double, std::milli>(
@@ -1594,27 +1920,30 @@ int main(int argc, char** argv) {
                             }
                         }
 
-                        if ((frame % 60u) == 0u) {
-                            flush_eeprom_if_dirty(true);
+                        if (stepped_frame || replay_force_render) {
+                            replay_force_render = false;
+                            if ((frame % 60u) == 0u) {
+                                flush_eeprom_if_dirty(true);
+                            }
+                            std::array<hal::ObjSuppressRegion, 2> sr_supp{};
+                            const std::size_t sr_n = secret_roster.get_suppress_regions(logical_w, sr_supp);
+                            std::array<hal::ObjSuppressRegion, 3> supp{};
+                            std::size_t nsupp = 0u;
+                            for (std::size_t si = 0u; si < sr_n; ++si) supp[nsupp++] = sr_supp[si];
+                            if (mvc2_team.is_vs_screen_active(bus)) {
+                                supp[nsupp++] = hal::ObjSuppressRegion{-256, -256, logical_w + 256, logical_h + 256, 0xFDu};
+                            }
+                            renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
+                                                  std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
+                            bus.ppu().extract_live_palette(bus.vram(), live_pal);
+                            custom_palette.apply_palette_overrides(bus, live_pal);
+                            secret_roster.apply_palette_overrides(bus, live_pal);
+                            parry_sys.apply_palette_overrides(bus, live_pal);
+                            secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
+                            mvc2_team.render_native_3v3_hud(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal, renderer.prio_buffer(), &custom_palette);
+                            video.upload_palette(live_pal);
+                            video.upload_indexed_frame(fb, logical_w, logical_h);
                         }
-                        std::array<hal::ObjSuppressRegion, 2> sr_supp{};
-                        const std::size_t sr_n = secret_roster.get_suppress_regions(logical_w, sr_supp);
-                        std::array<hal::ObjSuppressRegion, 3> supp{};
-                        std::size_t nsupp = 0u;
-                        for (std::size_t si = 0u; si < sr_n; ++si) supp[nsupp++] = sr_supp[si];
-                        if (mvc2_team.is_vs_screen_active(bus)) {
-                            supp[nsupp++] = hal::ObjSuppressRegion{-256, -256, logical_w + 256, logical_h + 256, 0xFDu};
-                        }
-                        renderer.render_frame(bus, gfx_4bpp, logical_w, logical_h, fb,
-                                              std::span<const hal::ObjSuppressRegion>(supp.data(), nsupp));
-                        bus.ppu().extract_live_palette(bus.vram(), live_pal);
-                        custom_palette.apply_palette_overrides(bus, live_pal);
-                        secret_roster.apply_palette_overrides(bus, live_pal);
-                        parry_sys.apply_palette_overrides(bus, live_pal);
-                        secret_roster.render_native_select_slots(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal);
-                        mvc2_team.render_native_3v3_hud(bus, gfx_4bpp, logical_w, logical_h, fb, live_pal, renderer.prio_buffer(), &custom_palette);
-                        video.upload_palette(live_pal);
-                        video.upload_indexed_frame(fb, logical_w, logical_h);
                     }
                 }
 
@@ -1633,6 +1962,7 @@ int main(int argc, char** argv) {
                            air_dash_sys.needs_overlay() || roll_sys.needs_overlay() ||
                            combo_breaker_sys.needs_overlay() ||
                            online_ui.needs_render(lobby_client, netplay_sess) ||
+                           replay_player.is_active() ||
                            patch_sys.any_active() || obj_inspector_on ||
                            tile_viewer_on || pal_viewer_on) {
                     bool cleared = false;
@@ -1696,6 +2026,11 @@ int main(int argc, char** argv) {
                             player_id, net_accept_challenges,
                             lobby_client, netplay_sess,
                             overlay_rgba, !cleared);
+                        cleared = true;
+                    }
+                    if (replay_player.is_active()) {
+                        replay_player.render_overlay_rgba(logical_w, logical_h, overlay_rgba, !cleared);
+                        cleared = true;
                     }
                     video.upload_overlay_rgba(overlay_rgba, logical_w, logical_h);
                 } else {
@@ -1745,6 +2080,7 @@ int main(int argc, char** argv) {
                     }
                 }
             }
+            flush_active_replay_rec();
             if (netplay_sess.is_active()) {
                 const std::string summary = netplay_sess.stats().format_summary();
                 std::printf("[Netplay] %s\n", summary.c_str());

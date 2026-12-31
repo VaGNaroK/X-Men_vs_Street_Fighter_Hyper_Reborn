@@ -31,6 +31,8 @@
 #include "xmvsf/net/netplay_session.hpp"
 #include "xmvsf/net/online_overlay.hpp"
 #include "xmvsf/net/player_identity.hpp"
+#include "xmvsf/net/replay.hpp"
+#include "xmvsf/net/replay_player.hpp"
 #include "xmvsf/net/rollback.hpp"
 #include "xmvsf/net/udp_transport.hpp"
 
@@ -4958,6 +4960,218 @@ int test_udp_netplay_and_lobby() {
     return 0;
 }
 
+int test_deterministic_replay_takeover_and_tas() {
+    namespace fs = std::filesystem;
+    const fs::path tmp_dir = fs::temp_directory_path() / "xmvsf_test_replays_025";
+    std::error_code ec;
+    fs::remove_all(tmp_dir, ec);
+    fs::create_directories(tmp_dir, ec);
+
+    // 1. Binary .xvsrep RLE save/load round-trip (with FullMachineState initial snapshot)
+    {
+        net::ReplayData orig{};
+        orig.header.kind = net::ReplayKind::AutoArcade;
+        orig.header.created_unix_ts = 1798200000ULL;
+        orig.header.p1_nick = "VAGNAROK";
+        orig.header.p1_country = "BR";
+        orig.header.p2_nick = "KALLEW";
+        orig.header.p2_country = "BR";
+        orig.header.rules.team_mode = 1u;
+        orig.header.rules.air_dash_mode = 2u;
+        orig.header.rules.roll_mode = 2u;
+        orig.header.rules.combo_breaker_mode = 1u;
+        orig.header.rules.stage_select = 4;
+        orig.header.final_crc32 = 0xCAFEBABEu;
+
+        net::FullMachineState init_st{};
+        init_st.frame_number = 777u;
+        init_st.bus.work_ram[0] = 0x5Au;
+        init_st.bus.work_ram[1024] = 0xA5u;
+        init_st.checksum_crc32 = net::compute_full_state_crc32(init_st);
+        orig.initial_state = init_st;
+        orig.header.has_initial_state = 1u;
+
+        // 500 frames with runs (tests RLE compression & exact decompression)
+        for (u32 f = 0u; f < 500u; ++f) {
+            const u16 p1 = (f < 200u) ? 0x0011u : (f < 350u ? 0x0022u : static_cast<u16>(f & 0xFFu));
+            const u16 p2 = (f < 250u) ? 0x0044u : 0x0088u;
+            orig.frames.push_back(net::FrameInput{p1, p2});
+        }
+        orig.header.total_frames = static_cast<u32>(orig.frames.size());
+
+        const fs::path fpath = tmp_dir / net::make_replay_filename(orig.header);
+        std::string err;
+        CHECK(net::save_replay_file(fpath, orig, &err));
+
+        // Fast header-only scan matches full metadata
+        net::ReplayHeader hdr_only{};
+        CHECK(net::load_replay_header(fpath, hdr_only, &err));
+        CHECK(hdr_only.p1_nick == "VAGNAROK");
+        CHECK(hdr_only.p2_nick == "KALLEW");
+        CHECK(hdr_only.total_frames == 500u);
+        CHECK(hdr_only.final_crc32 == 0xCAFEBABEu);
+        CHECK(hdr_only.rules.stage_select == 4);
+
+        // Full load matches every single frame & initial_state byte!
+        net::ReplayData loaded{};
+        CHECK(net::load_replay_file(fpath, loaded, &err));
+        CHECK(loaded.frames.size() == orig.frames.size());
+        for (std::size_t i = 0u; i < orig.frames.size(); ++i) {
+            CHECK(loaded.frames[i] == orig.frames[i]);
+        }
+        CHECK(loaded.initial_state.has_value());
+        CHECK(loaded.initial_state->frame_number == 777u);
+        CHECK(loaded.initial_state->bus.work_ram[0] == 0x5Au);
+        CHECK(loaded.initial_state->bus.work_ram[1024] == 0xA5u);
+    }
+
+    // 2. Auto-rotation keeps max_auto_keep auto replays and NEVER deletes Manual / TasMovie
+    {
+        const fs::path rot_dir = tmp_dir / "rotation";
+        fs::create_directories(rot_dir, ec);
+        for (u64 i = 0u; i < 6u; ++i) {
+            net::ReplayData rd{};
+            rd.header.kind = (i % 2u == 0u) ? net::ReplayKind::AutoArcade : net::ReplayKind::AutoOnline;
+            rd.header.created_unix_ts = 1000u + i * 10u;
+            rd.header.p1_nick = "P1";
+            rd.header.p2_nick = "AUTO" + std::to_string(i);
+            rd.frames.assign(10u, net::FrameInput{0x01u, 0x02u});
+            rd.header.total_frames = 10u;
+            CHECK(net::save_replay_file(rot_dir / ("auto_" + std::to_string(i) + ".xvsrep"), rd));
+        }
+        // Add 1 protected TasMovie and 1 protected Manual with OLDER timestamps
+        {
+            net::ReplayData tas{};
+            tas.header.kind = net::ReplayKind::TasMovie;
+            tas.header.created_unix_ts = 500u;
+            tas.header.p1_nick = "TASER";
+            tas.header.p2_nick = "CPU";
+            tas.frames.assign(5u, net::FrameInput{0x05u, 0x00u});
+            tas.header.total_frames = 5u;
+            CHECK(net::save_replay_file(rot_dir / "tas_protected.xvsrep", tas));
+
+            net::ReplayData fav{};
+            fav.header.kind = net::ReplayKind::Manual;
+            fav.header.created_unix_ts = 400u;
+            fav.header.p1_nick = "FAV";
+            fav.header.p2_nick = "CPU";
+            fav.frames.assign(5u, net::FrameInput{0x09u, 0x00u});
+            fav.header.total_frames = 5u;
+            CHECK(net::save_replay_file(rot_dir / "fav_protected.xvsrep", fav));
+        }
+        const std::size_t deleted = net::prune_auto_replays(rot_dir, 3u);
+        CHECK(deleted == 3u);
+        const auto remaining = net::list_replays(rot_dir, 50u);
+        CHECK(remaining.size() == 5u); // 3 newest auto + 1 tas + 1 manual!
+        CHECK(fs::exists(rot_dir / "tas_protected.xvsrep"));
+        CHECK(fs::exists(rot_dir / "fav_protected.xvsrep"));
+    }
+
+    // 3. ReplayPlayer: Watch, Rewind, SF6 Replay Takeover (P1 & P2), Retry & Resume Watch
+    {
+        net::ReplayData rd{};
+        rd.header.kind = net::ReplayKind::AutoOnline;
+        rd.header.p1_nick = "RYU";
+        rd.header.p2_nick = "KEN";
+        for (u32 f = 0u; f < 400u; ++f) {
+            rd.frames.push_back(net::FrameInput{static_cast<u16>(0x0100u + f), static_cast<u16>(0x0200u + f)});
+        }
+        rd.header.total_frames = 400u;
+
+        net::ReplayPlayer pl;
+        pl.start(rd);
+        CHECK(pl.is_active() && pl.mode() == net::ReplayMode::Watch);
+
+        u64 sim_frame = 0u;
+        auto make_st = [&](u64 f) {
+            net::FullMachineState st{};
+            st.frame_number = f;
+            st.checksum_crc32 = static_cast<u32>(0xA0000000u + f);
+            return st;
+        };
+        auto load_st = [&](const net::FullMachineState& st) -> bool {
+            sim_frame = st.frame_number;
+            return true;
+        };
+
+        pl.maybe_capture_keyframe(make_st(0u));
+        for (u32 i = 0u; i < 220u; ++i) {
+            const auto fi = pl.next_frame_input(net::FrameInput{0u, 0u});
+            CHECK(fi.has_value());
+            CHECK(fi->p1_bits == static_cast<u16>(0x0100u + i));
+            CHECK(fi->p2_bits == static_cast<u16>(0x0200u + i));
+            ++sim_frame;
+            if ((pl.current_frame() % net::ReplayPlayer::kKeyframeInterval) == 0u) {
+                pl.maybe_capture_keyframe(make_st(sim_frame));
+            }
+        }
+        CHECK(pl.current_frame() == 220u);
+
+        // Rewind jumps back to keyframe at 180
+        CHECK(pl.rewind(load_st));
+        CHECK(pl.current_frame() == 180u);
+        CHECK(sim_frame == 180u);
+
+        // SF6 Takeover P1 at frame 180: P1 uses live input, P2 keeps recorded input!
+        pl.begin_takeover(0, make_st(180u));
+        CHECK(pl.mode() == net::ReplayMode::TakeoverP1);
+        const auto tk1 = pl.next_frame_input(net::FrameInput{0x00FFu, 0x0000u});
+        CHECK(tk1.has_value());
+        CHECK(tk1->p1_bits == 0x00FFu);
+        CHECK(tk1->p2_bits == static_cast<u16>(0x0200u + 180u));
+        ++sim_frame;
+
+        // Retry Takeover restores exact anchor frame 180!
+        CHECK(pl.retry_takeover(load_st));
+        CHECK(pl.mode() == net::ReplayMode::TakeoverP1);
+        CHECK(pl.current_frame() == 180u && sim_frame == 180u);
+
+        // Resume Watch from Takeover restores anchor & returns to Watch mode
+        CHECK(pl.resume_watch_from_takeover(load_st));
+        CHECK(pl.mode() == net::ReplayMode::Watch);
+        CHECK(pl.current_frame() == 180u);
+
+        // 4. BizHawk-style TAS Mode: Rerecord, Save/Load Slot, Export tas_*.xvsrep
+        pl.begin_tas_rerecord(3u);
+        CHECK(pl.mode() == net::ReplayMode::TasRecord);
+        CHECK(pl.rerecord_count() == 1u);
+        CHECK(pl.total_frames() == 180u); // Truncated at cursor!
+
+        CHECK(pl.save_tas_slot(0u, make_st(180u)));
+        const auto rec_a = pl.next_frame_input(net::FrameInput{0x00AAu, 0x00BBu});
+        CHECK(rec_a.has_value() && rec_a->p1_bits == 0x00AAu && rec_a->p2_bits == 0x00BBu);
+        CHECK(pl.total_frames() == 181u);
+
+        // Load TAS Slot 0: rewinds timeline to 180, increments rerecord_count -> 2!
+        CHECK(pl.load_tas_slot(0u, load_st));
+        CHECK(pl.current_frame() == 180u);
+        CHECK(pl.total_frames() == 180u);
+        CHECK(pl.rerecord_count() == 2u);
+
+        // Record new optimized frame and export TAS movie
+        const auto rec_b = pl.next_frame_input(net::FrameInput{0x00CCu, 0x00DDu});
+        CHECK(rec_b.has_value() && rec_b->p1_bits == 0x00CCu);
+
+        fs::path tas_saved;
+        CHECK(pl.save_tas_movie(tmp_dir, 0xDEADBEEFu, &tas_saved));
+        CHECK(fs::exists(tas_saved));
+        net::ReplayData tas_loaded{};
+        CHECK(net::load_replay_file(tas_saved, tas_loaded));
+        CHECK(tas_loaded.header.kind == net::ReplayKind::TasMovie);
+        CHECK(tas_loaded.header.rerecord_count == 2u);
+        CHECK(tas_loaded.frames.size() == 181u);
+        CHECK(tas_loaded.frames[180].p1_bits == 0x00CCu);
+
+        // Verify HUD overlay renders cleanly without crashing
+        std::vector<u8> rgba;
+        pl.render_overlay_rgba(384, 224, rgba, true);
+        CHECK(rgba.size() == 384u * 224u * 4u);
+    }
+
+    fs::remove_all(tmp_dir, ec);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -4994,6 +5208,7 @@ int main() {
     if (test_custom_palette() != 0) return 1;
     if (test_stage_select() != 0) return 1;
     if (test_udp_netplay_and_lobby() != 0) return 1;
+    if (test_deterministic_replay_takeover_and_tas() != 0) return 1;
     {
         // Guarded in-memory ROM data patch (e.g. Akuma LK Tatsumaki 0x0971C2: 0x10 -> 0x07)
         hal::MemoryBus b;

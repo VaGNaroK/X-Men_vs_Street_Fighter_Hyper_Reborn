@@ -134,6 +134,8 @@ add_library(cps2_net STATIC
     src/net/netplay_session.cpp
     src/net/online_overlay.cpp
     src/net/player_identity.cpp
+    src/net/replay.cpp
+    src/net/replay_player.cpp
     src/net/rollback.cpp
     src/net/udp_transport.cpp
 )

@@ -545,6 +545,8 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
             } else if (k == "combo_breaker") {
                 out.combo_breaker_mode = (v == "off" || v == "0" || v == "false")
                     ? ComboBreakerMode::Off : ComboBreakerMode::On;
+            } else if (k == "auto_replay") {
+                out.auto_replay = !(v == "0" || v == "false" || v == "off");
             } else if (k == "patch_sections") {
                 out.enabled_patch_sections.clear();
                 std::size_t start = 0u;
@@ -672,7 +674,8 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "team_mode=" << tm << "\n"
                 << "air_dash_mode=" << ad << "\n"
                 << "roll_mode=" << rm << "\n"
-                << "combo_breaker=" << (cfg.combo_breaker_mode == ComboBreakerMode::On ? "on" : "off") << "\n";
+                << "combo_breaker=" << (cfg.combo_breaker_mode == ComboBreakerMode::On ? "on" : "off") << "\n"
+                << "auto_replay=" << (cfg.auto_replay ? 1 : 0) << "\n";
             ofs << "patch_sections=";
             for (std::size_t i = 0u; i < cfg.enabled_patch_sections.size(); ++i) {
                 if (i > 0u) ofs << ",";
@@ -741,6 +744,7 @@ void OverlayMenu::open() noexcept {
     open_ = true;
     in_btn_config_ = false;
     in_patch_menu_ = false;
+    in_replay_menu_ = false;
     capturing_ = false;
     capture_timeout_ = 0;
     hold_frames_ = 0;
@@ -754,6 +758,7 @@ void OverlayMenu::close() noexcept {
     open_ = false;
     in_btn_config_ = false;
     in_patch_menu_ = false;
+    in_replay_menu_ = false;
     capturing_ = false;
     capture_timeout_ = 0;
     hold_frames_ = 0;
@@ -916,33 +921,45 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             return MenuAction::SettingsChanged;
         }
 
-        case 23: // Save State
+        case 23: // Auto Replay (Spec 025: auto-record Arcade/VS & Online, keep last 50)
+            cfg.auto_replay = !cfg.auto_replay;
+            return MenuAction::SettingsChanged;
+
+        case 24: // Replays / TAS Studio Sub-Menu (Spec 025)
+            if (dir == 0) {
+                in_replay_menu_ = true;
+                replay_selected_ = 0;
+                replay_scroll_ = 0;
+            }
+            return MenuAction::None;
+
+        case 25: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 24: // Load State
+        case 26: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 25: // Screenshot
+        case 27: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 26: // CPS-2 Test Menu
+        case 28: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 27: // Reset Game
+        case 29: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 28: // Quit
+        case 30: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -1039,6 +1056,22 @@ MenuAction OverlayMenu::activate_or_adjust_patch_menu(int item, int dir, Runtime
     return MenuAction::None;
 }
 
+MenuAction OverlayMenu::activate_or_adjust_replay_menu(int item, int dir) noexcept {
+    if (dir != 0) return MenuAction::None;
+    const int n = static_cast<int>(replay_entries_.size());
+    if (item == 0) {
+        close();
+        return MenuAction::StartTasMode;
+    }
+    if (item >= 1 && item <= n) {
+        selected_replay_path_ = replay_entries_[static_cast<std::size_t>(item - 1)].path;
+        close();
+        return MenuAction::PlayReplay;
+    }
+    in_replay_menu_ = false;
+    return MenuAction::None;
+}
+
 MenuAction OverlayMenu::update_menu_input(
     const InputState& inp,
     bool key_confirm,
@@ -1130,7 +1163,18 @@ MenuAction OverlayMenu::update_menu_input(
     }
 
     MenuAction action = MenuAction::None;
-    if (in_patch_menu_) {
+    if (in_replay_menu_) {
+        const int total = static_cast<int>(replay_entries_.size()) + 2; // Start TAS + entries + BACK
+        if (edge(cancel, prev_cancel_)) {
+            in_replay_menu_ = false;
+        } else if (move_up) {
+            replay_selected_ = (replay_selected_ + total - 1) % total;
+        } else if (move_down) {
+            replay_selected_ = (replay_selected_ + 1) % total;
+        } else if (edge(confirm, prev_confirm_)) {
+            action = activate_or_adjust_replay_menu(replay_selected_, 0);
+        }
+    } else if (in_patch_menu_) {
         const int total = static_cast<int>(patch_sections_.size()) + 1; // sections + BACK
         if (edge(cancel, prev_cancel_)) {
             in_patch_menu_ = false;
@@ -1225,6 +1269,63 @@ void OverlayMenu::render_rgba(
 
     // Header bar
     fill_rect(out_rgba, W, H, px + 3, py + 3, pw - 6, 11, Color{24, 46, 96, 240});
+    if (in_replay_menu_) {
+        const bool is_pt = (cfg.language == UiLanguage::Portuguese);
+        draw_text(out_rgba, W, H, px + 14, py + 5,
+                  is_pt ? "REPLAYS DETERMINISTICOS & TAS" : "DETERMINISTIC REPLAYS & TAS",
+                  Color{255, 224, 72, 255});
+        const int n = static_cast<int>(replay_entries_.size());
+        const int total = n + 2; // 0=Start TAS, 1..n=Replays, n+1=Back
+        if (replay_selected_ < replay_scroll_) replay_scroll_ = replay_selected_;
+        else if (replay_selected_ >= replay_scroll_ + kVisibleRows) replay_scroll_ = replay_selected_ - kVisibleRows + 1;
+        replay_scroll_ = std::clamp(replay_scroll_, 0, std::max(0, total - kVisibleRows));
+
+        const int list_y = py + 18;
+        const int row_h = 10;
+        const int list_w = pw - 18;
+        for (int vis = 0; vis < kVisibleRows && (replay_scroll_ + vis) < total; ++vis) {
+            const int i = replay_scroll_ + vis;
+            const int ry = list_y + vis * row_h;
+            const bool sel = (i == replay_selected_);
+            if (sel) {
+                fill_rect(out_rgba, W, H, px + 6, ry - 1, list_w, row_h, Color{38, 92, 168, 225});
+                stroke_rect(out_rgba, W, H, px + 6, ry - 1, list_w, row_h, Color{255, 224, 72, 230});
+                draw_text(out_rgba, W, H, px + 9, ry + 1, ">", Color{255, 224, 72, 255});
+            }
+            const Color lbl_col = sel ? Color{255, 240, 110, 255} : Color{216, 228, 248, 255};
+            if (i == 0) {
+                draw_text(out_rgba, W, H, px + 18, ry + 1,
+                          is_pt ? "+ INICIAR MODO TAS (GRAVAR)" : "+ START NEW TAS RECORDING",
+                          sel ? Color{140, 255, 160, 255} : Color{110, 225, 145, 255});
+            } else if (i <= n) {
+                const auto& e = replay_entries_[static_cast<std::size_t>(i - 1)];
+                const std::string lbl = e.label.substr(0, 22);
+                const std::string met = e.meta.substr(0, 14);
+                draw_text(out_rgba, W, H, px + 18, ry + 1, lbl, lbl_col);
+                const int vx = px + 6 + list_w - 6 - static_cast<int>(met.size()) * 8;
+                draw_text(out_rgba, W, H, vx, ry + 1, met,
+                          sel ? Color{120, 248, 255, 255} : Color{148, 192, 236, 255});
+            } else {
+                draw_text(out_rgba, W, H, px + 18, ry + 1, ls.b_back, lbl_col);
+            }
+        }
+        if (total > kVisibleRows) {
+            const int sb_x = px + pw - 9;
+            const int sb_y = list_y;
+            const int sb_h = kVisibleRows * row_h - 2;
+            fill_rect(out_rgba, W, H, sb_x, sb_y, 3, sb_h, Color{24, 38, 72, 200});
+            const int thumb_h = std::max(16, (sb_h * kVisibleRows) / total);
+            const int max_off = total - kVisibleRows;
+            const int thumb_y = sb_y + ((sb_h - thumb_h) * replay_scroll_) / max_off;
+            fill_rect(out_rgba, W, H, sb_x, thumb_y, 3, thumb_h, Color{96, 212, 255, 240});
+        }
+        fill_rect(out_rgba, W, H, px + 3, py + ph - 17, pw - 6, 14, Color{10, 16, 32, 235});
+        draw_text(out_rgba, W, H, px + 10, py + ph - 14,
+                  n == 0 ? (is_pt ? "NENHUM REPLAY SALVO AINDA" : "NO SAVED REPLAYS YET")
+                         : (is_pt ? "ENTER:ASSISTIR  ESC:VOLTAR" : "ENTER:WATCH  ESC:BACK"),
+                  Color{164, 186, 218, 255});
+        return;
+    }
     if (in_patch_menu_) {
         draw_text(out_rgba, W, H, px + 14, py + 5, "RAM PATCHES (XMVSF_PATCHES.INI)", Color{255, 224, 72, 255});
         const int total = static_cast<int>(patch_sections_.size()) + 1;
@@ -1501,6 +1602,9 @@ void OverlayMenu::render_rgba(
         std::snprintf(load_val, sizeof(load_val), "%s", ls.v_empty);
     }
 
+    char rep_val[32]{};
+    std::snprintf(rep_val, sizeof(rep_val), "[%zu SAVED]", replay_entries_.size());
+
     struct Row {
         const char* label;
         std::string value;
@@ -1529,6 +1633,8 @@ void OverlayMenu::render_rgba(
         {"FREE PLAY",        cfg.free_play ? "< ON >" : "< OFF >"},
         {"6-BTN COLORS",     cfg.custom_colors ? "< ON >" : ls.v_off_arcade},
         {stg_label,          stg_str},
+        {"AUTO REPLAY",      cfg.auto_replay ? "< ON (50) >" : "< OFF >"},
+        {"REPLAYS / TAS",    rep_val},
         {ls.m_save_state,    ls.v_capture},
         {ls.m_load_state,    load_val},
         {ls.m_screenshot,    ls.v_save_ppm},

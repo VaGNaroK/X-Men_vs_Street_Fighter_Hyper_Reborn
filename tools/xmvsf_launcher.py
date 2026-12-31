@@ -255,6 +255,7 @@ def build_runtime_command(
     lobby_addr: str = "",
     accept_challenges: bool = True,
     net_delay: str = "auto",
+    replay_path: str = "",
 ) -> list[str]:
     """Construct argv for launching xmvsf_runtime."""
     cmd = [str(paths.runtime_bin), "--assets", str(paths.assets_dir)]
@@ -283,6 +284,8 @@ def build_runtime_command(
         delay_clean = net_delay.strip().lower().rstrip("f")
         if delay_clean == "auto" or (delay_clean.isdigit() and 0 <= int(delay_clean) <= 6):
             cmd.extend(["--delay", delay_clean])
+    if replay_path.strip():
+        cmd.extend(["--replay", replay_path.strip()])
     return cmd
 
 
@@ -1349,6 +1352,19 @@ def launch_gui() -> int:
     )
     play_btn.pack(side="left", padx=(0, 10))
 
+    replay_btn = ctk.CTkButton(
+        btn_row,
+        text="Replays / TAS",
+        font=ctk.CTkFont(size=12, weight="bold"),
+        fg_color=BLUE,
+        hover_color=BLUE_H,
+        text_color=FG,
+        height=42,
+        width=135,
+        corner_radius=10,
+    )
+    replay_btn.pack(side="left", padx=(0, 10))
+
     bug_btn = ctk.CTkButton(
         btn_row,
         text="Reportar Bug (GitHub)",
@@ -1403,6 +1419,7 @@ def launch_gui() -> int:
         else:
             status_lbl.configure(text="●  AGUARDANDO ROM", text_color=GOLD)
         play_btn.configure(state=("normal" if (ready and not busy) else "disabled"))
+        replay_btn.configure(state=("normal" if (ready and not busy) else "disabled"))
         if extracted:
             prepare_btn.configure(state="disabled")
             if prepare_btn.winfo_manager():
@@ -1484,7 +1501,7 @@ def launch_gui() -> int:
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def start_game() -> None:
+    def start_game(replay_file: str = "") -> None:
         nonlocal busy
         if busy:
             return
@@ -1508,6 +1525,7 @@ def launch_gui() -> int:
             lobby_addr=lobby_entry.get(),
             accept_challenges=bool(accept_chal_sw.get()),
             net_delay=delay_combo.get(),
+            replay_path=replay_file,
         )
         busy = True
         refresh_status()
@@ -1545,8 +1563,24 @@ def launch_gui() -> int:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def pick_and_play_replay() -> None:
+        if os.name == "nt":
+            base = Path(os.environ.get("APPDATA", str(Path.home()))) / "xmvsf-hyper-reborn" / "replays"
+        else:
+            xdg = os.environ.get("XDG_CONFIG_HOME")
+            base = (Path(xdg) if xdg else (Path.home() / ".config")) / "xmvsf-hyper-reborn" / "replays"
+        base.mkdir(parents=True, exist_ok=True)
+        picked = filedialog.askopenfilename(
+            title="Selecionar Replay Deterministico / TAS (.xvsrep)",
+            initialdir=str(base),
+            filetypes=[("XMVSF Replay / TAS", "*.xvsrep"), ("Todos os arquivos", "*.*")],
+        )
+        if picked:
+            start_game(replay_file=picked)
+
     prepare_btn.configure(command=start_prepare_rom)
     play_btn.configure(command=start_game)
+    replay_btn.configure(command=pick_and_play_replay)
     bug_btn.configure(command=open_bug_report)
 
     def poll_queue() -> None:
@@ -1906,8 +1940,24 @@ def _launch_tk_fallback_gui() -> int:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def pick_and_play_replay() -> None:
+        if os.name == "nt":
+            base = Path(os.environ.get("APPDATA", str(Path.home()))) / "xmvsf-hyper-reborn" / "replays"
+        else:
+            xdg = os.environ.get("XDG_CONFIG_HOME")
+            base = (Path(xdg) if xdg else (Path.home() / ".config")) / "xmvsf-hyper-reborn" / "replays"
+        base.mkdir(parents=True, exist_ok=True)
+        picked = filedialog.askopenfilename(
+            title="Selecionar Replay Deterministico / TAS (.xvsrep)",
+            initialdir=str(base),
+            filetypes=[("XMVSF Replay / TAS", "*.xvsrep"), ("Todos os arquivos", "*.*")],
+        )
+        if picked:
+            start_game(replay_file=picked)
+
     prepare_btn.configure(command=start_prepare_rom)
     play_btn.configure(command=start_game)
+    replay_btn.configure(command=pick_and_play_replay)
     bug_btn.configure(command=open_bug_report)
 
     def poll_queue() -> None:
