@@ -1794,6 +1794,46 @@ int test_mvc2_team_hyper_combo() {
     mvc.post_frame(bus);
     bus.input().p1 = hal::PlayerInput{};
 
+    // 2a-guard. Blocking / guardstun ($A0=0x24/0x26 or $F1!=0, where Capcom sub_015916 zeroes $06)
+    //           and opponent Super Freeze (0xFF500A!=0) MUST block LB+LT Team Hyper Combo!
+    setup_battle();
+    bus.write8(0xFF4214u, 3u);
+    bus.write16(0xFF4006u, 0x0000u); // sub_015916 explicitly clears $06(A6) on guard
+    bus.write8(0xFF40A0u, 0x24u);    // Ground Guard (e.g. blocking Dhalsim's Yoga Inferno)
+    bus.write8(0xFF40F1u, 0x0Cu);    // Guardstun flag
+    bus.input().p1.assist1 = true;
+    bus.input().p1.assist2 = true;
+    mvc.pre_frame(bus);
+    CHECK(mvc.team(0).team_hyper_active == 0u);
+    CHECK(bus.read8(0xFF4214u) == 3u);
+    CHECK(bus.read8(0xFF40A0u) == 0x24u);
+    mvc.post_frame(bus);
+    bus.input().p1 = hal::PlayerInput{};
+    // Also verify $F1!=0 alone (between multi-hit guard frames) and opponent Super Freeze (0xFF500A=1)
+    bus.write8(0xFF40A0u, 0x00u);
+    bus.write8(0xFF40F1u, 0x0Cu);
+    mvc.pre_frame(bus); // release edge
+    mvc.post_frame(bus);
+    bus.input().p1.assist1 = true;
+    bus.input().p1.assist2 = true;
+    mvc.pre_frame(bus);
+    CHECK(mvc.team(0).team_hyper_active == 0u);
+    CHECK(bus.read8(0xFF4214u) == 3u);
+    mvc.post_frame(bus);
+    bus.input().p1 = hal::PlayerInput{};
+    bus.write8(0xFF40F1u, 0x00u);
+    bus.write8(0xFF500Au, 0x01u); // Opponent Super Freeze active
+    mvc.pre_frame(bus);
+    mvc.post_frame(bus);
+    bus.input().p1.assist1 = true;
+    bus.input().p1.assist2 = true;
+    mvc.pre_frame(bus);
+    CHECK(mvc.team(0).team_hyper_active == 0u);
+    CHECK(bus.read8(0xFF4214u) == 3u);
+    mvc.post_frame(bus);
+    bus.write8(0xFF500Au, 0x00u);
+    bus.input().p1 = hal::PlayerInput{};
+
     // 2a-bis. Native Variable Combination (QCF + HP+HK -> $259 == 0x08) in 3v3 promotes to 2-char
     //         Team Hyper with $259 = 0x00 on Point so ALL 19 fighters play their Hyper voice lines!
     setup_battle();

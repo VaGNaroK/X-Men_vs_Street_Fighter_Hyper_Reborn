@@ -20,6 +20,7 @@ namespace {
 // Verified XMVSF (Euro 961004) CPS-2 Work RAM & ROM Table Addresses (A5 = 0xFF8000)
 // ============================================================================
 constexpr u32 kAddrRoundState     = 0xFF5000u; // -$3000(A5): 0x08 = active fighting round
+constexpr u32 kAddrSuperFreeze    = 0xFF500Au; // -$2FF6(A5): byte != 0 during global Super Freeze
 constexpr u32 kAddrInGame         = 0xFF5100u; // -$2F00(A5): 0 = Attract/Intro/Title, 1 = active human game (verified 961004)
 constexpr u32 kAddrActivePlayers  = 0xFF5101u; // -$2EFF(A5): bit 0 = P1 joined, bit 1 = P2 joined
 constexpr u32 kAddrGameMode       = 0xFF5104u; // -$2EFC(A5): 0x04 = CharSelect, 0x08 = Battle
@@ -92,6 +93,7 @@ constexpr u32 kOffHitstun      = 0x00D5u; // byte
 constexpr u32 kOffSpecialId    = 0x00D6u; // byte: special move ID ($D6)
 constexpr u32 kOffHitFlag      = 0x00D7u; // byte
 constexpr u32 kOffArmorFlag    = 0x00D9u; // byte: ($250 & 0x84) != 0
+constexpr u32 kOffGuardFlag    = 0x00F1u; // byte: != 0 during guardstun (set 0x0C by sub_015916)
 constexpr u32 kOffInvuln       = 0x0106u; // byte: invulnerability timer
 constexpr u32 kOffFighterHp    = 0x0210u; // word: green HP (0..144)
 constexpr u32 kOffSuperLevel   = 0x0214u; // byte: 0..3 Super Stocks (verified sub_016840)
@@ -1122,9 +1124,15 @@ void Mvc2TeamSystem::launch_team_hyper_combo(MemoryBus& bus, int team_idx, u8 ma
     const u16 point_hp      = bus.read16(point_base + kOffFighterHp);
     const u8 point_air      = bus.read8(point_base + kOffAirState);
     const u16 point_hurt    = bus.read16(point_base + kOffHurtState);
-    // Trust Capcom's authoritative $06(A6) hurt/control word (not $D5 which can stay stale after special hits).
+    const u8 point_action   = bus.read8(point_base + kOffActionState);
+    const u8 point_guard    = bus.read8(point_base + kOffGuardFlag);
+    const bool in_guard     = (point_action == 0x24u || point_action == 0x26u || point_guard != 0u);
+    const bool opp_super_freeze = (bus.read8(kAddrSuperFreeze) != 0u) && !in_paid_hyper;
+    // Trust Capcom's authoritative $06(A6) hurt/control word + $A0/$F1 guardstun state
+    // (sub_015916 explicitly zeroes $06(A6) on block and sets $A0=0x24/0x26 & $F1=0x0C!).
+    // Never allow canceling opponent's Super Freeze or active blockstun (e.g. Yoga Inferno) into Team Hyper!
     if (!point_active || point_hp == 0u || point_hurt != 0u ||
-        point_air == 4u || point_air == 6u) {
+        point_air == 4u || point_air == 6u || in_guard || opp_super_freeze) {
         return;
     }
 
@@ -1359,6 +1367,10 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
         const u16 point_hp      = bus.read16(point_base + kOffFighterHp);
         const u8 point_air      = bus.read8(point_base + kOffAirState);
         const u16 point_hurt    = bus.read16(point_base + kOffHurtState);
+        const u8 point_action   = bus.read8(point_base + kOffActionState);
+        const u8 point_guard    = bus.read8(point_base + kOffGuardFlag);
+        const bool point_in_guard = (point_action == 0x24u || point_action == 0x26u || point_guard != 0u);
+        const bool super_freeze   = (bus.read8(kAddrSuperFreeze) != 0u);
         const u8 tag_cd         = bus.read8(point_base + kOffTagCooldown);
         const bool partner_busy = (bus.read8(partner_base + kOffActive) != 0u);
 
@@ -1450,7 +1462,7 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                     }
                 }
                 // Held >= kHoldTagFrames (~0.60s) -> Direct Manual Tag-In to target_m!
-                // Note: check $06(A6) (point_hurt == 0), NOT $D5(A6) which Capcom can leave stale after special hits.
+                // Note: check $06(A6) (point_hurt == 0) AND guardstun ($A0=0x24/0x26, $F1!=0) + Super Freeze.
                 if (tm.assist_hold_frames[bi] >= kHoldTagFrames &&
                     tm.assist_consumed[bi] == 0u &&
                     tm.active_assist_index == 0xFFu &&
@@ -1459,6 +1471,8 @@ void Mvc2TeamSystem::handle_battle_inputs_pre(MemoryBus& bus) noexcept {
                     point_active && point_hp > 0u &&
                     point_air != 4u && point_air != 6u &&
                     point_hurt == 0u &&
+                    !point_in_guard &&
+                    !super_freeze &&
                     tag_cd == 0u &&
                     target_alive) {
                     trigger_direct_tag_in(bus, t, target_m);
