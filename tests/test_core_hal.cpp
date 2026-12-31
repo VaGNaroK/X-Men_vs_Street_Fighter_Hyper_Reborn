@@ -34,6 +34,7 @@
 #include "xmvsf/net/replay.hpp"
 #include "xmvsf/net/replay_player.hpp"
 #include "xmvsf/net/rollback.hpp"
+#include "xmvsf/net/spectator.hpp"
 #include "xmvsf/net/udp_transport.hpp"
 
 #include <array>
@@ -5305,6 +5306,100 @@ int test_training_mode_2_0_lab() {
     return 0;
 }
 
+int test_online_spectator_and_quick_chat() {
+    // 1. Frame-0 Spectator fast-path: XVSP packets sync at frame 0 and buffer 60 frames before stepping
+    {
+        net::SpectatorMatchInfo info{};
+        info.match_id = 77u;
+        info.p1_nick = "VAGNAROK";
+        info.p1_country = "BR";
+        info.p2_nick = "KALLEW";
+        info.p2_country = "BR";
+        info.team_mode = 1u;
+
+        net::SpectatorReceiver rx;
+        rx.start(info);
+        CHECK(rx.is_active() && !rx.is_synced() && rx.is_buffering());
+
+        for (u32 b = 0u; b < 7u; ++b) {
+            std::array<net::FrameInput, 10> batch{};
+            for (u32 i = 0u; i < 10u; ++i) {
+                batch[i] = net::FrameInput{static_cast<u16>(b * 10u + i + 1u), static_cast<u16>(0x100u + i)};
+            }
+            const auto pkt = net::SpectatorBroadcaster::build_xvsp_packet(77u, b * 10u, batch);
+            rx.ingest_packet(pkt, 1000u + b * 160u);
+        }
+        CHECK(rx.is_synced());
+        CHECK(rx.buffered_frames() == 70u);
+        CHECK(rx.compute_steps_for_tick() == 1);
+        const auto f0 = rx.pop_next_input();
+        CHECK(f0.has_value() && f0->p1_bits == 1u && f0->p2_bits == 0x100u);
+        CHECK(rx.current_frame() == 1u);
+    }
+
+    // 2. Mid-Match Spectator join: zero-RLE chunked XVSS snapshot reassembly + CRC-32 verification + post-snap XVSP
+    {
+        net::FullMachineState snap{};
+        snap.frame_number = 1234u;
+        snap.bus.work_ram[0] = 0x42u;
+        snap.bus.work_ram[2048] = 0x99u;
+        snap.checksum_crc32 = net::compute_full_state_crc32(snap);
+
+        net::SpectatorBroadcaster tx;
+        tx.start_match(88u);
+        tx.set_spectator_count(1u);
+        tx.begin_snapshot_broadcast(snap);
+
+        // Loopback UDP relay between broadcaster & receiver
+        net::UdpSocket srv_sock;
+        CHECK(srv_sock.bind(0u));
+        net::LobbyClient host_lobby;
+        net::PlayerIdentity hid{};
+        hid.player_id_hex = "0123456789ABCDEF";
+        hid.auth_token_hex = "0123456789ABCDEF0123456789ABCDEF";
+        hid.nickname = "HOST";
+        hid.country = "BR";
+        CHECK(host_lobby.connect(net::NetAddress{"127.0.0.1", srv_sock.local_port()},
+                                 hid, 1u, true, net::LobbyPlayerStatus::InMatch, 0u));
+
+        net::SpectatorMatchInfo info{};
+        info.match_id = 88u;
+        info.p1_nick = "HOST";
+        info.p2_nick = "GUEST";
+        net::SpectatorReceiver rx;
+        rx.start(info);
+
+        std::array<u8, 1400> buf{};
+        net::NetAddress src;
+        for (int tick = 0; tick < 60 && !rx.is_synced(); ++tick) {
+            tx.pump_snapshot_chunks(host_lobby, 2000u + static_cast<u64>(tick) * 16u, 8u);
+            for (int r = 0; r < 16; ++r) {
+                const std::size_t n = srv_sock.recv_from(buf, src);
+                if (n == 0u) break;
+                if (n >= 12u && buf[0] == 'X' && buf[1] == 'V' && buf[2] == 'S' && buf[3] == 'S') {
+                    rx.ingest_packet(std::span<const u8>(buf.data(), n), 2000u + static_cast<u64>(tick) * 16u);
+                }
+            }
+        }
+        CHECK(rx.is_synced());
+        const auto got_snap = rx.consume_ready_snapshot();
+        CHECK(got_snap.has_value());
+        CHECK(got_snap->frame_number == 1234u);
+        CHECK(got_snap->bus.work_ram[0] == 0x42u);
+        CHECK(got_snap->bus.work_ram[2048] == 0x99u);
+        CHECK(rx.current_frame() == 1234u);
+
+        // Verify Spectator HUD renders cleanly without crashing
+        net::OnlineOverlay ov;
+        net::NetplaySession idle_net;
+        std::vector<u8> rgba;
+        ov.render_rgba(384, 224, 3000u, hid, true, host_lobby, idle_net, rgba, true, &rx);
+        CHECK(rgba.size() == 384u * 224u * 4u);
+        host_lobby.disconnect();
+    }
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -5343,6 +5438,7 @@ int main() {
     if (test_udp_netplay_and_lobby() != 0) return 1;
     if (test_deterministic_replay_takeover_and_tas() != 0) return 1;
     if (test_training_mode_2_0_lab() != 0) return 1;
+    if (test_online_spectator_and_quick_chat() != 0) return 1;
     {
         // Guarded in-memory ROM data patch (e.g. Akuma LK Tatsumaki 0x0971C2: 0x10 -> 0x07)
         hal::MemoryBus b;

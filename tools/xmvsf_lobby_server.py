@@ -52,6 +52,8 @@ class OnlinePlayer:
     p2p_port: int = 0
     p2p_addr: Optional[Tuple[str, int]] = None  # Exact NAT-mapped public (ip, port) from P2P_PROBE
     last_seen: float = field(default_factory=time.monotonic)
+    last_chat: float = 0.0
+    match_id: int = 0
     is_bot: bool = False
     bot_ping: int = 0
 
@@ -66,6 +68,7 @@ class LobbyServer:
         self.online: Dict[str, OnlinePlayer] = {}           # pid -> OnlinePlayer
         self.pending_challenges: Dict[str, Tuple[str, float, int]] = {}  # target_pid -> (from_pid, ts, delay)
         self.relay_rooms: Dict[int, dict] = {}              # match_id -> {peer0, peer1, last_seen}
+        self.match_rooms: Dict[int, dict] = {}              # match_id -> {host_pid, guest_pid, p1/p2, mode, spectators, last_seen}
         self.next_match_id: int = 1
         self.sock: Optional[socket.socket] = None
 
@@ -172,6 +175,39 @@ class LobbyServer:
         ]
         for mid in stale_rooms:
             del self.relay_rooms[mid]
+        stale_matches = [
+            mid for mid, rm in self.match_rooms.items()
+            if (now - rm["last_seen"]) > 1800.0
+        ]
+        for mid in stale_matches:
+            del self.match_rooms[mid]
+
+    def handle_spectator_packet(self, data: bytes, addr: Tuple[str, int]) -> bool:
+        """Fast-path binary fan-out for Spectator streams:
+        - b'XVSP' + match_id(u32 BE) + ... (confirmed FrameInput batches from Host)
+        - b'XVSS' + match_id(u32 BE) + ... (mid-match zero-RLE FullMachineState chunks from Host)
+        """
+        if len(data) < 12 or data[:4] not in (b"XVSP", b"XVSS"):
+            return False
+        (match_id,) = struct.unpack(">I", data[4:8])
+        room = self.match_rooms.get(match_id)
+        if room is None:
+            return False
+        room["last_seen"] = time.monotonic()
+        if self.sock is not None:
+            for spec_addr in list(room["spectators"].values()):
+                try:
+                    self.sock.sendto(data, spec_addr)
+                except OSError:
+                    pass
+        return True
+
+    def _close_match_room(self, match_id: int) -> None:
+        room = self.match_rooms.pop(match_id, None)
+        if not room:
+            return
+        for spec_addr in list(room["spectators"].values()):
+            self._send(spec_addr, {"t": "SPEC_END", "mid": match_id})
 
     def handle_relay_packet(self, data: bytes, addr: Tuple[str, int]) -> bool:
         """Fast-path binary UDP Relay for CGNAT / Symmetric NAT fallback.
@@ -248,6 +284,10 @@ class LobbyServer:
                 pl.status = int(msg.get("status", pl.status)) & 3
                 pl.p2p_port = int(msg.get("p2p_port", pl.p2p_port)) & 0xFFFF
                 pl.last_seen = now
+                if pl.status != 2 and pl.match_id != 0:
+                    old_mid = pl.match_id
+                    pl.match_id = 0
+                    self._close_match_room(old_mid)
             plist: List[dict] = []
             for p in self.online.values():
                 if len(plist) >= 16:
@@ -259,9 +299,95 @@ class LobbyServer:
                     "mode": p.mode,
                     "accept": p.accept,
                     "status": p.status,
+                    "mid": p.match_id,
                     "ping": p.bot_ping if p.is_bot else 18,
                 })
             self._send(addr, {"t": "PLAYERS", "ts": int(msg.get("ts", 0)), "list": plist})
+            return
+
+        if mtype == "CHAT":
+            pid = str(msg.get("pid", "")).upper()
+            q = int(msg.get("q", -1))
+            pl = self.online.get(pid)
+            if not pl or q < 0 or q > 5:
+                return
+            if (now - pl.last_chat) < 1.5:
+                return
+            pl.last_chat = now
+            pl.last_seen = now
+            payload = {"t": "CHAT", "nick": pl.nick, "cc": pl.cc, "q": q}
+            for other in self.online.values():
+                if not other.is_bot:
+                    self._send(other.addr, payload)
+            return
+
+        if mtype == "SPECTATE":
+            pid = str(msg.get("pid", "")).upper()
+            target_pid = str(msg.get("target_pid", "")).upper()
+            spec = self.online.get(pid)
+            target = self.online.get(target_pid)
+            if not spec or not target or target.status != 2 or target.match_id == 0:
+                self._send(addr, {"t": "ERR", "code": "NOT_IN_MATCH"})
+                return
+            room = self.match_rooms.get(target.match_id)
+            if room is None:
+                self._send(addr, {"t": "ERR", "code": "MATCH_NOT_FOUND"})
+                return
+            if len(room["spectators"]) >= 8 and pid not in room["spectators"]:
+                self._send(addr, {"t": "ERR", "code": "SPEC_FULL"})
+                return
+            spec.addr = addr
+            spec.last_seen = now
+            room["spectators"][pid] = addr
+            room["last_seen"] = now
+            self._send(addr, {
+                "t": "SPEC_START",
+                "mid": target.match_id,
+                "p1_nick": room["p1_nick"],
+                "p1_cc": room["p1_cc"],
+                "p2_nick": room["p2_nick"],
+                "p2_cc": room["p2_cc"],
+                "mode": room["mode"],
+            })
+            host = self.online.get(room["host_pid"])
+            if host is not None:
+                self._send(host.addr, {
+                    "t": "SPEC_SYNC",
+                    "mid": target.match_id,
+                    "count": len(room["spectators"]),
+                    "need_snap": 1,
+                })
+            return
+
+        if mtype == "SPEC_LEAVE":
+            pid = str(msg.get("pid", "")).upper()
+            mid = int(msg.get("mid", 0))
+            room = self.match_rooms.get(mid)
+            if room is not None and pid in room["spectators"]:
+                del room["spectators"][pid]
+                host = self.online.get(room["host_pid"])
+                if host is not None:
+                    self._send(host.addr, {
+                        "t": "SPEC_SYNC",
+                        "mid": mid,
+                        "count": len(room["spectators"]),
+                        "need_snap": 0,
+                    })
+            return
+
+        if mtype == "SPEC_NACK":
+            mid = int(msg.get("mid", 0))
+            room = self.match_rooms.get(mid)
+            if room is None:
+                return
+            host = self.online.get(room["host_pid"])
+            if host is not None:
+                self._send(host.addr, {
+                    "t": "SPEC_NACK",
+                    "mid": mid,
+                    "snap_frame": int(msg.get("snap_frame", 0)),
+                    "chunks": list(msg.get("chunks", []))[:16],
+                })
             return
 
         if mtype == "CHAL":
@@ -316,7 +442,20 @@ class LobbyServer:
             self.next_match_id = (self.next_match_id + 1) & 0x7FFFFFFF
             if self.next_match_id == 0:
                 self.next_match_id = 1
+            challenger.match_id = match_id
+            target.match_id = match_id
             self.relay_rooms[match_id] = {"peer0": None, "peer1": None, "last_seen": now}
+            self.match_rooms[match_id] = {
+                "host_pid": challenger.pid,
+                "guest_pid": target.pid,
+                "p1_nick": challenger.nick,
+                "p1_cc": challenger.cc,
+                "p2_nick": target.nick,
+                "p2_cc": target.cc,
+                "mode": challenger.mode,
+                "spectators": {},
+                "last_seen": now,
+            }
             # Challenger = Host (role 0, P1), Accepter = Guest (role 1, P2)
             self._send(challenger.addr, {
                 "t": "MATCH_START",
@@ -366,6 +505,9 @@ class LobbyServer:
                     continue
                 if data.startswith(b"XVRL"):
                     self.handle_relay_packet(data, addr)
+                    continue
+                if data.startswith(b"XVSP") or data.startswith(b"XVSS"):
+                    self.handle_spectator_packet(data, addr)
                     continue
                 try:
                     msg = json.loads(data.decode("utf-8"))

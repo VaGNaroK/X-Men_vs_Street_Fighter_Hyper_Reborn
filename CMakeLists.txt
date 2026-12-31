@@ -137,6 +137,7 @@ add_library(cps2_net STATIC
     src/net/replay.cpp
     src/net/replay_player.cpp
     src/net/rollback.cpp
+    src/net/spectator.cpp
     src/net/udp_transport.cpp
 )
 target_include_directories(cps2_net PUBLIC

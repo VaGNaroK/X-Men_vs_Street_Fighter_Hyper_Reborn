@@ -27,6 +27,7 @@
 #include "xmvsf/net/replay.hpp"
 #include "xmvsf/net/replay_player.hpp"
 #include "xmvsf/net/rollback.hpp"
+#include "xmvsf/net/spectator.hpp"
 
 #ifdef XMVSF_HAS_RECOMP
 #include "recomp_funcs.hpp"
@@ -899,10 +900,16 @@ int main(int argc, char** argv) {
         lobby_client.load_blocked_list(net::resolve_persistent_profile_file("xmvsf_blocked.ini", assets_dir));
         net::OnlineOverlay online_ui;
         bool prev_lobby_up = false, prev_lobby_down = false, prev_lobby_confirm = false, prev_lobby_block = false, prev_lobby_cancel = false;
+        bool prev_lobby_left = false, prev_lobby_right = false, prev_lobby_chat = false;
         bool prev_chal_accept = false, prev_chal_decline = false;
         bool prev_train_coin_reset = false;
         bool had_incoming_chal = false;
         int netplay_ended_frames = 0;
+
+        // Spec 027: Spectator Mode (Host broadcaster + Spectator mid-match/Frame-0 receiver)
+        net::SpectatorBroadcaster spec_broadcaster;
+        net::SpectatorReceiver spec_receiver;
+        std::optional<hal::RuntimeConfig> pre_spec_cfg;
 
         // Deterministic Replay Recorder + Player + Replay Takeover + TAS Studio (Spec 025)
         const fs::path replays_dir = net::resolve_replays_dir(assets_dir);
@@ -1092,6 +1099,7 @@ int main(int argc, char** argv) {
         auto leave_online_match_to_arcade = [&](u64 now_ms) {
             if (!netplay_sess.is_active()) return;
             flush_active_replay_rec();
+            spec_broadcaster.stop();
             const std::string summary = netplay_sess.stats().format_summary();
             std::printf("[Netplay] %s\n", summary.c_str());
             flight_rec.record_note(frame, "NETPLAY", summary);
@@ -1101,6 +1109,20 @@ int main(int argc, char** argv) {
             lobby_client.ensure_p2p_socket(now_ms);
             training_sys.set_mode(rt_cfg.training_mode);
             std::printf("[Netplay] Returned cleanly to local Arcade / Lobby.\n");
+        };
+        auto leave_spectator_mode = [&](u64 now_ms) {
+            if (!spec_receiver.is_active()) return;
+            lobby_client.leave_spectate(spec_receiver.info().match_id, now_ms);
+            spec_receiver.stop();
+            online_ui.reset_match_score();
+            if (pre_spec_cfg.has_value()) {
+                rt_cfg = *pre_spec_cfg;
+                pre_spec_cfg.reset();
+                mvc2_team.set_mode(rt_cfg.team_mode);
+                training_sys.set_mode(rt_cfg.training_mode);
+            }
+            if (audio_active) audio_sys.set_sdl_paused(false);
+            std::printf("[Spectator] Exited spectator mode cleanly.\n");
         };
 
         if (!replay_cli_path.empty()) {
@@ -1152,6 +1174,7 @@ int main(int argc, char** argv) {
                 next_frame += frame_duration;
                 bool key_confirm = false;
                 bool key_block = false;
+                bool key_chat = false;
                 bool key_cancel = false;
                 int captured_scancode = 0;
 
@@ -1253,13 +1276,19 @@ int main(int argc, char** argv) {
                             if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && netplay_sess.is_active()) {
                                 leave_online_match_to_arcade(net::monotonic_time_ms());
                                 online_ui.close_lobby();
+                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && spec_receiver.is_active()) {
+                                leave_spectator_mode(net::monotonic_time_ms());
+                                online_ui.close_lobby();
                             } else {
                                 online_ui.toggle_lobby();
                             }
                         } else if (online_ui.is_lobby_open()) {
                             if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) key_confirm = true;
                             else if (sym == SDLK_b) key_block = true;
+                            else if (sym == SDLK_c) key_chat = true;
                             else if (sym == SDLK_ESCAPE || sym == SDLK_BACKSPACE) key_cancel = true;
+                        } else if (spec_receiver.is_active() && sym == SDLK_ESCAPE) {
+                            leave_spectator_mode(net::monotonic_time_ms());
                         } else {
                             if (sym == SDLK_ESCAPE) running = false;
                             else if (sym == SDLK_F3) {
@@ -1581,15 +1610,21 @@ int main(int argc, char** argv) {
                         if (online_ui.is_lobby_open()) {
                             const bool up = bus.input().p1.up;
                             const bool dn = bus.input().p1.down;
+                            const bool lt = bus.input().p1.left;
+                            const bool rt = bus.input().p1.right;
                             const bool cf = key_confirm || bus.input().p1.lp;
                             const bool bk = key_block || bus.input().p1.hp;
+                            const bool ch = key_chat || bus.input().p1.mp;
                             const bool cx = key_cancel || bus.input().p1.lk;
                             const auto act = online_ui.update_lobby_input(
                                 up && !prev_lobby_up, dn && !prev_lobby_down,
                                 cf && !prev_lobby_confirm, bk && !prev_lobby_block,
                                 cx && !prev_lobby_cancel,
-                                lobby_client, player_id);
+                                lobby_client, player_id,
+                                lt && !prev_lobby_left, rt && !prev_lobby_right,
+                                ch && !prev_lobby_chat);
                             prev_lobby_up = up; prev_lobby_down = dn;
+                            prev_lobby_left = lt; prev_lobby_right = rt; prev_lobby_chat = ch;
                             prev_lobby_confirm = cf; prev_lobby_block = bk; prev_lobby_cancel = cx;
                             if (act == net::OnlineUiAction::SendChallenge) {
                                 u8 chal_delay = net_delay;
@@ -1604,11 +1639,74 @@ int main(int argc, char** argv) {
                                     chal_delay = net::recommend_input_delay_for_rtt(est_ping);
                                 }
                                 lobby_client.send_challenge(online_ui.selected_target_pid(), chal_delay, now_ms);
+                            } else if (act == net::OnlineUiAction::SpectateMatch) {
+                                lobby_client.request_spectate(online_ui.selected_target_pid(), now_ms);
+                            } else if (act == net::OnlineUiAction::SendQuickChat) {
+                                lobby_client.send_quick_chat(online_ui.selected_quick_chat_id(), now_ms);
                             } else if (act == net::OnlineUiAction::ToggleBlock) {
                                 (void)lobby_client.toggle_block(online_ui.selected_target_pid(), online_ui.selected_target_nick());
                             }
                         } else {
-                            prev_lobby_up = prev_lobby_down = prev_lobby_confirm = prev_lobby_block = prev_lobby_cancel = false;
+                            prev_lobby_up = prev_lobby_down = prev_lobby_left = prev_lobby_right = false;
+                            prev_lobby_confirm = prev_lobby_block = prev_lobby_chat = prev_lobby_cancel = false;
+                        }
+
+                        // Spec 027: Host spectator sync/NACK & Spectator stream ingestion
+                        if (netplay_sess.is_active()) {
+                            if (const auto sy = lobby_client.consume_spec_sync(); sy.has_value()) {
+                                spec_broadcaster.set_spectator_count(sy->spectator_count);
+                                if (sy->need_snapshot && frame > 0u) {
+                                    spec_broadcaster.begin_snapshot_broadcast(capture_state_now(frame));
+                                }
+                            }
+                            if (const auto nk = lobby_client.consume_spec_nack(); nk.has_value()) {
+                                spec_broadcaster.handle_nack(*nk, lobby_client, now_ms);
+                            }
+                            spec_broadcaster.pump_snapshot_chunks(lobby_client, now_ms, 4u);
+                        }
+                        if (const auto ss = lobby_client.consume_spec_start(); ss.has_value()) {
+                            if (replay_player.is_active()) exit_replay_mode();
+                            if (netplay_sess.is_active()) leave_online_match_to_arcade(now_ms);
+                            flush_active_replay_rec();
+                            local_battle_was_active = false;
+                            online_ui.close_lobby();
+                            online_ui.reset_match_score();
+                            if (!pre_spec_cfg.has_value()) pre_spec_cfg = rt_cfg;
+                            rt_cfg.team_mode = (ss->team_mode != 0u) ? hal::TeamMode::Mvc2_3v3 : hal::TeamMode::Arcade2v2;
+                            mvc2_team.set_mode(rt_cfg.team_mode);
+                            training_sys.set_mode(hal::TrainingMode::Off);
+                            bus.reset();
+                            runner.reset();
+                            if (audio_active) audio_sys.reset();
+                            secret_roster.reset();
+                            custom_palette.reset();
+                            parry_sys.reset();
+                            air_dash_sys.reset();
+                            roll_sys.reset();
+                            combo_breaker_sys.reset();
+                            mvc2_team.reset();
+                            frame = 0u;
+                            spec_receiver.start(*ss);
+                            std::printf("[Spectator] Watching match #%u: %s [%s] vs %s [%s]\n",
+                                        static_cast<unsigned>(ss->match_id),
+                                        ss->p1_nick.c_str(), ss->p1_country.c_str(),
+                                        ss->p2_nick.c_str(), ss->p2_country.c_str());
+                        }
+                        if (lobby_client.consume_spec_ended() && spec_receiver.is_active()) {
+                            leave_spectator_mode(now_ms);
+                        }
+                        if (spec_receiver.is_active()) {
+                            for (const auto& pkt : lobby_client.consume_spec_binary_packets()) {
+                                spec_receiver.ingest_packet(pkt, now_ms);
+                            }
+                            spec_receiver.poll_nack(lobby_client, now_ms);
+                            if (const auto snap = spec_receiver.consume_ready_snapshot(); snap.has_value()) {
+                                (void)restore_state_now(*snap);
+                                std::printf("[Spectator] Synced mid-match snapshot at frame %llu!\n",
+                                            static_cast<unsigned long long>(snap->frame_number));
+                            }
+                        } else {
+                            (void)lobby_client.consume_spec_binary_packets();
                         }
 
                         if (lobby_client.incoming_challenge().has_value() && !netplay_sess.is_active()) {
@@ -1659,6 +1757,11 @@ int main(int argc, char** argv) {
                                 (void)netplay_sess.start_host(0u, ncfg);
                             } else {
                                 (void)netplay_sess.start_connect(ms->peer_addr, 0u, ncfg);
+                            }
+                            if (ms->is_host && ms->match_id != 0u) {
+                                spec_broadcaster.start_match(ms->match_id);
+                            } else {
+                                spec_broadcaster.stop();
                             }
                             if (rt_cfg.auto_replay) {
                                 net::ReplayHeader rh{};
@@ -1853,11 +1956,44 @@ int main(int argc, char** argv) {
                                     replay_player.maybe_capture_keyframe(capture_state_now(frame));
                                 }
                             }
+                        } else if (spec_receiver.is_active()) {
+                            const int steps = spec_receiver.compute_steps_for_tick();
+                            for (int s = 0; s < steps; ++s) {
+                                const auto fi_opt = spec_receiver.pop_next_input();
+                                if (!fi_opt.has_value()) break;
+                                net::unpack_frame_input(*fi_opt, bus.input());
+                                const bool fast_skip = (s + 1 < steps);
+                                const auto [pc, cbm] = run_one_deterministic_frame(fast_skip);
+                                if (!fast_skip) { parry_chain = pc; cb_mask = cbm; }
+                                ++frame;
+                                stepped_frame = true;
+                            }
+                            if (stepped_frame) {
+                                u32 p1_hp = 0u, p2_hp = 0u;
+                                if (mvc2_team.is_3v3()) {
+                                    for (const auto& m : mvc2_team.team(0).members) p1_hp += m.green_hp;
+                                    for (const auto& m : mvc2_team.team(1).members) p2_hp += m.green_hp;
+                                } else {
+                                    p1_hp = static_cast<u32>(bus.read16(0x00FF4000u + 0x0210u)) +
+                                            static_cast<u32>(bus.read16(0x00FF4800u + 0x0210u));
+                                    p2_hp = static_cast<u32>(bus.read16(0x00FF4400u + 0x0210u)) +
+                                            static_cast<u32>(bus.read16(0x00FF4C00u + 0x0210u));
+                                }
+                                online_ui.update_match_score(
+                                    bus.read8(0x00FF5100u) == 1u,
+                                    bus.read16(0x00FF5104u),
+                                    bus.read8(0x00FF5101u),
+                                    bus.read8(0x00FF5000u),
+                                    p1_hp, p2_hp);
+                            }
                         } else if (netplay_sess.is_active()) {
                             const auto step_cb = [&](net::FrameInput fi, bool is_resim) {
                                 net::unpack_frame_input(fi, bus.input());
                                 if (!is_resim && replay_rec.is_recording()) {
                                     replay_rec.record_frame(fi);
+                                }
+                                if (!is_resim && spec_broadcaster.has_spectators()) {
+                                    spec_broadcaster.on_confirmed_frame(static_cast<u32>(frame), fi, lobby_client, now_ms);
                                 }
                                 const auto [pc, cbm] = run_one_deterministic_frame(is_resim);
                                 if (!is_resim) { parry_chain = pc; cb_mask = cbm; }
@@ -2020,7 +2156,7 @@ int main(int argc, char** argv) {
                            mvc2_team.is_vs_screen_active(bus) ||
                            air_dash_sys.needs_overlay() || roll_sys.needs_overlay() ||
                            combo_breaker_sys.needs_overlay() ||
-                           online_ui.needs_render(lobby_client, netplay_sess) ||
+                           online_ui.needs_render(lobby_client, netplay_sess, &spec_receiver) ||
                            replay_player.is_active() ||
                            patch_sys.any_active() || obj_inspector_on ||
                            tile_viewer_on || pal_viewer_on) {
@@ -2079,12 +2215,12 @@ int main(int argc, char** argv) {
                         patch_sys.render_badge_rgba(logical_w, logical_h, overlay_rgba, !cleared);
                         cleared = true;
                     }
-                    if (online_ui.needs_render(lobby_client, netplay_sess)) {
+                    if (online_ui.needs_render(lobby_client, netplay_sess, &spec_receiver)) {
                         online_ui.render_rgba(
                             logical_w, logical_h, net::monotonic_time_ms(),
                             player_id, net_accept_challenges,
                             lobby_client, netplay_sess,
-                            overlay_rgba, !cleared);
+                            overlay_rgba, !cleared, &spec_receiver);
                         cleared = true;
                     }
                     if (replay_player.is_active()) {

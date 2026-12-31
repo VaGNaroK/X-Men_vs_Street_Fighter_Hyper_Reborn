@@ -4,9 +4,11 @@
 #include "xmvsf/net/player_identity.hpp"
 #include "xmvsf/net/udp_transport.hpp"
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -25,7 +27,36 @@ struct LobbyPlayerInfo {
     u8 team_mode = 1u;   // 0 = 2v2, 1 = 3v3
     bool accept_challenges = true;
     LobbyPlayerStatus status = LobbyPlayerStatus::Free;
+    u32 match_id = 0u;
     u32 ping_ms = 0u;
+};
+
+struct QuickChatEntry {
+    std::string nick;
+    std::string country;
+    u8 phrase_id = 0u;
+    u64 received_at_ms = 0u;
+};
+
+struct SpectatorMatchInfo {
+    u32 match_id = 0u;
+    std::string p1_nick;
+    std::string p1_country;
+    std::string p2_nick;
+    std::string p2_country;
+    u8 team_mode = 1u;
+};
+
+struct SpectatorSyncEvent {
+    u32 match_id = 0u;
+    u32 spectator_count = 0u;
+    bool need_snapshot = false;
+};
+
+struct SpectatorNackEvent {
+    u32 match_id = 0u;
+    u32 snap_frame = 0u;
+    std::vector<u16> chunks;
 };
 
 struct IncomingChallenge {
@@ -58,6 +89,15 @@ struct LobbyMatchStart {
 class LobbyClient {
 public:
     static constexpr u64 kChallengeTimeoutMs = 10000u;
+    static constexpr std::size_t kQuickChatCount = 6u;
+    static constexpr std::array<const char*, kQuickChatCount> kQuickChatPhrases = {{
+        "GGS!",
+        "ONE MORE!",
+        "WAIT 1 MIN",
+        "NICE COMBO!",
+        "BRB / AFK",
+        "LETS PLAY!",
+    }};
 
     LobbyClient() = default;
 
@@ -89,6 +129,21 @@ public:
 
     /// Declines the currently pending incoming challenge.
     void decline_challenge(u64 now_ms);
+
+    // Spec 027: Quick Chat & Spectator Mode
+    void send_quick_chat(u8 phrase_id, u64 now_ms);
+    [[nodiscard]] const std::vector<QuickChatEntry>& chat_feed() const noexcept { return chat_feed_; }
+
+    void request_spectate(const std::string& target_pid_hex, u64 now_ms);
+    void leave_spectate(u32 match_id, u64 now_ms);
+    void send_spec_nack(u32 match_id, u32 snap_frame, const std::vector<u16>& chunks, u64 now_ms);
+    void send_raw_binary(std::span<const u8> data, u64 now_ms);
+
+    [[nodiscard]] std::optional<SpectatorMatchInfo> consume_spec_start();
+    [[nodiscard]] bool consume_spec_ended() noexcept;
+    [[nodiscard]] std::optional<SpectatorSyncEvent> consume_spec_sync();
+    [[nodiscard]] std::optional<SpectatorNackEvent> consume_spec_nack();
+    [[nodiscard]] std::vector<std::vector<u8>> consume_spec_binary_packets();
 
     /// Consumes a ready `MATCH_START` event (once) when both peers accepted.
     [[nodiscard]] std::optional<LobbyMatchStart> consume_match_start();
@@ -144,6 +199,12 @@ private:
     std::vector<LobbyPlayerInfo> players_;
     std::optional<IncomingChallenge> incoming_;
     std::optional<LobbyMatchStart> match_start_;
+    std::vector<QuickChatEntry> chat_feed_;
+    std::optional<SpectatorMatchInfo> spec_start_;
+    bool spec_ended_ = false;
+    std::optional<SpectatorSyncEvent> spec_sync_;
+    std::optional<SpectatorNackEvent> spec_nack_;
+    std::vector<std::vector<u8>> spec_bin_pkts_;
     std::filesystem::path blocked_path_;
     std::set<std::string> blocked_pids_;
 };

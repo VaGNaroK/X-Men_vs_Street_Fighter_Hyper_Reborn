@@ -107,11 +107,24 @@ OnlineUiAction OnlineOverlay::update_lobby_input(
     bool block_edge,
     bool cancel_edge,
     const LobbyClient& lobby,
-    const PlayerIdentity& self_id) {
+    const PlayerIdentity& self_id,
+    bool left_edge,
+    bool right_edge,
+    bool chat_edge) {
     if (!lobby_open_) return OnlineUiAction::None;
     if (cancel_edge) {
         lobby_open_ = false;
         return OnlineUiAction::CloseLobby;
+    }
+
+    if (left_edge) {
+        quick_chat_idx_ = static_cast<u8>((quick_chat_idx_ + LobbyClient::kQuickChatCount - 1u) % LobbyClient::kQuickChatCount);
+    }
+    if (right_edge) {
+        quick_chat_idx_ = static_cast<u8>((quick_chat_idx_ + 1u) % LobbyClient::kQuickChatCount);
+    }
+    if (chat_edge && lobby.is_registered()) {
+        return OnlineUiAction::SendQuickChat;
     }
 
     const auto& plist = lobby.players();
@@ -130,6 +143,9 @@ OnlineUiAction OnlineOverlay::update_lobby_input(
             if (confirm_edge) {
                 selected_pid_ = target.pid_hex;
                 selected_nick_ = target.nickname;
+                if (target.status == LobbyPlayerStatus::InMatch && target.match_id != 0u) {
+                    return OnlineUiAction::SpectateMatch;
+                }
                 return OnlineUiAction::SendChallenge;
             }
         }
@@ -139,8 +155,14 @@ OnlineUiAction OnlineOverlay::update_lobby_input(
     return OnlineUiAction::None;
 }
 
-bool OnlineOverlay::needs_render(const LobbyClient& lobby, const NetplaySession& netplay) const noexcept {
-    return lobby_open_ || lobby.incoming_challenge().has_value() || netplay.is_active();
+bool OnlineOverlay::needs_render(
+    const LobbyClient& lobby,
+    const NetplaySession& netplay,
+    const SpectatorReceiver* spectator) const noexcept {
+    return lobby_open_ ||
+           lobby.incoming_challenge().has_value() ||
+           netplay.is_active() ||
+           (spectator != nullptr && spectator->is_active());
 }
 
 void OnlineOverlay::update_match_score(
@@ -177,7 +199,8 @@ void OnlineOverlay::render_rgba(
     const LobbyClient& lobby,
     const NetplaySession& netplay,
     std::vector<u8>& out_rgba,
-    bool clear_canvas) const {
+    bool clear_canvas,
+    const SpectatorReceiver* spectator) const {
     if (canvas_w <= 0 || canvas_h <= 0) return;
     const std::size_t needed = static_cast<std::size_t>(canvas_w) * static_cast<std::size_t>(canvas_h) * 4u;
     if (clear_canvas || out_rgba.size() != needed) {
@@ -233,7 +256,7 @@ void OnlineOverlay::render_rgba(
             const int p2_sc_w = static_cast<int>(p2_sc.size()) * 6;
             const int p2_nk_w = static_cast<int>(p2_nk.size()) * 6;
 
-            const int left_w  = kPadX + kFlagW + kFlagGap + p1_nk_w + kScoreGap + p1_sc_w + 3;
+            const int left_w  = kPadX + 8 + kFlagW + kFlagGap + p1_nk_w + kScoreGap + p1_sc_w + 3;
             const int right_w = 3 + p2_sc_w + kScoreGap + p2_nk_w + kFlagGap + kFlagW + kPadX;
             const int half_w  = std::max(left_w, right_w);
             const int bw      = half_w * 2 + kSepW;
@@ -241,6 +264,19 @@ void OnlineOverlay::render_rgba(
 
             fill_box(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 8u, 14u, 28u, 205u);
             draw_rect_border(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 72u, 200u, 255u, 225u);
+
+            // Discreet connection signal dot (green <75ms, yellow 75..140ms, red >140ms) — zero debug text!
+            u8 dot_r = 56u, dot_g = 232u, dot_b = 120u;
+            if (st.rtt_ms > 140u) {
+                const bool pulse = (st.rtt_ms > 220u) && (((now_ms / 250u) & 1u) != 0u);
+                dot_r = pulse ? 255u : 230u; dot_g = pulse ? 120u : 64u; dot_b = 64u;
+            } else if (st.rtt_ms >= 75u) {
+                dot_r = 255u; dot_g = 208u; dot_b = 56u;
+            }
+            const int dot_x = bx + 4;
+            const int dot_y = kBarY + 4;
+            fill_box(out_rgba, canvas_w, canvas_h, dot_x - 1, dot_y - 1, 7, 7, 4u, 8u, 18u, 230u);
+            fill_box(out_rgba, canvas_w, canvas_h, dot_x, dot_y, 5, 5, dot_r, dot_g, dot_b, 255u);
 
             // Center separator "-"
             draw_small_text(out_rgba, canvas_w, canvas_h, cx - 2, kBarY + 3, "-", 130u, 215u, 255u);
@@ -260,6 +296,58 @@ void OnlineOverlay::render_rgba(
             draw_small_text(out_rgba, canvas_w, canvas_h, p2_sc_x, kBarY + 3, p2_sc, 255u, 255u, 255u);
             draw_small_text(out_rgba, canvas_w, canvas_h, p2_nk_x, kBarY + 3, p2_nk, 120u, 225u, 255u);
             hal::draw_country_flag_rgba(out_rgba, canvas_w, canvas_h, p2_fl_x, kBarY + 1, p2_cc.empty() ? "XX" : p2_cc);
+        }
+    } else if (spectator != nullptr && spectator->is_active()) {
+        // 1b. Spectator Mode compact top HUD bar (buffering / live scoreboard)
+        const int cx = ox + 192;
+        constexpr int kBarY = 1;
+        constexpr int kBarH = 13;
+        const auto& si = spectator->info();
+        if (spectator->is_buffering()) {
+            char msg[64]{};
+            if (!spectator->is_synced()) {
+                std::snprintf(msg, sizeof(msg), "SPEC SYNC %u%%  (ESC:EXIT)",
+                              static_cast<unsigned>(spectator->snapshot_progress_pct()));
+            } else {
+                std::snprintf(msg, sizeof(msg), "SPEC BUFFER %zu/%zuF  (ESC:EXIT)",
+                              spectator->buffered_frames(), SpectatorReceiver::kTargetBufferFrames);
+            }
+            const int tw = static_cast<int>(std::string_view(msg).size()) * 6;
+            const int bw = std::min(300, tw + 16);
+            const int bx = cx - bw / 2;
+            fill_box(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 14u, 12u, 36u, 225u);
+            draw_rect_border(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 180u, 120u, 255u, 240u);
+            draw_small_text(out_rgba, canvas_w, canvas_h, bx + 8, kBarY + 3, msg, 220u, 190u, 255u);
+        } else {
+            auto clamp_nick = [](const std::string& s, const char* fallback) -> std::string {
+                if (s.empty()) return fallback;
+                return (s.size() > 9u) ? s.substr(0u, 9u) : s;
+            };
+            const std::string p1_nk = clamp_nick(si.p1_nick, "P1");
+            const std::string p2_nk = clamp_nick(si.p2_nick, "P2");
+            const std::string p1_sc = std::to_string(p1_wins_);
+            const std::string p2_sc = std::to_string(p2_wins_);
+            const int p1_w = 16 + 3 + static_cast<int>(p1_nk.size()) * 6 + 4 + static_cast<int>(p1_sc.size()) * 6;
+            const int p2_w = static_cast<int>(p2_sc.size()) * 6 + 4 + static_cast<int>(p2_nk.size()) * 6 + 3 + 16;
+            const int bw = 34 + p1_w + 14 + p2_w + 8;
+            const int bx = cx - bw / 2;
+            fill_box(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 14u, 10u, 32u, 215u);
+            draw_rect_border(out_rgba, canvas_w, canvas_h, bx, kBarY, bw, kBarH, 192u, 120u, 255u, 235u);
+            draw_small_text(out_rgba, canvas_w, canvas_h, bx + 4, kBarY + 3, "SPEC", 210u, 140u, 255u);
+            int cur_x = bx + 34;
+            hal::draw_country_flag_rgba(out_rgba, canvas_w, canvas_h, cur_x, kBarY + 1, si.p1_country.empty() ? "XX" : si.p1_country);
+            cur_x += 19;
+            draw_small_text(out_rgba, canvas_w, canvas_h, cur_x, kBarY + 3, p1_nk, 255u, 235u, 110u);
+            cur_x += static_cast<int>(p1_nk.size()) * 6 + 4;
+            draw_small_text(out_rgba, canvas_w, canvas_h, cur_x, kBarY + 3, p1_sc, 255u, 255u, 255u);
+            cur_x += static_cast<int>(p1_sc.size()) * 6 + 4;
+            draw_small_text(out_rgba, canvas_w, canvas_h, cur_x, kBarY + 3, "-", 180u, 150u, 255u);
+            cur_x += 10;
+            draw_small_text(out_rgba, canvas_w, canvas_h, cur_x, kBarY + 3, p2_sc, 255u, 255u, 255u);
+            cur_x += static_cast<int>(p2_sc.size()) * 6 + 4;
+            draw_small_text(out_rgba, canvas_w, canvas_h, cur_x, kBarY + 3, p2_nk, 120u, 225u, 255u);
+            cur_x += static_cast<int>(p2_nk.size()) * 6 + 3;
+            hal::draw_country_flag_rgba(out_rgba, canvas_w, canvas_h, cur_x, kBarY + 1, si.p2_country.empty() ? "XX" : si.p2_country);
         }
     }
 
@@ -325,6 +413,8 @@ void OnlineOverlay::render_rgba(
     draw_small_text(out_rgba, canvas_w, canvas_h, mx + 248, my + 43, "STATUS", 140u, 195u, 255u);
 
     const auto& plist = lobby.players();
+    const auto& cfeed = lobby.chat_feed();
+    const int kMaxVisible = cfeed.empty() ? 5 : 4;
     if (!lobby.is_connected()) {
         draw_small_text(out_rgba, canvas_w, canvas_h, mx + 24, my + 74,
                         "LOBBY OFFLINE. START LOBBY SERVER OR", 255u, 160u, 120u);
@@ -334,7 +424,6 @@ void OnlineOverlay::render_rgba(
         draw_small_text(out_rgba, canvas_w, canvas_h, mx + 44, my + 80,
                         "NO PLAYERS ONLINE YET...", 210u, 220u, 240u);
     } else {
-        constexpr int kMaxVisible = 7;
         const int start_i = std::max(0, selected_idx_ - kMaxVisible + 1);
         for (int row = 0; row < kMaxVisible; ++row) {
             const int idx = start_i + row;
@@ -383,16 +472,48 @@ void OnlineOverlay::render_rgba(
         }
     }
 
-    // Status & footer hints
+    // Quick Chat Feed (last 2 messages) + Quick Chat Selector Bar (Spec 027)
+    if (!cfeed.empty()) {
+        const std::size_t show_n = std::min<std::size_t>(cfeed.size(), 2u);
+        const std::size_t base_i = cfeed.size() - show_n;
+        for (std::size_t k = 0u; k < show_n; ++k) {
+            const auto& cm = cfeed[base_i + k];
+            const int cy = my + mh - 46 + static_cast<int>(k) * 10;
+            char cbuf[80]{};
+            const char* phrase = (cm.phrase_id < LobbyClient::kQuickChatCount)
+                ? LobbyClient::kQuickChatPhrases[cm.phrase_id] : "";
+            std::snprintf(cbuf, sizeof(cbuf), "[%s] %s: %s",
+                          cm.country.c_str(), cm.nick.c_str(), phrase);
+            draw_small_text(out_rgba, canvas_w, canvas_h, mx + 12, cy, cbuf, 235u, 245u, 175u);
+        }
+    }
+
+    // Status / Quick Chat bar & footer hints
     const u8 mr = lobby.nick_in_use_error() ? 255u : 160u;
     const u8 mg = lobby.nick_in_use_error() ? 90u : 230u;
     const u8 mb = lobby.nick_in_use_error() ? 90u : 255u;
-    if (!lobby.status_message().empty()) {
-        draw_small_text(out_rgba, canvas_w, canvas_h, mx + 12, my + mh - 24, lobby.status_message(), mr, mg, mb);
+    if (lobby.nick_in_use_error() || !lobby.status_message().empty()) {
+        // Show Quick Chat selector on the right of the status bar when connected & registered
+        if (lobby.is_registered() && !lobby.nick_in_use_error()) {
+            char qbuf[48]{};
+            std::snprintf(qbuf, sizeof(qbuf), "CHAT:< %s > (MP/C)",
+                          LobbyClient::kQuickChatPhrases[quick_chat_idx_ % LobbyClient::kQuickChatCount]);
+            draw_small_text(out_rgba, canvas_w, canvas_h, mx + 12, my + mh - 24, qbuf, 120u, 245u, 210u);
+        } else {
+            draw_small_text(out_rgba, canvas_w, canvas_h, mx + 12, my + mh - 24, lobby.status_message(), mr, mg, mb);
+        }
     }
-    const char* footer = netplay.is_active()
-        ? "SHIFT+F1:LEAVE ONLINE MATCH  F1/ESC:CLOSE"
-        : "UP/DN:SEL LP/ENT:CHAL HP/B:BLOCK F1:EXIT";
+    bool sel_in_match = false;
+    if (selected_idx_ >= 0 && selected_idx_ < static_cast<int>(plist.size())) {
+        const auto& sp = plist[static_cast<std::size_t>(selected_idx_)];
+        sel_in_match = (sp.pid_hex != self_id.player_id_hex &&
+                        sp.status == LobbyPlayerStatus::InMatch && sp.match_id != 0u);
+    }
+    const char* footer = (netplay.is_active() || (spectator != nullptr && spectator->is_active()))
+        ? "SHIFT+F1:LEAVE MATCH  F1/ESC:CLOSE"
+        : (sel_in_match
+            ? "UP/DN:SEL LP:WATCH LT/RT:CHAT MP/C:SEND"
+            : "UP/DN:SEL LP:CHAL HP/B:BLK LT/RT:CHAT");
     draw_small_text(out_rgba, canvas_w, canvas_h, mx + 12, my + mh - 12, footer, 180u, 195u, 220u);
 }
 

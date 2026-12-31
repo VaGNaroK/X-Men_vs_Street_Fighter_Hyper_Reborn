@@ -4,6 +4,7 @@
 #include "xmvsf/net/lobby_client.hpp"
 #include "xmvsf/net/netplay_session.hpp"
 #include "xmvsf/net/player_identity.hpp"
+#include "xmvsf/net/spectator.hpp"
 
 #include <string>
 #include <vector>
@@ -13,7 +14,9 @@ namespace xmvsf::net {
 enum class OnlineUiAction : u8 {
     None = 0,
     SendChallenge,
+    SpectateMatch,
     ToggleBlock,
+    SendQuickChat,
     AcceptChallenge,
     DeclineChallenge,
     CloseLobby,
@@ -39,13 +42,20 @@ public:
         bool block_edge,
         bool cancel_edge,
         const LobbyClient& lobby,
-        const PlayerIdentity& self_id);
+        const PlayerIdentity& self_id,
+        bool left_edge = false,
+        bool right_edge = false,
+        bool chat_edge = false);
 
     [[nodiscard]] const std::string& selected_target_pid() const noexcept { return selected_pid_; }
     [[nodiscard]] const std::string& selected_target_nick() const noexcept { return selected_nick_; }
+    [[nodiscard]] u8 selected_quick_chat_id() const noexcept { return quick_chat_idx_; }
 
     /// Returns true if any online UI element needs compositing this frame.
-    [[nodiscard]] bool needs_render(const LobbyClient& lobby, const NetplaySession& netplay) const noexcept;
+    [[nodiscard]] bool needs_render(
+        const LobbyClient& lobby,
+        const NetplaySession& netplay,
+        const SpectatorReceiver* spectator = nullptr) const noexcept;
 
     /// Resets the session win scoreboard (`0 - 0`) when starting or leaving an online match.
     void reset_match_score() noexcept {
@@ -78,11 +88,13 @@ public:
         const LobbyClient& lobby,
         const NetplaySession& netplay,
         std::vector<u8>& out_rgba,
-        bool clear_canvas = true) const;
+        bool clear_canvas = true,
+        const SpectatorReceiver* spectator = nullptr) const;
 
 private:
     bool lobby_open_ = false;
     int selected_idx_ = 0;
+    u8 quick_chat_idx_ = 0u;
     std::string selected_pid_;
     std::string selected_nick_;
     mutable int banner_age_ = 0;

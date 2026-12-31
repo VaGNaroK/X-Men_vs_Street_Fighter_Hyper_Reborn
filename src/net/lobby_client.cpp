@@ -86,6 +86,12 @@ void LobbyClient::disconnect() noexcept {
     players_.clear();
     incoming_.reset();
     match_start_.reset();
+    chat_feed_.clear();
+    spec_start_.reset();
+    spec_ended_ = false;
+    spec_sync_.reset();
+    spec_nack_.reset();
+    spec_bin_pkts_.clear();
     status_msg_.clear();
 }
 
@@ -202,6 +208,88 @@ void LobbyClient::decline_challenge(u64 now_ms) {
     status_msg_ = "CHALLENGE DECLINED";
 }
 
+void LobbyClient::send_quick_chat(u8 phrase_id, u64 now_ms) {
+    if (!registered_ || phrase_id >= kQuickChatCount) return;
+    std::ostringstream oss;
+    oss << "{\"t\":\"CHAT\""
+        << ",\"pid\":\"" << json_escape(identity_.player_id_hex) << "\""
+        << ",\"q\":" << static_cast<unsigned>(phrase_id)
+        << "}";
+    send_json(oss.str(), now_ms);
+}
+
+void LobbyClient::request_spectate(const std::string& target_pid_hex, u64 now_ms) {
+    if (!registered_ || target_pid_hex.empty()) return;
+    std::ostringstream oss;
+    oss << "{\"t\":\"SPECTATE\""
+        << ",\"pid\":\"" << json_escape(identity_.player_id_hex) << "\""
+        << ",\"target_pid\":\"" << json_escape(target_pid_hex) << "\""
+        << "}";
+    send_json(oss.str(), now_ms);
+    status_msg_ = "JOINING SPECTATOR...";
+}
+
+void LobbyClient::leave_spectate(u32 match_id, u64 now_ms) {
+    if (!is_connected() || match_id == 0u) return;
+    std::ostringstream oss;
+    oss << "{\"t\":\"SPEC_LEAVE\""
+        << ",\"pid\":\"" << json_escape(identity_.player_id_hex) << "\""
+        << ",\"mid\":" << static_cast<unsigned>(match_id)
+        << "}";
+    send_json(oss.str(), now_ms);
+}
+
+void LobbyClient::send_spec_nack(
+    u32 match_id, u32 snap_frame, const std::vector<u16>& chunks, u64 now_ms) {
+    if (!is_connected() || match_id == 0u || chunks.empty()) return;
+    std::ostringstream oss;
+    oss << "{\"t\":\"SPEC_NACK\",\"pid\":\"" << json_escape(identity_.player_id_hex) << "\""
+        << ",\"mid\":" << static_cast<unsigned>(match_id)
+        << ",\"snap_frame\":" << static_cast<unsigned>(snap_frame)
+        << ",\"chunks\":[";
+    for (std::size_t i = 0u; i < chunks.size(); ++i) {
+        if (i > 0u) oss << ",";
+        oss << static_cast<unsigned>(chunks[i]);
+    }
+    oss << "]}";
+    send_json(oss.str(), now_ms);
+}
+
+void LobbyClient::send_raw_binary(std::span<const u8> data, u64 now_ms) {
+    if (!sock_.is_open() || !server_addr_.valid() || data.empty()) return;
+    (void)sock_.send_to(server_addr_, data, now_ms);
+}
+
+std::optional<SpectatorMatchInfo> LobbyClient::consume_spec_start() {
+    auto res = std::move(spec_start_);
+    spec_start_.reset();
+    return res;
+}
+
+bool LobbyClient::consume_spec_ended() noexcept {
+    const bool v = spec_ended_;
+    spec_ended_ = false;
+    return v;
+}
+
+std::optional<SpectatorSyncEvent> LobbyClient::consume_spec_sync() {
+    auto res = std::move(spec_sync_);
+    spec_sync_.reset();
+    return res;
+}
+
+std::optional<SpectatorNackEvent> LobbyClient::consume_spec_nack() {
+    auto res = std::move(spec_nack_);
+    spec_nack_.reset();
+    return res;
+}
+
+std::vector<std::vector<u8>> LobbyClient::consume_spec_binary_packets() {
+    auto res = std::move(spec_bin_pkts_);
+    spec_bin_pkts_.clear();
+    return res;
+}
+
 void LobbyClient::load_blocked_list(const std::filesystem::path& path) {
     blocked_path_ = path;
     blocked_pids_.clear();
@@ -309,6 +397,7 @@ void LobbyClient::handle_json(const std::string& msg, u64 now_ms) {
             info.team_mode = static_cast<u8>(json_get_u64(item, "mode", 1u));
             info.accept_challenges = (json_get_u64(item, "accept", 1u) != 0u);
             info.status = static_cast<LobbyPlayerStatus>(json_get_u64(item, "status", 0u));
+            info.match_id = static_cast<u32>(json_get_u64(item, "mid", 0u));
             const u32 p = static_cast<u32>(json_get_u64(item, "ping", 0u));
             info.ping_ms = (p > 0u) ? p : std::max<u32>(1u, lobby_rtt_ms_);
             if (!info.pid_hex.empty() && !info.nickname.empty()) {
@@ -363,6 +452,69 @@ void LobbyClient::handle_json(const std::string& msg, u64 now_ms) {
             match_start_ = std::move(ms);
             status_msg_ = "MATCH STARTING!";
         }
+        return;
+    }
+    if (type == "CHAT") {
+        QuickChatEntry e;
+        e.nick = json_get_str(msg, "nick");
+        e.country = json_get_str(msg, "cc");
+        e.phrase_id = static_cast<u8>(json_get_u64(msg, "q", 0u));
+        e.received_at_ms = now_ms;
+        if (!e.nick.empty() && e.phrase_id < kQuickChatCount) {
+            chat_feed_.push_back(std::move(e));
+            if (chat_feed_.size() > 3u) chat_feed_.erase(chat_feed_.begin());
+        }
+        return;
+    }
+    if (type == "SPEC_START") {
+        SpectatorMatchInfo si;
+        si.match_id = static_cast<u32>(json_get_u64(msg, "mid", 0u));
+        si.p1_nick = json_get_str(msg, "p1_nick");
+        si.p1_country = json_get_str(msg, "p1_cc");
+        si.p2_nick = json_get_str(msg, "p2_nick");
+        si.p2_country = json_get_str(msg, "p2_cc");
+        si.team_mode = static_cast<u8>(json_get_u64(msg, "mode", 1u));
+        if (si.match_id != 0u) {
+            spec_start_ = std::move(si);
+            spec_ended_ = false;
+            status_msg_ = "SPECTATING MATCH...";
+        }
+        return;
+    }
+    if (type == "SPEC_END") {
+        spec_ended_ = true;
+        status_msg_ = "MATCH ENDED";
+        return;
+    }
+    if (type == "SPEC_SYNC") {
+        SpectatorSyncEvent ev;
+        ev.match_id = static_cast<u32>(json_get_u64(msg, "mid", 0u));
+        ev.spectator_count = static_cast<u32>(json_get_u64(msg, "count", 0u));
+        ev.need_snapshot = (json_get_u64(msg, "need_snap", 0u) != 0u);
+        spec_sync_ = ev;
+        return;
+    }
+    if (type == "SPEC_NACK") {
+        SpectatorNackEvent ev;
+        ev.match_id = static_cast<u32>(json_get_u64(msg, "mid", 0u));
+        ev.snap_frame = static_cast<u32>(json_get_u64(msg, "snap_frame", 0u));
+        const std::size_t lb = msg.find("\"chunks\":[");
+        if (lb != std::string::npos) {
+            std::size_t cur = lb + 10u;
+            while (cur < msg.size() && msg[cur] != ']') {
+                while (cur < msg.size() && (msg[cur] == ' ' || msg[cur] == ',')) ++cur;
+                if (cur >= msg.size() || msg[cur] == ']') break;
+                u32 v = 0u;
+                bool any = false;
+                while (cur < msg.size() && msg[cur] >= '0' && msg[cur] <= '9') {
+                    v = v * 10u + static_cast<u32>(msg[cur] - '0');
+                    any = true;
+                    ++cur;
+                }
+                if (any && v < 4096u) ev.chunks.push_back(static_cast<u16>(v));
+            }
+        }
+        if (ev.match_id != 0u && !ev.chunks.empty()) spec_nack_ = std::move(ev);
     }
 }
 
@@ -370,14 +522,24 @@ void LobbyClient::poll(u64 now_ms) {
     if (!sock_.is_open()) return;
     sock_.flush_delayed(now_ms);
 
-    std::array<u8, 1200> buf{};
+    std::array<u8, 1400> buf{};
     NetAddress src;
-    for (int guard = 0; guard < 32; ++guard) {
+    for (int guard = 0; guard < 64; ++guard) {
         const std::size_t n = sock_.recv_from(buf, src);
         if (n == 0u) break;
+        if (n >= 12u && buf[0] == 'X' && buf[1] == 'V' && buf[2] == 'S' &&
+            (buf[3] == 'P' || buf[3] == 'S')) {
+            spec_bin_pkts_.emplace_back(buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(n));
+            continue;
+        }
         std::string msg(reinterpret_cast<const char*>(buf.data()), n);
         handle_json(msg, now_ms);
     }
+    // Expire Quick Chat entries after 20 seconds
+    chat_feed_.erase(
+        std::remove_if(chat_feed_.begin(), chat_feed_.end(),
+                       [now_ms](const QuickChatEntry& e) { return now_ms > e.received_at_ms + 20000u; }),
+        chat_feed_.end());
 
     // Drain any P2P_OK replies on the NAT-probed P2P socket
     if (p2p_sock_.is_open()) {

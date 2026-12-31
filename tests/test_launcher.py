@@ -443,6 +443,67 @@ class TestLauncherRomAndReady(unittest.TestCase):
             idx = cmd.index("--replay")
             self.assertEqual(cmd[idx + 1], "/tmp/match_01.xvsrep")
 
+    def test_lobby_server_quick_chat_and_spectator_fanout(self) -> None:
+        import json
+        import struct
+        import xmvsf_lobby_server as lobby_mod
+
+        class FakeSock:
+            def __init__(self) -> None:
+                self.sent: list[tuple[bytes, tuple[str, int]]] = []
+
+            def sendto(self, data: bytes, addr: tuple[str, int]) -> int:
+                self.sent.append((data, addr))
+                return len(data)
+
+        srv = lobby_mod.LobbyServer("127.0.0.1", 0, None, demo_bots=False)
+        fake = FakeSock()
+        srv.sock = fake  # type: ignore[assignment]
+
+        p1 = ("0000000000000001", "A" * 32, "VAGNAROK", "BR", ("10.0.0.1", 5001))
+        p2 = ("0000000000000002", "B" * 32, "KALLEW",   "BR", ("10.0.0.2", 5002))
+        sp = ("0000000000000003", "C" * 32, "WATCHER",  "JP", ("10.0.0.3", 5003))
+        for pid, tok, nick, cc, addr in (p1, p2, sp):
+            srv.handle_message({"t": "REG", "pid": pid, "tok": tok, "nick": nick, "cc": cc}, addr)
+        fake.sent.clear()
+
+        # Quick Chat broadcasts to all online players and rate-limits rapid repeats
+        srv.handle_message({"t": "CHAT", "pid": p1[0], "q": 0}, p1[4])
+        self.assertEqual(len(fake.sent), 3)
+        msg0 = json.loads(fake.sent[0][0].decode("utf-8"))
+        self.assertEqual(msg0["t"], "CHAT")
+        self.assertEqual(msg0["nick"], "VAGNAROK")
+        self.assertEqual(msg0["q"], 0)
+        fake.sent.clear()
+        srv.handle_message({"t": "CHAT", "pid": p1[0], "q": 1}, p1[4])
+        self.assertEqual(len(fake.sent), 0)  # Rate-limited!
+
+        # Start a match between P1 and P2, then P3 joins as Spectator
+        srv.handle_message({"t": "CHAL", "pid": p1[0], "target_pid": p2[0], "delay": 2}, p1[4])
+        srv.handle_message({"t": "ACC", "pid": p2[0], "from_pid": p1[0], "p2p_port": 6002}, p2[4])
+        mid = srv.online[p1[0]].match_id
+        self.assertGreater(mid, 0)
+        fake.sent.clear()
+
+        srv.handle_message({"t": "SPECTATE", "pid": sp[0], "target_pid": p1[0]}, sp[4])
+        self.assertEqual(len(fake.sent), 2)  # SPEC_START to spectator + SPEC_SYNC(need_snap=1) to host
+        spec_start = json.loads(fake.sent[0][0].decode("utf-8"))
+        host_sync = json.loads(fake.sent[1][0].decode("utf-8"))
+        self.assertEqual(spec_start["t"], "SPEC_START")
+        self.assertEqual(spec_start["mid"], mid)
+        self.assertEqual(host_sync["t"], "SPEC_SYNC")
+        self.assertEqual(host_sync["need_snap"], 1)
+        fake.sent.clear()
+
+        # Binary XVSP & XVSS fan-out from Host -> Spectator
+        xvsp = b"XVSP" + struct.pack(">IIB", mid, 0, 1) + b"\x01\x00\x02\x00"
+        xvss = b"XVSS" + struct.pack(">IIHHI", mid, 120, 0, 1, 100) + b"\xAA\xBB"
+        self.assertTrue(srv.handle_spectator_packet(xvsp, p1[4]))
+        self.assertTrue(srv.handle_spectator_packet(xvss, p1[4]))
+        self.assertEqual(len(fake.sent), 2)
+        self.assertEqual(fake.sent[0], (xvsp, sp[4]))
+        self.assertEqual(fake.sent[1], (xvss, sp[4]))
+
 
 if __name__ == "__main__":
     unittest.main()
