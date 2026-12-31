@@ -989,12 +989,13 @@ int main(int argc, char** argv) {
         };
         auto flush_active_replay_rec = [&]() {
             if (!replay_rec.is_recording()) return;
+            const u32 rec_frames = replay_rec.recorded_frames();
             const u32 crc = capture_state_now(frame).checksum_crc32;
             fs::path saved_p;
             if (replay_rec.finish_and_save(replays_dir, crc, net::kDefaultMaxAutoReplays, 120u, &saved_p)) {
                 std::printf("[Replay] Saved deterministic replay -> %s (%u frames)\n",
                             saved_p.string().c_str(),
-                            static_cast<unsigned>(replay_rec.data().header.total_frames));
+                            static_cast<unsigned>(rec_frames));
             }
         };
         auto exit_replay_mode = [&]() {
@@ -1224,6 +1225,16 @@ int main(int argc, char** argv) {
                                 replay_player.set_toast(ton ? "OVERLAY: HITBOX + FRAMEDATA ON" : "OVERLAY: OFF", 90);
                             } else if (sym == SDLK_v) {
                                 replay_player.toggle_hud_bar();
+                            } else if (sym == SDLK_F12) {
+                                const fs::path shot = assets_dir / ("frame_native_" + std::to_string(frame) + ".ppm");
+                                const fs::path meta = assets_dir / ("frame_native_" + std::to_string(frame) + ".json");
+                                if (hal::PpuRenderer::write_frame_ppm(shot, fb, logical_w, logical_h, live_pal, err)) {
+                                    (void)hal::PpuRenderer::write_frame_metadata_json(
+                                        meta, frame, logical_w, logical_h, bus, renderer.layer_mask(),
+                                        patch_sys.enabled_section_names(), patch_sys.config_hash(), err);
+                                    replay_player.set_toast("SHOT SAVED F" + std::to_string(frame), 90);
+                                    std::printf("[Screenshot] Saved %s + %s\n", shot.string().c_str(), meta.string().c_str());
+                                }
                             } else if (rmode == net::ReplayMode::Watch && sym == SDLK_LEFT) {
                                 (void)replay_player.rewind(restore_state_now);
                             } else if (rmode == net::ReplayMode::Watch && sym == SDLK_RIGHT) {
@@ -1730,11 +1741,19 @@ int main(int argc, char** argv) {
                             if (bus.read8(0xFFFCFFu) != 0u) bus.write8(0xFFFCFFu, 0u);
                             const bool stage_in_game = (bus.read8(0x00FF5100u) == 1u);
                             const u16 stage_pre_mode = bus.read16(0x00FF5104u);
-                            if (stage_in_game && rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 && stage_pre_mode != 0x0008u) {
+                            auto is_apocalypse_match = [&]() noexcept -> bool {
+                                return bus.read16(0x00FF4052u) == 0x0010u ||
+                                       bus.read16(0x00FF4452u) == 0x0010u ||
+                                       bus.read16(0x00FF4852u) == 0x0010u ||
+                                       bus.read16(0x00FF4C52u) == 0x0010u;
+                            };
+                            if (stage_in_game && rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 &&
+                                stage_pre_mode != 0x0008u && !is_apocalypse_match()) {
                                 bus.write8(0x00FF5113u, static_cast<u8>(rt_cfg.stage_select));
                             }
                             runner.step_frame();
-                            if (stage_in_game && rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 && stage_pre_mode != 0x0008u) {
+                            if (stage_in_game && rt_cfg.stage_select >= 0 && rt_cfg.stage_select <= 10 &&
+                                stage_pre_mode != 0x0008u && !is_apocalypse_match()) {
                                 bus.write8(0x00FF5113u, static_cast<u8>(rt_cfg.stage_select));
                             }
                             if (runner.ctx().mvc2_team_hyper_p2_mask != 0u) {
