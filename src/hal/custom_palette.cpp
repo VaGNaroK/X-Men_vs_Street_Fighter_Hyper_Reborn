@@ -115,10 +115,10 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
         {"VIOLET", { 38.0f, 0.78f, 0.96f}, {278.0f, 0.82f, 0.60f}},
         {"SILVER", { 38.0f, 0.78f, 0.96f}, {215.0f, 0.12f, 0.88f}},
     }},
-    // 0x08: Gambit
+    // 0x08: Gambit (lift NOIR coat/armor so folds & metallic highlights stay crisp)
     {{
         {"BROWN",  { 36.0f, 0.72f, 0.90f}, { 22.0f, 0.72f, 0.46f}},
-        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.44f}},
+        {"NOIR",   {220.0f, 0.14f, 0.56f}, {220.0f, 0.14f, 0.62f}},
         {"VIOLET", {278.0f, 0.72f, 0.62f}, {278.0f, 0.82f, 0.56f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.14f, 0.68f}},
     }},
@@ -136,10 +136,10 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
         {"VIOLET", {278.0f, 0.78f, 0.62f}, {278.0f, 0.85f, 0.48f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.14f, 0.68f}},
     }},
-    // 0x0E: Magneto
+    // 0x0E: Magneto (lift NOIR armor/cape for clean silhouette separation)
     {{
         {"BROWN",  { 38.0f, 0.78f, 0.94f}, { 22.0f, 0.72f, 0.46f}},
-        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.16f, 0.48f}},
+        {"NOIR",   {220.0f, 0.14f, 0.56f}, {220.0f, 0.16f, 0.64f}},
         {"VIOLET", {278.0f, 0.80f, 0.62f}, {278.0f, 0.70f, 0.76f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.14f, 0.62f}},
     }},
@@ -153,14 +153,14 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
     // 0x12: Ryu (Gi [8..12] ONLY — skin [1..5] and red headband/gloves [13..14] 100% original!)
     {{
         {"BROWN",  { 24.0f, 0.64f, 0.62f}, { 24.0f, 0.64f, 0.62f}},
-        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   {220.0f, 0.14f, 0.52f}, {220.0f, 0.14f, 0.52f}},
         {"VIOLET", {278.0f, 0.68f, 0.68f}, {278.0f, 0.68f, 0.68f}},
         {"SILVER", {215.0f, 0.12f, 0.82f}, {215.0f, 0.12f, 0.82f}},
     }},
     // 0x14: Ken (Gi [8..12] ONLY — skin [1..5] and blonde hair [13..14] 100% original!)
     {{
         {"BROWN",  { 22.0f, 0.72f, 0.56f}, { 22.0f, 0.72f, 0.56f}},
-        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   {220.0f, 0.14f, 0.56f}, {220.0f, 0.14f, 0.56f}},
         {"VIOLET", {278.0f, 0.78f, 0.62f}, {278.0f, 0.78f, 0.62f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}},
     }},
@@ -174,28 +174,28 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
     // 0x18: Dhalsim (Shorts [7..11] ONLY — skin [1..5] 100% original!)
     {{
         {"BROWN",  { 22.0f, 0.72f, 0.52f}, { 22.0f, 0.72f, 0.52f}},
-        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   {220.0f, 0.14f, 0.58f}, {220.0f, 0.14f, 0.58f}},
         {"VIOLET", {278.0f, 0.80f, 0.62f}, {278.0f, 0.80f, 0.62f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}},
     }},
     // 0x1A: Zangief (Trunks/boots [7..10] ONLY — skin [1..6] and gold belt [13..14] 100% original!)
     {{
         {"BROWN",  { 22.0f, 0.72f, 0.52f}, { 22.0f, 0.72f, 0.52f}},
-        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   {220.0f, 0.14f, 0.56f}, {220.0f, 0.14f, 0.56f}},
         {"VIOLET", {278.0f, 0.80f, 0.62f}, {278.0f, 0.80f, 0.62f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {215.0f, 0.12f, 0.88f}},
     }},
     // 0x1C: M. Bison (Uniform [1..5] + Armor [6..9] — skin [11..14] 100% original!)
     {{
         {"BROWN",  { 22.0f, 0.72f, 0.54f}, { 38.0f, 0.78f, 0.94f}},
-        {"NOIR",   {220.0f, 0.14f, 0.34f}, {215.0f, 0.12f, 0.82f}},
+        {"NOIR",   {220.0f, 0.14f, 0.56f}, {215.0f, 0.12f, 0.84f}},
         {"VIOLET", {278.0f, 0.80f, 0.62f}, {278.0f, 0.55f, 0.78f}},
         {"SILVER", {215.0f, 0.12f, 0.88f}, {220.0f, 0.14f, 0.42f}},
     }},
     // 0x1E: Akuma (Gi [8..12] ONLY — skin [1..5] and red hair [6..7] 100% original!)
     {{
         {"BROWN",  { 24.0f, 0.68f, 0.60f}, { 24.0f, 0.68f, 0.60f}},
-        {"NOIR",   {220.0f, 0.14f, 0.34f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   {220.0f, 0.14f, 0.56f}, {220.0f, 0.14f, 0.56f}},
         {"VIOLET", {278.0f, 0.78f, 0.66f}, {278.0f, 0.78f, 0.66f}},
         {"SILVER", {215.0f, 0.12f, 0.84f}, {215.0f, 0.12f, 0.84f}},
     }},
@@ -209,14 +209,14 @@ constexpr std::array<std::array<ThemeSpec, 4>, CustomPaletteSystem::kMaxCharSlot
     // 0x22: Cammy (Leotard [7..11] ONLY — skin [1..6], red beret [12], blonde hair [13..14] 100% original!)
     {{
         {"BROWN",  { 38.0f, 0.78f, 0.96f}, { 22.0f, 0.72f, 0.50f}},
-        {"NOIR",   { 38.0f, 0.78f, 0.96f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   { 38.0f, 0.78f, 0.96f}, {220.0f, 0.14f, 0.58f}},
         {"VIOLET", { 38.0f, 0.78f, 0.96f}, {278.0f, 0.80f, 0.62f}},
         {"SILVER", { 38.0f, 0.78f, 0.96f}, {215.0f, 0.12f, 0.88f}},
     }},
     // 0x24: Zero Chun-Li (Jumpsuit [6..12] ONLY — skin [1..5] and gold trim [13..14] 100% original!)
     {{
         {"BROWN",  { 38.0f, 0.82f, 0.98f}, { 22.0f, 0.72f, 0.48f}},
-        {"NOIR",   { 38.0f, 0.82f, 0.98f}, {220.0f, 0.14f, 0.34f}},
+        {"NOIR",   { 38.0f, 0.82f, 0.98f}, {220.0f, 0.14f, 0.58f}},
         {"VIOLET", { 38.0f, 0.82f, 0.98f}, {278.0f, 0.80f, 0.62f}},
         {"SILVER", { 38.0f, 0.82f, 0.98f}, {215.0f, 0.12f, 0.88f}},
     }},

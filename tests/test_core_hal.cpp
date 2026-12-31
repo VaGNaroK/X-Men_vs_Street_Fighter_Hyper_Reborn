@@ -5400,6 +5400,73 @@ int test_online_spectator_and_quick_chat() {
     return 0;
 }
 
+int test_visual_polish_and_3v3_quick_order() {
+    // 1. PPU 0xFDu VS screen suppression clears residual STAGE 02 portraits in pal 0..23 while preserving VS logo (pal 24+)
+    {
+        hal::MemoryBus bus;
+        hal::PpuRenderer renderer;
+        std::vector<u8> gfx(512u * 128u, 0x11u); // solid color 1 tiles
+        auto write_obj = [&](u32 idx, u16 x, u16 y, u16 code, u16 attr) {
+            const u32 a = 0x700000u + idx * 8u;
+            bus.write16(a + 0u, x);
+            bus.write16(a + 2u, y);
+            bus.write16(a + 4u, code);
+            bus.write16(a + 6u, attr);
+        };
+        write_obj(0u, 20u, 40u, 1u, 0x0002u);  // pal 2 (residual STAGE 02 portrait -> MUST be suppressed)
+        write_obj(1u, 60u, 40u, 1u, 0x0017u);  // pal 23 (residual map portrait -> MUST be suppressed)
+        write_obj(2u, 100u, 40u, 1u, 0x0018u); // pal 24 (VS logo -> MUST remain visible!)
+        write_obj(3u, 0u, 0x8000u, 0u, 0xFF00u);
+
+        std::vector<u16> fb(384u * 224u, 0x000Fu);
+        const std::array<hal::ObjSuppressRegion, 1> supp{{{ -256, -256, 640, 480, 0xFDu }}};
+        renderer.render_frame(bus, gfx, 384, 224, fb, supp);
+        CHECK(fb[44u * 384u + 24u] == 0x000Fu); // pal 2 suppressed!
+        CHECK(fb[44u * 384u + 64u] == 0x000Fu); // pal 23 suppressed!
+        CHECK(fb[44u * 384u + 104u] != 0x000Fu); // pal 24 VS logo preserved!
+    }
+
+    // 2. 3v3 VS Screen Quick Order Select (hold LT -> promotes 3rd fighter to Point on battle start)
+    {
+        hal::MemoryBus bus;
+        hal::Mvc2TeamSystem team;
+        team.set_mode(hal::TeamMode::Mvc2_3v3);
+
+        // Seed 3-member P1 team [Wolverine 0x00, Cyclops 0x02, Storm 0x04]
+        auto snap = team.capture();
+        snap.teams[0].pick3_stage = 3u;
+        snap.teams[0].members[0].char_id = 0x0000u; snap.teams[0].members[0].initialized = 1u;
+        snap.teams[0].members[1].char_id = 0x0002u; snap.teams[0].members[1].initialized = 1u;
+        snap.teams[0].members[2].char_id = 0x0004u; snap.teams[0].members[2].initialized = 1u;
+        team.restore(snap);
+
+        bus.write8(0x00FF5100u, 1u);       // in_game
+        bus.write8(0x00FF5101u, 0x01u);    // P1 active
+        bus.write16(0x00FF5104u, 0x0004u); // CharSelect / VS
+        bus.write16(0x00FF5144u, 2u);      // sub_phase = 2 (kAddrSelectSubPhase)
+        bus.write16(0x00FF5146u, 4u);      // loop_phase = 4 (kAddrSelectLoop, VS screen)
+        bus.write16(0x00FF4000u + 0x52u, 0x0000u);
+        bus.write16(0x00FF4800u + 0x52u, 0x0002u);
+        bus.write16(0x00FF4400u + 0x52u, 0x0012u);
+        bus.write16(0x00FF4C00u + 0x52u, 0x0014u);
+
+        // Hold LT (assist2) on VS screen -> selects Member #2 (Storm 0x04) as Point!
+        bus.input().p1.assist2 = true;
+        team.pre_frame(bus);
+        CHECK(team.team(0).vs_order_pick == 2u);
+
+        // Transition into Battle -> Storm (0x04) is promoted to Point (0xFF4052) automatically!
+        bus.input().p1.assist2 = false;
+        bus.write16(0x00FF5104u, 0x0008u);
+        bus.write8(0x00FF5000u, 0x08u);
+        team.pre_frame(bus);
+        CHECK(team.team(0).members[0].char_id == 0x0004u);
+        CHECK(bus.read16(0x00FF4000u + 0x52u) == 0x0004u);
+        CHECK(team.team(0).vs_order_pick == 0u);
+    }
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -5439,6 +5506,7 @@ int main() {
     if (test_deterministic_replay_takeover_and_tas() != 0) return 1;
     if (test_training_mode_2_0_lab() != 0) return 1;
     if (test_online_spectator_and_quick_chat() != 0) return 1;
+    if (test_visual_polish_and_3v3_quick_order() != 0) return 1;
     {
         // Guarded in-memory ROM data patch (e.g. Akuma LK Tatsumaki 0x0971C2: 0x10 -> 0x07)
         hal::MemoryBus b;

@@ -2194,6 +2194,24 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
             tm.members[2].assist_cooldown = 0u;
             tm.members[2].red_regen_tick  = 0u;
             tm.members[2].initialized     = 1u;
+
+            // Spec 028 (MvC2 Quick Order Select): if player held LB (1) or LT (2) on the 3v3 VS screen,
+            // swap that member into Point (slot 0) before the first battle frame!
+            if (tm.vs_order_pick == 1u || tm.vs_order_pick == 2u) {
+                const u8 pick = tm.vs_order_pick;
+                std::swap(tm.members[0], tm.members[pick]);
+                tm.members[0].role = static_cast<u8>(FighterRoleState::Point);
+                tm.members[1].role = static_cast<u8>(FighterRoleState::Inactive);
+                tm.members[2].role = static_cast<u8>(FighterRoleState::Inactive);
+                bus.write16(point_base + kOffCharId2, tm.members[0].char_id);
+                bus.write8(point_base + kOffAltColor, tm.members[0].alt_color);
+                bus.write16(mirror_addr_for(t, 0u), tm.members[0].char_id);
+                bus.write16(partner_base + kOffCharId2, tm.members[1].char_id);
+                bus.write8(partner_base + kOffAltColor, tm.members[1].alt_color);
+                bus.write16(mirror_addr_for(t, 1u), tm.members[1].char_id);
+                bus.write8(0x00FFFC65u, 0u); // Refresh native HUD fighter names immediately
+            }
+            tm.vs_order_pick = 0u;
         }
 
         tm.slot_member         = {0u, 1u};
@@ -2309,6 +2327,21 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
         } else if (sub_phase == 2u && loop_st >= 4u) {
             if (state_.vs_screen_frames < 255u) {
                 ++state_.vs_screen_frames;
+            }
+            // Spec 028 (MvC2 Quick Order Select): holding LB/LK picks Member #2 as Point,
+            // holding LT/MK picks Member #3 as Point during the 3v3 VS screen!
+            const u8 active_p = bus.read8(kAddrActivePlayers);
+            for (int t = 0; t < 2; ++t) {
+                if ((active_p & static_cast<u8>(1u << t)) == 0u) continue;
+                const auto& pinp = player_input_for(bus, t);
+                auto& tm = state_.teams[static_cast<std::size_t>(t)];
+                if (pinp.assist1 || pinp.lk) {
+                    tm.vs_order_pick = 1u;
+                } else if (pinp.assist2 || pinp.mk) {
+                    tm.vs_order_pick = 2u;
+                } else {
+                    tm.vs_order_pick = 0u;
+                }
             }
         } else {
             state_.vs_screen_frames = 0u;
@@ -4491,6 +4524,22 @@ void Mvc2TeamSystem::render_vs_3v3_overlay_rgba(
                               (8 - drift_in) - kSlotInwardPx[static_cast<std::size_t>(s)];
             draw_vs_portrait(members[static_cast<std::size_t>(s)], slide, kSlotY[static_cast<std::size_t>(s)], is_p1);
         }
+
+        // Spec 028: Highlight selected Point fighter ("1ST") when holding LB/LT on the VS screen
+        const u8 pick = state_.teams[static_cast<std::size_t>(t)].vs_order_pick;
+        if (pick == 1u || pick == 2u) {
+            const int bx = is_p1 ? (ox + 18) : (ox + kCps2NativeWidth - 46);
+            const int by = kSlotY[pick] + 22;
+            draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, bx, by, "1ST",
+                                   ArcadeTextPalette::GoldFire, 1, -1, 255u);
+        }
+    }
+
+    if (cur_frame >= kSlideTotalFrames && live_bright >= 6u) {
+        static constexpr const char* kHint = "LB/LT:ORDER";
+        const int hw = measure_xmvsf_arcade_text_w(kHint, 1);
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, (canvas_w - hw) / 2, canvas_h - 13,
+                               kHint, ArcadeTextPalette::ElectricCyan, 1, -1, 235u);
     }
 
     // Apply Capcom's live CRAM fade brightness uniformly across all 6 portraits

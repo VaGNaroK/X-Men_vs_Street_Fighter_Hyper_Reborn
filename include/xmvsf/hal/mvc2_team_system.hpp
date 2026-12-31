@@ -99,6 +99,7 @@ public:
         std::array<u16, 48> ext_cram_backup{}; // Saved stage OBJ palettes restored once Virtual Partner 2 + helpers exit
         u8  orphan_partner_frames = 0u;        // Watchdog for partner left active on-screen outside Assist/Hyper/Tag
         u8  point_hyper_paid = 0u;             // 1 while Point is mid-Hyper ($257 seen, $A0==0x2A) for discounted LB+LT cancel
+        u8  vs_order_pick = 0u;                // Spec 028: 0=default, 1=A1 starts Point, 2=A2 starts Point (hold LB/LT on VS screen)
         std::array<u8, 2> team_hyper_chord_buf{0u, 0u}; // 4-frame LB/LT chord tolerance buffer
     };
 
