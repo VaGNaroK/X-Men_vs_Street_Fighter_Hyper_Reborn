@@ -44,3 +44,7 @@
 1. Toda nova tag/release (`vX.Y.Z-alpha.N`, `vX.Y.Z-beta.N` ou `vX.Y.Z`) **DEVE** atualizar sincronizadamente `VERSION`, `CHANGELOG.md`, `README.md`, `README.en.md` e `tools/xmvsf_launcher.py` (`DEFAULT_VERSION`).
 2. Cada build de release **DEVE** possuir sua própria seção `## [vX.Y.Z-...]` em `CHANGELOG.md` listando de forma clara tudo o que foi **Adicionado**, **Melhorado** e **Corrigido** naquela build.
 3. O pipeline `.github/workflows/release.yml` extrai automaticamente a seção correspondente de `CHANGELOG.md` e a publica no corpo da **GitHub Release** de cada tag, garantindo rastreabilidade completa de mudanças para quem baixa o AppImage ou o Portable `.zip`.
+
+## Artigo IX — Documentação Local na Raiz do Projeto (Fora do Git)
+1. Sempre que o usuário solicitar a criação de um documento de acompanhamento, checklist, roadmap ou anotação local na **raiz do projeto** (ex.: `ROADMAP_MELHORIAS.md`, scripts locais, notas), esse arquivo **NUNCA** deve ser adicionado ao Git (`git add`) nem listado no `.gitignore` versionado.
+2. Todo arquivo local desse tipo criado na raiz **DEVE** ser excluído exclusivamente via `.git/info/exclude`, mantendo o repositório público limpo (`git status --short` vazio) sem alterar `.gitignore`.
