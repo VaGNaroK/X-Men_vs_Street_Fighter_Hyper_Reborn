@@ -739,10 +739,13 @@ void Mvc2TeamSystem::load_member_into_partner_slot(
     bus.write8(partner_base + kOffTeamSlotId, partner_220);
 
     // 4. Sync partner metadata on active Point & Capcom's 0xFF50B0..B6 team mirror table
-    //    so sub_010250 + sub_00FF98 automatically load THIS fighter on the next Tag-In / KO-swap!
+    //    so sub_010250 + sub_00FF98 automatically load THIS fighter on the next Tag-In / KO-swap,
+    //    and clear Capcom's HUD name latch (0xFFFC65 = 0) so sub_006B8E immediately redraws the
+    //    authentic Bar 1 & Bar 2 character names from 0xFF4000/4800/4400/4C00+$52!
     bus.write16(point_base + kOffPartnerChar, cid);
     bus.write16(partner_base + kOffPartnerChar, bus.read16(point_base + kOffCharId2));
     bus.write16(mirror_addr_for(t, partner_220), cid);
+    bus.write8(0x00FFFC65u, 0u);
 
     // 5. Upload character's 3 CRAM palettes into Partner's dedicated OBJ palette block
     const u32 cram_ptr = bus.read32(partner_base + kOffCramPalPtr);
@@ -2432,6 +2435,9 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
                 tm.members[tm.slot_member[1]].green_hp > 0u) {
                 tm.members[tm.slot_member[1]].role = static_cast<u8>(FighterRoleState::Inactive);
             }
+            // Clear Capcom's HUD name latch (0xFFFC65 = 0) so sub_006B8E redraws Bar 1 & Bar 2
+            // names to match the active Point & Partner 1 (eliminates duplicate names in 3v3!).
+            bus.write8(0x00FFFC65u, 0u);
         }
 
         // 1b. Track whether Point is currently executing a paid 1-bar Hyper ($257 != 0 seen while
