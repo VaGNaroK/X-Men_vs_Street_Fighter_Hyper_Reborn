@@ -56,6 +56,7 @@ public:
         u16 saved_anim_timer = 1u;///< Original $3E(A6) anim timer restored on roll finish
         u32 saved_hurt_74    = 0u;///< Original $74/$76 hurtboxes (zeroed during i-frames per sub_010FB4)
         u32 saved_hurt_78    = 0u;///< Original $78/$7A hurtboxes (zeroed during i-frames per sub_010FB4)
+        u8  saved_depth_49   = 0u;///< Original $49(A6) sprite sort bucket (set to 3=backmost during roll)
         u8  vfx_timer       = 0u; ///< Output-only visual flash/trail timer
         u8  vfx_guard       = 0u; ///< 1 if VFX should use golden Guard Cancel tint
         u16 vfx_x           = 0u; ///< World X at roll start/trail

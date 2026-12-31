@@ -46,6 +46,7 @@ constexpr u32 kOffAccY                        = 0x0020u; // long (16.16)
 constexpr u32 kOffCamLayer                    = 0x0030u; // byte: camera layer offset into 0x01E7EC
 constexpr u32 kOffAnimCur                     = 0x0034u; // long ($34: current anim frame ptr)
 constexpr u32 kOffAnimNext                    = 0x0038u; // long ($38: next anim frame ptr)
+constexpr u32 kOffSpriteDepth                 = 0x0049u; // byte ($49: Capcom sprite sort bucket; 3=backmost behind projectiles)
 constexpr u32 kOffAnimFlags                   = 0x003Cu; // word ($3C: frame flags)
 constexpr u32 kOffAnimTimer                   = 0x003Eu; // word ($3E: frames remaining on current keyframe)
 constexpr u32 kOffSpritePtr                   = 0x0040u; // long ($40: sprite pointer)
@@ -232,6 +233,11 @@ void RollSystem::apply_roll_frame_to_bus(
     const bool cross_through = (ps.frame >= 1u && ps.frame <= kTotalFrames);
     bus.write16(slot_base + kOffPushBox, cross_through ? 0u : 4u);
     bus.write8(slot_base + kOffNoPushTimer, cross_through ? 2u : 0u);
+    // Place rolling fighter in Capcom's backmost OBJ sort bucket ($49=3 -> sub_01DD82, lowest OBJ
+    // indices) so Hadoken/projectiles and the opponent draw cleanly IN FRONT of the rolling fighter!
+    if (cross_through) {
+        bus.write8(slot_base + kOffSpriteDepth, 3u);
+    }
 
     // 4. Advance horizontal world position from our authoritative ps.roll_x (immune to M68k
     //    snap/teleport spikes inside step_frame!) with smooth KOF deceleration & safe clamping.
@@ -369,6 +375,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
                     bus.write8(slot_base + kOffInvulnTimer, 0u);
                     bus.write32(slot_base + kOffHurtBox01, ps.saved_hurt_74);
                     bus.write32(slot_base + kOffHurtBox23, ps.saved_hurt_78);
+                    bus.write8(slot_base + kOffSpriteDepth, ps.saved_depth_49);
 
                     // Load authentic standing Idle animation (Bank 0x00, D1=0x00) so a roll
                     // started from Walking never resumes the Walk animation/velocity loop!
@@ -537,6 +544,7 @@ void RollSystem::pre_frame(MemoryBus& bus) noexcept {
         ps.saved_anim_timer = bus.read16(slot_base + kOffAnimTimer);
         ps.saved_hurt_74    = bus.read32(slot_base + kOffHurtBox01);
         ps.saved_hurt_78    = bus.read32(slot_base + kOffHurtBox23);
+        ps.saved_depth_49   = bus.read8(slot_base + kOffSpriteDepth);
 
         // Output-only KOF visual flash/trail VFX
         ps.vfx_timer = kVfxFrames;
@@ -583,6 +591,7 @@ void RollSystem::post_frame(MemoryBus& bus) noexcept {
         if (ps.frame >= 1u && ps.frame <= kTotalFrames) {
             bus.write16(slot_base + kOffPushBox, 0u);
             bus.write8(slot_base + kOffNoPushTimer, 2u);
+            bus.write8(slot_base + kOffSpriteDepth, 3u);
         }
         bus.write16(slot_base + kOffAttackBox0, 0u);
         bus.write16(slot_base + kOffAttackBox1, 0u);
