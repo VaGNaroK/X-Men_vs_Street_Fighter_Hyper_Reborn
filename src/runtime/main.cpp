@@ -1176,6 +1176,7 @@ int main(int argc, char** argv) {
                 bool key_block = false;
                 bool key_chat = false;
                 bool key_cancel = false;
+                bool key_delete = false;
                 int captured_scancode = 0;
 
                 SDL_Event ev{};
@@ -1206,6 +1207,7 @@ int main(int argc, char** argv) {
                             apply_and_save_cfg();
                         } else if (menu.is_open()) {
                             if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER || sym == SDLK_SPACE) key_confirm = true;
+                            else if (sym == SDLK_DELETE) key_delete = true;
                             else if (sym == SDLK_ESCAPE || sym == SDLK_BACKSPACE) key_cancel = true;
                         } else if (replay_player.is_active()) {
                             const auto rmode = replay_player.mode();
@@ -1440,7 +1442,7 @@ int main(int argc, char** argv) {
                         ? input_mgr.poll_pressed_control(menu.button_config_player())
                         : hal::PadControl::None;
                     const hal::MenuAction act = menu.update_menu_input(
-                        bus.input(), key_confirm, key_cancel, rt_cfg, captured, captured_scancode);
+                        bus.input(), key_confirm, key_cancel, rt_cfg, captured, captured_scancode, key_delete);
                     if (!was_capturing && menu.is_capturing_button()) {
                         input_mgr.begin_button_capture(menu.button_config_player());
                     }
@@ -1560,6 +1562,20 @@ int main(int argc, char** argv) {
                                 menu.set_toast("FAILED TO LOAD REPLAY");
                             }
                             break;
+                        case hal::MenuAction::DeleteReplay: {
+                            std::error_code del_ec;
+                            const fs::path del_p = menu.selected_replay_path();
+                            if (!del_p.empty() && fs::remove(del_p, del_ec)) {
+                                std::printf("[Replay] Deleted %s\n", del_p.string().c_str());
+                                refresh_menu_replays();
+                                menu.set_toast(rt_cfg.language == hal::UiLanguage::Portuguese
+                                    ? "REPLAY APAGADO" : "REPLAY DELETED");
+                            } else {
+                                menu.set_toast(rt_cfg.language == hal::UiLanguage::Portuguese
+                                    ? "ERRO AO APAGAR" : "DELETE FAILED");
+                            }
+                            break;
+                        }
                         case hal::MenuAction::StartTasMode:
                             if (netplay_sess.is_active()) {
                                 leave_online_match_to_arcade(net::monotonic_time_ms());

@@ -5167,6 +5167,38 @@ int test_deterministic_replay_takeover_and_tas() {
         std::vector<u8> rgba;
         pl.render_overlay_rgba(384, 224, rgba, true);
         CHECK(rgba.size() == 384u * 224u * 4u);
+
+        // 5. OverlayMenu REPLAYS / TAS 2-tap DeleteReplay confirmation
+        hal::OverlayMenu rmenu;
+        hal::RuntimeConfig rcfg{};
+        rmenu.set_replay_entries({hal::MenuReplayItem{tas_saved, "[TAS] RYU VS KEN", "3V3 00:03"}});
+        rmenu.open();
+        hal::InputState neutral{};
+        // Release latched edges
+        (void)rmenu.update_menu_input(neutral, false, false, rcfg);
+        // Navigate down 24 times to row 24 ("REPLAYS / TAS")
+        for (int s = 0; s < 24; ++s) {
+            hal::InputState dn{};
+            dn.p1.down = true;
+            (void)rmenu.update_menu_input(dn, false, false, rcfg);
+            (void)rmenu.update_menu_input(neutral, false, false, rcfg);
+        }
+        // Enter REPLAYS submenu, move to row 1 (saved TAS)
+        (void)rmenu.update_menu_input(neutral, true, false, rcfg);
+        (void)rmenu.update_menu_input(neutral, false, false, rcfg);
+        CHECK(rmenu.is_in_replay_menu());
+        {
+            hal::InputState dn{};
+            dn.p1.down = true;
+            (void)rmenu.update_menu_input(dn, false, false, rcfg);
+            (void)rmenu.update_menu_input(neutral, false, false, rcfg);
+        }
+        // 1st Delete press arms confirmation (does NOT delete yet)
+        CHECK(rmenu.update_menu_input(neutral, false, false, rcfg, hal::PadControl::None, 0, true) == hal::MenuAction::None);
+        (void)rmenu.update_menu_input(neutral, false, false, rcfg, hal::PadControl::None, 0, false);
+        // 2nd Delete press emits MenuAction::DeleteReplay with exact path!
+        CHECK(rmenu.update_menu_input(neutral, false, false, rcfg, hal::PadControl::None, 0, true) == hal::MenuAction::DeleteReplay);
+        CHECK(rmenu.selected_replay_path() == tas_saved);
     }
 
     fs::remove_all(tmp_dir, ec);

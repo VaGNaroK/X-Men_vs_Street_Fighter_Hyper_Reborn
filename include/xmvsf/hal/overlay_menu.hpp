@@ -93,6 +93,7 @@ enum class MenuAction : u8 {
     ResetGame,
     QuitGame,
     PlayReplay,
+    DeleteReplay,
     StartTasMode,
 };
 
@@ -150,7 +151,8 @@ public:
         bool key_cancel,
         RuntimeConfig& cfg,
         PadControl captured_ctrl = PadControl::None,
-        int captured_scancode = 0) noexcept;
+        int captured_scancode = 0,
+        bool key_delete = false) noexcept;
 
     [[nodiscard]] bool is_in_button_config() const noexcept { return open_ && in_btn_config_; }
     [[nodiscard]] bool is_capturing_button() const noexcept { return open_ && in_btn_config_ && capturing_ && !btn_is_keyboard_; }
@@ -164,8 +166,10 @@ public:
     }
     void set_replay_entries(std::vector<MenuReplayItem> entries) {
         replay_entries_ = std::move(entries);
-        replay_selected_ = 0;
-        replay_scroll_ = 0;
+        const int max_idx = static_cast<int>(replay_entries_.size()) + 1;
+        if (replay_selected_ > max_idx) replay_selected_ = max_idx;
+        if (replay_selected_ < 0) replay_selected_ = 0;
+        replay_delete_confirm_idx_ = -1;
     }
     void set_default_controls_keyboard(bool use_keyboard) noexcept {
         player_has_gamepad_[0] = !use_keyboard;
@@ -227,6 +231,7 @@ private:
     std::vector<std::string> patch_sections_;
     int replay_selected_ = 0;
     mutable int replay_scroll_ = 0;
+    int replay_delete_confirm_idx_ = -1;
     std::vector<MenuReplayItem> replay_entries_;
     std::filesystem::path selected_replay_path_;
     int capture_timeout_ = 0;
@@ -242,6 +247,7 @@ private:
     bool prev_right_ = false;
     bool prev_confirm_ = false;
     bool prev_cancel_ = false;
+    bool prev_delete_ = false;
     int repeat_timer_ = 0;
 
     mutable std::string toast_msg_;

@@ -763,12 +763,13 @@ void OverlayMenu::open() noexcept {
     in_btn_config_ = false;
     in_patch_menu_ = false;
     in_replay_menu_ = false;
+    replay_delete_confirm_idx_ = -1;
     capturing_ = false;
     capture_timeout_ = 0;
     hold_frames_ = 0;
     wait_start_release_ = true;
     prev_up_ = prev_down_ = prev_left_ = prev_right_ = true;
-    prev_confirm_ = prev_cancel_ = true;
+    prev_confirm_ = prev_cancel_ = prev_delete_ = true;
     repeat_timer_ = 0;
 }
 
@@ -777,6 +778,7 @@ void OverlayMenu::close() noexcept {
     in_btn_config_ = false;
     in_patch_menu_ = false;
     in_replay_menu_ = false;
+    replay_delete_confirm_idx_ = -1;
     capturing_ = false;
     capture_timeout_ = 0;
     hold_frames_ = 0;
@@ -1106,7 +1108,8 @@ MenuAction OverlayMenu::update_menu_input(
     bool key_cancel,
     RuntimeConfig& cfg,
     PadControl captured_ctrl,
-    int captured_scancode) noexcept {
+    int captured_scancode,
+    bool key_delete) noexcept {
     if (!open_) return MenuAction::None;
 
     const bool start_now = inp.p1.start || inp.p2.start;
@@ -1125,6 +1128,7 @@ MenuAction OverlayMenu::update_menu_input(
                          (!wait_start_release_ && start_now);
     // Gamepad B(MK) / Back(Coin) OR Keyboard ESC = Cancel/Resume
     const bool cancel  = key_cancel || inp.p1.mk || inp.p2.mk;
+    const bool del_now = key_delete || inp.p1.hp || inp.p2.hp;
 
     // Interactive Button / Key Capture mode ("PRESS BUTTON..." / "PRESS KEY...")
     if (in_btn_config_ && capturing_) {
@@ -1192,14 +1196,29 @@ MenuAction OverlayMenu::update_menu_input(
 
     MenuAction action = MenuAction::None;
     if (in_replay_menu_) {
-        const int total = static_cast<int>(replay_entries_.size()) + 2; // Start TAS + entries + BACK
+        const int n = static_cast<int>(replay_entries_.size());
+        const int total = n + 2; // Start TAS + entries + BACK
         if (edge(cancel, prev_cancel_)) {
             in_replay_menu_ = false;
+            replay_delete_confirm_idx_ = -1;
         } else if (move_up) {
             replay_selected_ = (replay_selected_ + total - 1) % total;
+            replay_delete_confirm_idx_ = -1;
         } else if (move_down) {
             replay_selected_ = (replay_selected_ + 1) % total;
+            replay_delete_confirm_idx_ = -1;
+        } else if (edge(del_now, prev_delete_) && replay_selected_ >= 1 && replay_selected_ <= n) {
+            const bool is_pt = (cfg.language == UiLanguage::Portuguese);
+            if (replay_delete_confirm_idx_ == replay_selected_) {
+                selected_replay_path_ = replay_entries_[static_cast<std::size_t>(replay_selected_ - 1)].path;
+                replay_delete_confirm_idx_ = -1;
+                action = MenuAction::DeleteReplay;
+            } else {
+                replay_delete_confirm_idx_ = replay_selected_;
+                set_toast(is_pt ? "APERTE DEL/HP NOVAMENTE P/ APAGAR" : "PRESS DEL/HP AGAIN TO DELETE", 180);
+            }
         } else if (edge(confirm, prev_confirm_)) {
+            replay_delete_confirm_idx_ = -1;
             action = activate_or_adjust_replay_menu(replay_selected_, 0);
         }
     } else if (in_patch_menu_) {
@@ -1256,6 +1275,7 @@ MenuAction OverlayMenu::update_menu_input(
     prev_right_ = right;
     prev_confirm_ = confirm;
     prev_cancel_ = cancel;
+    prev_delete_ = del_now;
     return action;
 }
 
@@ -1348,10 +1368,18 @@ void OverlayMenu::render_rgba(
             fill_rect(out_rgba, W, H, sb_x, thumb_y, 3, thumb_h, Color{96, 212, 255, 240});
         }
         fill_rect(out_rgba, W, H, px + 3, py + ph - 17, pw - 6, 14, Color{10, 16, 32, 235});
-        draw_text(out_rgba, W, H, px + 10, py + ph - 14,
-                  n == 0 ? (is_pt ? "NENHUM REPLAY SALVO AINDA" : "NO SAVED REPLAYS YET")
-                         : (is_pt ? "ENTER:ASSISTIR  ESC:VOLTAR" : "ENTER:WATCH  ESC:BACK"),
-                  Color{164, 186, 218, 255});
+        if (toast_timer_ > 0 && !toast_msg_.empty()) {
+            --toast_timer_;
+            const Color tc = (replay_delete_confirm_idx_ >= 0)
+                ? Color{255, 110, 90, 255}
+                : Color{110, 255, 148, 255};
+            draw_text(out_rgba, W, H, px + 10, py + ph - 14, toast_msg_, tc);
+        } else {
+            draw_text(out_rgba, W, H, px + 10, py + ph - 14,
+                      n == 0 ? (is_pt ? "NENHUM REPLAY SALVO AINDA" : "NO SAVED REPLAYS YET")
+                             : (is_pt ? "ENT:VER  DEL/HP:APAGAR  ESC:VOLTAR" : "ENT:WATCH  DEL/HP:DEL  ESC:BACK"),
+                      Color{164, 186, 218, 255});
+        }
         return;
     }
     if (in_patch_menu_) {
