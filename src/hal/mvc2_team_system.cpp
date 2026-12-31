@@ -2563,11 +2563,28 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
             tm.team_hyper_p2_cram_saved = 1u;
         }
 
+        // Keep Partner 1's Pal 0 (body, +0x00) cleanly stamped during Team Hyper so overlapping
+        // Super Flash / Hyper VFX tint writes never turn Partner 1's body purple/corrupt (leaving
+        // Pal 1 & Pal 2 untouched for dynamic beams like Cyclops Mega Optic Blast).
+        if (tm.team_hyper_active != 0u && tm.slot_member[1] < 3u) {
+            const u32 p1_cram = kAddrPartnerCram[static_cast<std::size_t>(t)];
+            const auto& p1m = tm.members[tm.slot_member[1]];
+            const u32 pal_base = (p1m.char_id <= 0x0024u && (p1m.char_id & 1u) == 0u)
+                ? bus.read32(kRomTblPalettes + static_cast<u32>(p1m.char_id) * 2u) : 0u;
+            if (pal_base != 0u && pal_base < 0x3F0000u) {
+                const u32 src_addr = pal_base + (p1m.alt_color != 0u ? 0x60u : 0u);
+                for (u32 i = 0u; i < 16u; ++i) {
+                    const u16 s0 = bus.read16(src_addr + i * 2u);
+                    bus.write16(p1_cram + i * 2u, static_cast<u16>(0xF000u | (s0 & 0x0FFFu)));
+                }
+            }
+        }
+
         // Keep Virtual Partner 2's Pal 0 (body, +0x00) and Pal 2 (helper e.g. Birdy, +0x40)
         // freshly stamped AFTER Capcom's step_frame so Super Flash / Hyper VFX writes to 0x914300/
-        // 0x914340/0x914360 never corrupt Partner 2 or Birdy. Always leave Pal 1 (+0x20) untouched
-        // after initial spawn so dynamic Hyper beams (Magneto Magnetic Shockwave, Cyclops Mega
-        // Optic Blast) animate with 100% authentic Capcom colors from Pillar #1 onward!
+        // 0x914340/0x914360 never corrupt Partner 2 or Birdy. For Sabretooth (0x0A), also refresh
+        // Pal 1 (+0x20, Birdy's gun & bullets) so her projectiles never turn black/cyan; leave
+        // Pal 1 untouched for dynamic beam Hypers (Magneto, Cyclops).
         if (tm.team_hyper_p2_cram_frames > 0u && tm.team_hyper_p2_member < 3u) {
             const u32 ext_cram = kAddrExtPartnerCram[static_cast<std::size_t>(t)];
             const auto& p2m = tm.members[tm.team_hyper_p2_member];
@@ -2578,6 +2595,10 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
                 for (u32 i = 0u; i < 16u; ++i) {
                     const u16 s0 = bus.read16(src_addr + i * 2u);
                     bus.write16(ext_cram + i * 2u, static_cast<u16>(0xF000u | (s0 & 0x0FFFu)));
+                    if (p2m.char_id == 0x000Au) { // Sabretooth: Birdy gun & bullet VFX palette
+                        const u16 s1 = bus.read16(src_addr + 0x20u + i * 2u);
+                        bus.write16(ext_cram + 0x20u + i * 2u, static_cast<u16>(0xF000u | (s1 & 0x0FFFu)));
+                    }
                     if (p2m.char_id != kCharRogue) {
                         const u16 s2 = bus.read16(src_addr + 0x40u + i * 2u);
                         bus.write16(ext_cram + 0x40u + i * 2u, static_cast<u16>(0xF000u | (s2 & 0x0FFFu)));
