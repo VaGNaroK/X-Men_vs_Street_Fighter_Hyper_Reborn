@@ -1712,7 +1712,8 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
             bus.write8(slot_base + kOffActionState, 0u);
             bus.write8(slot_base + kOffAirState, 4u);
             bus.write8(slot_base + kOffSpecialFlag, 0u);
-            bus.write8(slot_base + kOffInvuln, 2u);
+            bus.write8(slot_base + kOffInvuln, 0u);
+            bus.write8(slot_base + kOffVisible, 1u);
             bus.write16(slot_base + kOffHitbox60, 0u);
             bus.write16(slot_base + kOffHitbox3C, 0u);
             bus.write16(slot_base + kOffHitbox66, 0u);
@@ -1862,6 +1863,11 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
             }
         } else {
             tm.team_hyper_partner_frames = 0u;
+            // Freeze finished Hardware Partner 1 cleanly ($4=4, invuln=0, visible=1) so Capcom's
+            // invuln timer ($0106) never blinks/flickers the fighter while waiting to leap out!
+            bus.write16(partner_base + kOffSubState, 4u);
+            bus.write8(partner_base + kOffInvuln, 0u);
+            bus.write8(partner_base + kOffVisible, 1u);
             if (bus.read8(partner_base + kOffSpecialId) != 0u) {
                 bus.write8(partner_base + kOffSpecialId, 0u);
             }
@@ -1895,6 +1901,8 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
             }
         } else {
             bus.write16(ext_base + kOffSubState, 4u);
+            bus.write8(ext_base + kOffInvuln, 0u);
+            bus.write8(ext_base + kOffVisible, 1u);
             if (bus.read8(ext_base + kOffSpecialId) != 0u) {
                 bus.write8(ext_base + kOffSpecialId, 0u);
             }
@@ -1946,10 +1954,23 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
 
     if (tm.team_hyper_exit_timer > 0u) --tm.team_hyper_exit_timer;
 
-    // Once the Hyper Attack lifetime finishes, transition Partner 1 & Partner 2 into the
-    // MvC2 leap-out animation (Phase 3) instead of vanishing instantaneously!
+    // Once the Hyper Attack lifetime finishes — OR both assisting partners have already finished
+    // their Supers — transition Partner 1 & Partner 2 into the MvC2 leap-out animation (Phase 3)
+    // immediately so finished partners never linger/blink on stage!
+    const bool p1_still_attacking =
+        (bus.read8(partner_base + kOffActive) != 0u) &&
+        (bus.read8(partner_base + kOffActionState) == 0x2Au) &&
+        (bus.read16(partner_base + kOffSubState) == 2u);
+    const bool p2_still_attacking =
+        (tm.team_hyper_p2_active != 0u) &&
+        (bus.read8(ext_base + kOffActive) != 0u) &&
+        (bus.read8(ext_base + kOffActionState) == 0x2Au) &&
+        (bus.read16(ext_base + kOffSubState) == 2u);
+    const bool all_partners_finished =
+        (!p1_still_attacking && !p2_still_attacking &&
+         tm.team_hyper_exit_timer <= static_cast<u8>(kTeamHyperExitTimeout - 20u));
     const u8 hyper_lifetime_elapsed = static_cast<u8>(kTeamHyperExitTimeout - kTeamHyperVirtualExitFrames);
-    if (tm.team_hyper_exit_timer <= hyper_lifetime_elapsed) {
+    if (tm.team_hyper_exit_timer <= hyper_lifetime_elapsed || all_partners_finished) {
         const bool any_active = (bus.read8(partner_base + kOffActive) != 0u) ||
                                 (tm.team_hyper_p2_active != 0u && bus.read8(ext_base + kOffActive) != 0u);
         if (any_active) {
@@ -1962,7 +1983,8 @@ void Mvc2TeamSystem::update_team_hyper_post(MemoryBus& bus, int team_idx) noexce
                 bus.write8(slot_base + kOffAirState, 4u);
                 bus.write8(slot_base + kOffSpecialFlag, 0u);
                 bus.write8(slot_base + kOffSpecialId, 0u);
-                bus.write8(slot_base + kOffInvuln, 2u);
+                bus.write8(slot_base + kOffInvuln, 0u);
+                bus.write8(slot_base + kOffVisible, 1u);
                 bus.write16(slot_base + kOffHitbox60, 0u);
                 bus.write16(slot_base + kOffHitbox3C, 0u);
                 bus.write16(slot_base + kOffHitbox66, 0u);
