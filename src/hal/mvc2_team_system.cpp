@@ -1106,7 +1106,12 @@ void Mvc2TeamSystem::launch_team_hyper_combo(MemoryBus& bus, int team_idx, u8 ma
     const u32 opp_base     = kAddrPointBase[static_cast<std::size_t>(1 - t)];
 
     const u8 meter = bus.read8(point_base + kOffSuperLevel);
-    if (meter < 2u) return;
+    const bool in_paid_hyper =
+        (max_participants >= 3u) &&
+        (tm.point_hyper_paid != 0u) &&
+        (bus.read8(point_base + kOffActionState) == 0x2Au);
+    const u8 min_meter = in_paid_hyper ? 1u : 2u;
+    if (meter < min_meter) return;
     const int living = living_count(t);
     if (living < 2) return;
 
@@ -1120,8 +1125,18 @@ void Mvc2TeamSystem::launch_team_hyper_combo(MemoryBus& bus, int team_idx, u8 ma
         return;
     }
 
-    // 3 living members + 3 stocks + max_participants>=3 -> 3 fighters; otherwise 2 stocks -> 2 fighters.
-    const u8 participants = (max_participants >= 3u && living >= 3 && meter >= 3u) ? 3u : 2u;
+    // Standard launch: 3 living + 3 stocks -> 3 fighters (cost 3); else 2 stocks -> 2 fighters (cost 2).
+    // Mid-Hyper cancel (Option A): Point already paid 1 stock for its active Hyper, so 2 remaining
+    // stocks bring in BOTH partners (3 fighters on-screen, cost 2), and 1 stock brings in 1 partner (cost 1).
+    u8 participants = 2u;
+    u8 meter_cost = 2u;
+    if (in_paid_hyper) {
+        participants = (living >= 3 && meter >= 2u) ? 3u : 2u;
+        meter_cost = static_cast<u8>(participants - 1u);
+    } else {
+        participants = (max_participants >= 3u && living >= 3 && meter >= 3u) ? 3u : 2u;
+        meter_cost = participants;
+    }
     auto find_reserve = [&](u8 skip) -> u8 {
         for (u8 k = 0u; k < 3u; ++k) {
             const u8 idx = static_cast<u8>((tm.point_index + 1u + k) % 3u);
@@ -1137,7 +1152,8 @@ void Mvc2TeamSystem::launch_team_hyper_combo(MemoryBus& bus, int team_idx, u8 ma
 
     // Deduct every consumed stock up-front. Capcom's native sub_01140C drain is clamped at 0
     // (verified 0x0168B4..0x0168C4), so no double-charge or underflow can occur.
-    const u8 new_meter = static_cast<u8>(meter - participants);
+    const u8 new_meter = static_cast<u8>(meter - meter_cost);
+    tm.point_hyper_paid = 0u;
     bus.write8(point_base + kOffSuperLevel, new_meter);
     bus.write8(partner_base + kOffSuperLevel, new_meter);
 
@@ -2418,7 +2434,17 @@ void Mvc2TeamSystem::post_frame(MemoryBus& bus) noexcept {
             }
         }
 
-        // 1b. Promote Capcom's native Variable Combination (QCF + HP+HK -> $259 == 0x08) into our
+        // 1b. Track whether Point is currently executing a paid 1-bar Hyper ($257 != 0 seen while
+        //     $A0 == 0x2A) so pressing LB+LT mid-Hyper brings in both remaining partners for 2 bars.
+        if (tm.team_hyper_active == 0u) {
+            if (bus.read8(point_base + 0x0257u) != 0u) {
+                tm.point_hyper_paid = 1u;
+            } else if (bus.read8(point_base + kOffActionState) != 0x2Au) {
+                tm.point_hyper_paid = 0u;
+            }
+        }
+
+        // 1c. Promote Capcom's native Variable Combination (QCF + HP+HK -> $259 == 0x08) into our
         //     2-character Team Hyper ($259 = 0x00 for Point) BEFORE sub_011470 runs so ALL 19
         //     characters play their iconic Hyper startup animation & voice ("Let's go, bub!",
         //     "Messatsu!", "Mega Optic Blast!", etc.) + 44f 2-character orange bar + Partner jump-in!
