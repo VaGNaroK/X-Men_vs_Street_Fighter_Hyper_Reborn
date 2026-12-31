@@ -5,6 +5,31 @@ O projeto segue versionamento semântico em fase **Alpha** (`0.x.y-alpha.N`).
 
 ---
 
+## [v0.2.0-alpha.18] — 2026-12-31
+
+### Adicionado
+- **Cancelamento de Especial Triplo / Duplo no Meio de um Hyper Ativo (`include/xmvsf/hal/mvc2_team_system.hpp`, `src/hal/mvc2_team_system.cpp`):**
+  - Ao executar um Hyper normal de 1 barra (ex.: 3 barras → 2 barras restantes) e apertar **`LB + LT`** no meio do especial (`$257 != 0` rastreado em `point_hyper_paid`), o jogo reconhece a barra já paga pelo Point e usa as **2 barras restantes** para trazer **os 2 parceiros restantes** (3 lutadores na tela, 3 barras totais) ou a **1 barra restante** para trazer **1 parceiro** (2 lutadores na tela, 2 barras totais).
+
+### Corrigido
+- **HUD 3v3 — Barra 3 e Nomes Nativos da Capcom após Tag-In e KO (`src/hal/mvc2_team_system.cpp`):**
+  - A Barra 3 agora seleciona sempre o lutador fora dos 2 slots nativos (`slot_member[0]` e `slot_member[1]`), corrigindo a duplicação de personagem após Tag e garantindo que a Barra 3 fique imediatamente vazia/KO assim que o 1º lutador morre.
+  - Zerada a trava oficial de nomes da Capcom (`0x00FFFC65 = 0`) em toda troca de Tag-In ou promoção de KO para que `sub_006B8E` redesenhe os nomes autênticos das Barras 1 e 2 (`SABRETOOTH`, `AKUMA`, etc.), eliminando nomes duplicados com a Barra 3.
+  - Barra 3 agora também se oculta automaticamente durante o Super Freeze (`0x00FF500A != 0`), acompanhando o HUD nativo da Capcom.
+- **Paletas do Especial Triplo 3v3 (`src/hal/mvc2_team_system.cpp`):**
+  - Mantida limpa a Pal 0 do corpo do Partner 1 (`kAddrPartnerCram[t]`) durante Team Hyper (corrigindo o Cyclops ficando roxo/bugado no Mega Optic Blast) e atualizada a Pal 1 (`+0x20`) do Sabretooth no Partner 2 (corrigindo os tiros da Birdy ficando pretos/ciano).
+- **Profundidade de Sprite na Esquiva / Rolamento KOF (`include/xmvsf/hal/roll_system.hpp`, `src/hal/roll_system.cpp`):**
+  - Durante toda a rolagem (`1..kTotalFrames`), o lutador passa para a fila de profundidade de fundo da Capcom (`$49(A6) = 3` → `sub_01DD82`), rolando visualmente **por trás** de projéteis (Hadouken) e do oponente, restaurando o `$49(A6)` original ao finalizar.
+- **Segurança contra `OBJ_RAM_CORRUPT` e Atalhos de Debug Acidentais (`src/hal/air_dash.cpp`, `src/runtime/main.cpp`, `src/hal/overlay_menu.cpp`):**
+  - Bloqueado o disparo de Air Dash durante KO (`HP == 0`) ou queda de knockdown aéreo (`$A0 == 0x2E`), evitando corrupção de objetos/OBJ RAM em transições de KO e Tech Roll.
+  - Atalhos de debug de camadas/OBJ/tiles (`Shift+1..7/0`) agora só ficam ativos com `--debug-hotkeys`, impedindo desligar `Scroll3` acidentalmente durante o gameplay no teclado.
+  - Corrigido warning `-Wformat-truncation` no GCC 15.2 em `overlay_menu.cpp` (`patch_val[48]`).
+
+### Testes & Verificação
+- Build limpo com **0 warnings** no GCC 15.2, `ctest` **3/3 PASS** (com novo teste unitário garantindo que `HP == 0` bloqueia Air Dash) e determinismo GGPO Rollback **100.00% bit-exact** (`CRC-32 = 0xB6F324F5`).
+
+---
+
 ## [v0.2.0-alpha.17] — 2026-12-25
 
 ### Adicionado
