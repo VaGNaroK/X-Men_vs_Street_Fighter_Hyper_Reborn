@@ -2331,9 +2331,6 @@ def _launch_tk_fallback_gui() -> int:
 
     prepare_btn.configure(command=start_prepare_rom)
     play_btn.configure(command=start_game)
-    replay_btn.configure(command=pick_and_play_replay)
-    backup_btn.configure(command=manage_backup)
-    shortcut_btn.configure(command=create_app_shortcut)
     bug_btn.configure(command=open_bug_report)
 
     def start_update_check() -> None:
@@ -2364,11 +2361,6 @@ def _launch_tk_fallback_gui() -> int:
                     messagebox.showerror("Erro", str(payload))
                 elif kind == "update_available":
                     if isinstance(payload, UpdateInfo):
-                        update_btn.configure(
-                            text=f"Nova: {payload.tag}",
-                            command=lambda url=payload.html_url: webbrowser.open(url),
-                        )
-                        update_btn.pack(side="left", padx=(0, 8))
                         append_log(f"[Update] Nova versao disponivel no GitHub: {payload.tag} ({payload.html_url})")
                 elif kind == "bug_report_ready":
                     bug_btn.configure(state=tk.NORMAL, text="Reportar Bug (GitHub)")
