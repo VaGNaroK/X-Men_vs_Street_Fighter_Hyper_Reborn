@@ -531,6 +531,15 @@ bool load_runtime_config(const std::filesystem::path& path, RuntimeConfig& out) 
                 out.training_inputs = (v == "1" || v == "true");
             } else if (k == "training_framedata") {
                 out.training_framedata = (v == "1" || v == "true");
+            } else if (k == "training_guard") {
+                if (v == "always" || v == "1") out.training_guard = DummyGuardMode::Always;
+                else if (v == "after_hit" || v == "after1st" || v == "2") out.training_guard = DummyGuardMode::AfterFirstHit;
+                else out.training_guard = DummyGuardMode::Off;
+            } else if (k == "training_dummy_slot") {
+                if (v == "2" || v == "slot2") out.training_dummy_slot = DummySlotMode::Slot2;
+                else if (v == "3" || v == "slot3") out.training_dummy_slot = DummySlotMode::Slot3;
+                else if (v == "random" || v == "rnd" || v == "4") out.training_dummy_slot = DummySlotMode::Random;
+                else out.training_dummy_slot = DummySlotMode::Slot1;
             } else if (k == "team_mode") {
                 if (v == "3v3" || v == "mvc2" || v == "1") out.team_mode = TeamMode::Mvc2_3v3;
                 else out.team_mode = TeamMode::Arcade2v2;
@@ -652,6 +661,13 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                            : (cfg.air_dash_mode == AirDashMode::EightWay) ? "8way" : "off";
             const char* rm = (cfg.roll_mode == RollMode::Off) ? "off"
                            : (cfg.roll_mode == RollMode::Classic) ? "classic" : "kof";
+            const char* tg = (cfg.training_guard == DummyGuardMode::Always) ? "always"
+                           : (cfg.training_guard == DummyGuardMode::AfterFirstHit) ? "after_hit"
+                           : "off";
+            const char* ts = (cfg.training_dummy_slot == DummySlotMode::Slot2) ? "2"
+                           : (cfg.training_dummy_slot == DummySlotMode::Slot3) ? "3"
+                           : (cfg.training_dummy_slot == DummySlotMode::Random) ? "random"
+                           : "1";
             ofs << "# XMVSF Native Runtime User Settings\n"
                 << "language=" << ui_str(cfg.language).code << "\n"
                 << "filter=" << fl << "\n"
@@ -671,6 +687,8 @@ bool save_runtime_config(const std::filesystem::path& path, const RuntimeConfig&
                 << "training_hitboxes=" << (cfg.training_hitboxes ? 1 : 0) << "\n"
                 << "training_inputs=" << (cfg.training_inputs ? 1 : 0) << "\n"
                 << "training_framedata=" << (cfg.training_framedata ? 1 : 0) << "\n"
+                << "training_guard=" << tg << "\n"
+                << "training_dummy_slot=" << ts << "\n"
                 << "team_mode=" << tm << "\n"
                 << "air_dash_mode=" << ad << "\n"
                 << "roll_mode=" << rm << "\n"
@@ -933,33 +951,43 @@ MenuAction OverlayMenu::activate_or_adjust(int item, int dir, RuntimeConfig& cfg
             }
             return MenuAction::None;
 
-        case 25: // Save State
+        case 25: // Dummy Guard (Spec 026: Off / Always / After 1st Hit)
+            cfg.training_guard = static_cast<DummyGuardMode>(
+                step_mod(static_cast<int>(cfg.training_guard), (dir == 0 ? 1 : dir), 3));
+            return MenuAction::SettingsChanged;
+
+        case 26: // Dummy Slot (Spec 026: Slot 1 / Slot 2 / Slot 3 / Random)
+            cfg.training_dummy_slot = static_cast<DummySlotMode>(
+                step_mod(static_cast<int>(cfg.training_dummy_slot), (dir == 0 ? 1 : dir), 4));
+            return MenuAction::SettingsChanged;
+
+        case 27: // Save State
             if (dir == 0) return MenuAction::SaveState;
             return MenuAction::None;
 
-        case 26: // Load State
+        case 28: // Load State
             if (dir == 0) return MenuAction::LoadState;
             return MenuAction::None;
 
-        case 27: // Screenshot
+        case 29: // Screenshot
             if (dir == 0) return MenuAction::Screenshot;
             return MenuAction::None;
 
-        case 28: // CPS-2 Test Menu
+        case 30: // CPS-2 Test Menu
             if (dir == 0) {
                 close();
                 return MenuAction::EnterTestMenu;
             }
             return MenuAction::None;
 
-        case 29: // Reset Game
+        case 31: // Reset Game
             if (dir == 0) {
                 close();
                 return MenuAction::ResetGame;
             }
             return MenuAction::None;
 
-        case 30: // Quit
+        case 32: // Quit
             if (dir == 0) {
                 close();
                 return MenuAction::QuitGame;
@@ -1604,6 +1632,13 @@ void OverlayMenu::render_rgba(
 
     char rep_val[32]{};
     std::snprintf(rep_val, sizeof(rep_val), "[%zu SAVED]", replay_entries_.size());
+    const char* guard_str = (cfg.training_guard == DummyGuardMode::Always) ? "< ALWAYS >"
+                          : (cfg.training_guard == DummyGuardMode::AfterFirstHit) ? "< AFTER 1ST >"
+                          : "< OFF >";
+    const char* slot_str  = (cfg.training_dummy_slot == DummySlotMode::Slot2) ? "< SLOT 2 >"
+                          : (cfg.training_dummy_slot == DummySlotMode::Slot3) ? "< SLOT 3 >"
+                          : (cfg.training_dummy_slot == DummySlotMode::Random) ? "< RANDOM >"
+                          : "< SLOT 1 >";
 
     struct Row {
         const char* label;
@@ -1635,6 +1670,8 @@ void OverlayMenu::render_rgba(
         {stg_label,          stg_str},
         {"AUTO REPLAY",      cfg.auto_replay ? "< ON (50) >" : "< OFF >"},
         {"REPLAYS / TAS",    rep_val},
+        {"DUMMY GUARD",      guard_str},
+        {"DUMMY SLOT",       slot_str},
         {ls.m_save_state,    ls.v_capture},
         {ls.m_load_state,    load_val},
         {ls.m_screenshot,    ls.v_save_ppm},

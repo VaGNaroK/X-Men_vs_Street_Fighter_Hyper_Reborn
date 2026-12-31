@@ -280,8 +280,48 @@ void TrainingSystem::reset() noexcept {
     fd_p1_done_ = -1;
     fd_p2_done_ = -1;
     dummy_state_ = DummyState::Idle;
-    dummy_len_ = 0u;
+    dummy_lens_.fill(0u);
+    dummy_playing_slot_ = 0u;
+    dummy_loop_gap_ = 0u;
     dummy_pos_ = 0u;
+    slot_toast_timer_ = 0u;
+}
+
+std::size_t TrainingSystem::dummy_recorded_frames() const noexcept {
+    if (dummy_slot_mode_ == DummySlotMode::Random) {
+        std::size_t total = 0u;
+        for (std::size_t s = 0u; s < kDummySlotCount; ++s) total += dummy_lens_[s];
+        return total;
+    }
+    return dummy_lens_[static_cast<std::size_t>(dummy_slot_mode_)];
+}
+
+void TrainingSystem::set_dummy_slot_mode(DummySlotMode m) noexcept {
+    dummy_slot_mode_ = m;
+    if (m != DummySlotMode::Random) {
+        dummy_playing_slot_ = static_cast<u8>(m);
+    }
+    slot_toast_timer_ = 90u;
+}
+
+void TrainingSystem::cycle_dummy_slot_mode() noexcept {
+    const u8 next = static_cast<u8>((static_cast<u8>(dummy_slot_mode_) + 1u) % 4u);
+    set_dummy_slot_mode(static_cast<DummySlotMode>(next));
+}
+
+u8 TrainingSystem::pick_next_playback_slot() noexcept {
+    if (dummy_slot_mode_ != DummySlotMode::Random) {
+        const u8 s = static_cast<u8>(dummy_slot_mode_);
+        return (dummy_lens_[s] > 0u) ? s : 0xFFu;
+    }
+    std::array<u8, kDummySlotCount> avail{};
+    u8 count = 0u;
+    for (u8 s = 0u; s < static_cast<u8>(kDummySlotCount); ++s) {
+        if (dummy_lens_[s] > 0u) avail[count++] = s;
+    }
+    if (count == 0u) return 0xFFu;
+    state_.dummy_rng = state_.dummy_rng * 1664525u + 1013904223u;
+    return avail[(state_.dummy_rng >> 16u) % count];
 }
 
 void TrainingSystem::toggle_dummy_record() noexcept {
@@ -289,26 +329,122 @@ void TrainingSystem::toggle_dummy_record() noexcept {
     if (dummy_state_ == DummyState::Recording) {
         dummy_state_ = DummyState::Idle;
         dummy_pos_ = 0u;
+        dummy_loop_gap_ = 0u;
     } else {
-        dummy_state_ = DummyState::Recording;
-        dummy_len_ = 0u;
+        u8 target = 0u;
+        if (dummy_slot_mode_ != DummySlotMode::Random) {
+            target = static_cast<u8>(dummy_slot_mode_);
+        } else {
+            // In Random mode, pick the first empty slot (or Slot 1 if all are populated)
+            for (u8 s = 0u; s < static_cast<u8>(kDummySlotCount); ++s) {
+                if (dummy_lens_[s] == 0u) { target = s; break; }
+            }
+        }
+        dummy_playing_slot_ = target;
+        dummy_lens_[target] = 0u;
         dummy_pos_ = 0u;
+        dummy_loop_gap_ = 0u;
+        dummy_state_ = DummyState::Recording;
     }
 }
 
 void TrainingSystem::toggle_dummy_playback(bool loop) noexcept {
-    if (mode_ == TrainingMode::Off || dummy_len_ == 0u) return;
+    if (mode_ == TrainingMode::Off) return;
     if (dummy_state_ == DummyState::Idle) {
+        const u8 slot = pick_next_playback_slot();
+        if (slot == 0xFFu) return;
+        dummy_playing_slot_ = slot;
         dummy_state_ = loop ? DummyState::Looping : DummyState::Playing;
         dummy_pos_ = 0u;
+        dummy_loop_gap_ = 0u;
     } else {
         dummy_state_ = DummyState::Idle;
         dummy_pos_ = 0u;
+        dummy_loop_gap_ = 0u;
     }
 }
 
+bool TrainingSystem::reset_positions(MemoryBus& bus, TrainingResetPos pos) noexcept {
+    if (mode_ == TrainingMode::Off) return false;
+    const u16 game_mode      = bus.read16(kAddrGameMode);
+    const u8  round_state    = bus.read8(kAddrRoundState);
+    const u8  in_game        = bus.read8(kAddrInGame);
+    const bool fighters_live = (bus.read8(kAddrFighterBase[0]) != 0u && bus.read8(kAddrFighterBase[1]) != 0u);
+    if (game_mode != 0x0008u || round_state != 0x08u || in_game != 1u || !fighters_live) {
+        return false;
+    }
+
+    const u32 p1_base = kAddrFighterBase[static_cast<std::size_t>(ram::point_slot(0))];
+    const u32 p2_base = kAddrFighterBase[static_cast<std::size_t>(ram::point_slot(1))];
+    const i32 cx = static_cast<i32>(state_.arena_center_x);
+    const i32 gy = static_cast<i32>(state_.arena_ground_y);
+    const i32 left_wall  = std::max<i32>(0x0040, cx - 224);
+    const i32 right_wall = cx + 224;
+
+    i32 p1_x = cx - 64;
+    i32 p2_x = cx + 64;
+    u8 p1_flip = 1u; // facing right
+    u8 p2_flip = 0u; // facing left
+    u8 toast_kind = 1u;
+
+    if (pos == TrainingResetPos::LeftCorner) {
+        p2_x = left_wall + 24;
+        p1_x = left_wall + 96;
+        p1_flip = 0u; // P1 faces left toward cornered P2
+        p2_flip = 1u; // P2 faces right out of corner
+        toast_kind = 2u;
+    } else if (pos == TrainingResetPos::RightCorner) {
+        p2_x = right_wall - 24;
+        p1_x = right_wall - 96;
+        p1_flip = 1u; // P1 faces right toward cornered P2
+        p2_flip = 0u; // P2 faces left out of corner
+        toast_kind = 3u;
+    }
+
+    auto reset_fighter = [&](u32 fbase, i32 nx, u8 flip) noexcept {
+        bus.write16(fbase + kOffPosX, static_cast<u16>(static_cast<i16>(nx)));
+        bus.write16(fbase + kOffPosY, static_cast<u16>(static_cast<i16>(gy)));
+        const u8 old_flip = bus.read8(fbase + kOffSpriteFlip);
+        bus.write8(fbase + kOffSpriteFlip, static_cast<u8>((old_flip & 0xFEu) | (flip & 1u)));
+        // Clear velocity & hit/guard stun so reset feels crisp and instant
+        bus.write32(fbase + 0x0014u, 0u);
+        bus.write32(fbase + 0x0018u, 0u);
+        bus.write8(fbase + kOffHitstun, 0u);
+        bus.write8(fbase + kOffGuardFlag, 0u);
+    };
+    reset_fighter(p1_base, p1_x, p1_flip);
+    reset_fighter(p2_base, p2_x, p2_flip);
+
+    // Restore full HP for both teams (and 3v3 bench) + clear combo/guard counters
+    for (int team = 0; team < 2; ++team) {
+        set_fighter_full_hp(bus, ram::point_slot(team), team, true);
+        set_fighter_full_hp(bus, ram::partner_slot(team), team, false);
+        if (teams_ != nullptr) {
+            (void)teams_->refill_bench_hp(team);
+        }
+        if (mode_ == TrainingMode::Full) {
+            const u32 tb = kAddrFighterBase[static_cast<std::size_t>(team)];
+            bus.write8(tb + kOffSuperLevel, kMaxSuperStock);
+            bus.write16(tb + kOffSuperGauge, 0u);
+        }
+    }
+
+    state_.pre_hp = {kMaxHp, kMaxHp};
+    state_.pre_partner_hp = {kMaxHp, kMaxHp};
+    state_.idle_frames = {0u, 0u};
+    state_.idle_frames_partner = {0u, 0u};
+    state_.p2_combo_dmg = 0u;
+    state_.p2_last_combo_dmg = 0u;
+    state_.p2_last_hit_dmg = 0u;
+    state_.dmg_display_timer = 0u;
+    state_.guard_armed = 0u;
+    state_.reset_toast_kind = toast_kind;
+    state_.reset_toast_timer = 90u;
+    return true;
+}
+
 void TrainingSystem::apply_dummy_pre(MemoryBus& bus) noexcept {
-    if (mode_ == TrainingMode::Off || dummy_state_ == DummyState::Idle) return;
+    if (mode_ == TrainingMode::Off) return;
     const u16 game_mode   = bus.read16(kAddrGameMode);
     const u8  round_state = bus.read8(kAddrRoundState);
     const u8  in_game     = bus.read8(kAddrInGame);
@@ -316,9 +452,11 @@ void TrainingSystem::apply_dummy_pre(MemoryBus& bus) noexcept {
 
     dummy_applied_this_frame_ = true;
     if (dummy_state_ == DummyState::Recording) {
-        if (dummy_len_ < kDummyMaxFrames) {
+        auto& buf = dummy_slots_[dummy_playing_slot_];
+        auto& len = dummy_lens_[dummy_playing_slot_];
+        if (len < kDummyMaxFrames) {
             const PlayerInput rec = bus.input().p1;
-            dummy_buf_[dummy_len_++] = pack_dummy_input(rec);
+            buf[len++] = pack_dummy_input(rec);
             // Redirect P1 controls to P2 while recording so the player drives the dummy directly.
             bus.input().p2 = rec;
             bus.input().p1 = PlayerInput{};
@@ -326,21 +464,77 @@ void TrainingSystem::apply_dummy_pre(MemoryBus& bus) noexcept {
             dummy_state_ = DummyState::Idle;
             dummy_pos_ = 0u;
         }
-    } else if (dummy_state_ == DummyState::Playing || dummy_state_ == DummyState::Looping) {
-        if (dummy_len_ == 0u) {
+        return;
+    }
+
+    if (dummy_state_ == DummyState::Playing || dummy_state_ == DummyState::Looping) {
+        if (dummy_loop_gap_ > 0u) {
+            --dummy_loop_gap_;
+            bus.input().p2 = PlayerInput{};
+            return;
+        }
+        const std::size_t len = dummy_lens_[dummy_playing_slot_];
+        if (len == 0u) {
             dummy_state_ = DummyState::Idle;
             return;
         }
-        if (dummy_pos_ >= dummy_len_) {
+        if (dummy_pos_ >= len) {
             if (dummy_state_ == DummyState::Looping) {
                 dummy_pos_ = 0u;
+                if (dummy_slot_mode_ == DummySlotMode::Random) {
+                    const u8 next_s = pick_next_playback_slot();
+                    if (next_s == 0xFFu) {
+                        dummy_state_ = DummyState::Idle;
+                        return;
+                    }
+                    dummy_playing_slot_ = next_s;
+                    dummy_loop_gap_ = 20u; // Brief reaction window between random mix-up loops
+                    bus.input().p2 = PlayerInput{};
+                    return;
+                }
             } else {
                 dummy_state_ = DummyState::Idle;
                 dummy_pos_ = 0u;
                 return;
             }
         }
-        bus.input().p2 = unpack_dummy_input(dummy_buf_[dummy_pos_++]);
+        bus.input().p2 = unpack_dummy_input(dummy_slots_[dummy_playing_slot_][dummy_pos_++]);
+        return;
+    }
+
+    // Spec 026: Auto-Block (DummyGuardMode::Always / AfterFirstHit) when Dummy is Idle & P2 has no manual input
+    if (guard_mode_ != DummyGuardMode::Off && pack_dummy_input(bus.input().p2) == 0u) {
+        const u32 p1_base = kAddrFighterBase[static_cast<std::size_t>(ram::point_slot(0))];
+        const u32 p2_base = kAddrFighterBase[static_cast<std::size_t>(ram::point_slot(1))];
+        if (bus.read8(p1_base) != 0u && bus.read8(p2_base) != 0u) {
+            if (guard_mode_ == DummyGuardMode::AfterFirstHit) {
+                const bool p2_in_hitstun =
+                    (bus.read8(p2_base + kOffHitstun) != 0u) ||
+                    (bus.read16(p2_base + kOffHurtState) == 0x0008u) ||
+                    (bus.read16(p2_base + kOffHurtState) == 0x000Cu);
+                if (p2_in_hitstun) {
+                    state_.guard_armed = 1u;
+                }
+            }
+            const bool should_block =
+                (guard_mode_ == DummyGuardMode::Always) ||
+                (guard_mode_ == DummyGuardMode::AfterFirstHit && state_.guard_armed != 0u);
+            if (should_block) {
+                const i16 p1_x = static_cast<i16>(bus.read16(p1_base + kOffPosX));
+                const i16 p2_x = static_cast<i16>(bus.read16(p2_base + kOffPosX));
+                if (p1_x <= p2_x) {
+                    bus.input().p2.right = true; // Hold away (back) when P2 is on the right
+                } else {
+                    bus.input().p2.left = true;  // Hold away (back) when P2 is on the left
+                }
+                // Match crouching attacks (lows) automatically when P1 is crouching
+                const bool p1_crouching =
+                    (bus.read8(p1_base + kOffActionState) == 0x0Cu) || bus.input().p1.down;
+                if (p1_crouching) {
+                    bus.input().p2.down = true;
+                }
+            }
+        }
     }
 }
 
@@ -567,10 +761,25 @@ void TrainingSystem::pre_frame(MemoryBus& bus) noexcept {
         state_.p2_last_combo_dmg = 0u;
         state_.p2_last_hit_dmg = 0u;
         state_.dmg_display_timer = 0u;
+        state_.guard_armed = 0u;
+        state_.arena_captured = 0u;
         return;
     }
 
     state_.in_battle = 1u;
+    // Capture natural stage center & ground Y once at battle start for Quick Position Reset
+    if (state_.arena_captured == 0u) {
+        const u32 p1b = kAddrFighterBase[static_cast<std::size_t>(ram::point_slot(0))];
+        const u32 p2b = kAddrFighterBase[static_cast<std::size_t>(ram::point_slot(1))];
+        const i16 x1 = static_cast<i16>(bus.read16(p1b + kOffPosX));
+        const i16 x2 = static_cast<i16>(bus.read16(p2b + kOffPosX));
+        const i16 y1 = static_cast<i16>(bus.read16(p1b + kOffPosY));
+        if (x1 != 0 || x2 != 0) {
+            state_.arena_center_x = static_cast<i16>((static_cast<i32>(x1) + static_cast<i32>(x2)) / 2);
+            state_.arena_ground_y = y1;
+            state_.arena_captured = 1u;
+        }
+    }
     if (!dummy_applied_this_frame_) {
         apply_dummy_pre(bus);
     }
@@ -649,6 +858,12 @@ void TrainingSystem::post_frame(MemoryBus& bus) noexcept {
     if (state_.dmg_display_timer > 0u) {
         --state_.dmg_display_timer;
     }
+    if (state_.reset_toast_timer > 0u) {
+        --state_.reset_toast_timer;
+    }
+    if (slot_toast_timer_ > 0u) {
+        --slot_toast_timer_;
+    }
 
     for (int team = 0; team < 2; ++team) {
         const std::size_t ti = static_cast<std::size_t>(team);
@@ -708,9 +923,12 @@ void TrainingSystem::post_frame(MemoryBus& bus) noexcept {
                 ++state_.idle_frames[ti];
             }
             if (state_.idle_frames[ti] >= kRegenDelayFrames) {
-                if (team == 1 && state_.p2_combo_dmg > 0u) {
-                    state_.p2_last_combo_dmg = state_.p2_combo_dmg;
-                    state_.p2_combo_dmg = 0u;
+                if (team == 1) {
+                    if (state_.p2_combo_dmg > 0u) {
+                        state_.p2_last_combo_dmg = state_.p2_combo_dmg;
+                        state_.p2_combo_dmg = 0u;
+                    }
+                    state_.guard_armed = 0u; // Disarm AfterFirstHit guard once combo ends!
                 }
                 if (cur_hp < kMaxHp) {
                     const u16 next_hp = static_cast<u16>(std::min<u32>(kMaxHp, static_cast<u32>(cur_hp) + kRegenRatePerFrame));
@@ -846,20 +1064,25 @@ void TrainingSystem::render_overlay_rgba(
         }
     }
 
-    // 1b. P2 Dummy Record / Playback / Loop top-center indicator badge
+    // 1b. P2 Dummy Multi-Slot Record / Playback / Loop top-center indicator badge
     if (dummy_state_ != DummyState::Idle) {
-        char dbuf[32]{};
+        char dbuf[40]{};
+        const std::size_t active_len = dummy_lens_[dummy_playing_slot_];
         const unsigned cur_tenths = static_cast<unsigned>(
-            ((dummy_state_ == DummyState::Recording ? dummy_len_ : dummy_pos_) * 10u) / 60u);
-        const unsigned tot_tenths = static_cast<unsigned>((dummy_len_ * 10u) / 60u);
+            ((dummy_state_ == DummyState::Recording ? active_len : dummy_pos_) * 10u) / 60u);
+        const unsigned tot_tenths = static_cast<unsigned>((active_len * 10u) / 60u);
+        const unsigned snum = static_cast<unsigned>(dummy_playing_slot_) + 1u;
         if (dummy_state_ == DummyState::Recording) {
-            std::snprintf(dbuf, sizeof(dbuf), "REC P2 %u.%uS", cur_tenths / 10u, cur_tenths % 10u);
+            std::snprintf(dbuf, sizeof(dbuf), "REC S%u %u.%uS", snum, cur_tenths / 10u, cur_tenths % 10u);
+        } else if (dummy_slot_mode_ == DummySlotMode::Random) {
+            std::snprintf(dbuf, sizeof(dbuf), "RND S%u %u.%u/%u.%uS",
+                          snum, cur_tenths / 10u, cur_tenths % 10u, tot_tenths / 10u, tot_tenths % 10u);
         } else if (dummy_state_ == DummyState::Looping) {
-            std::snprintf(dbuf, sizeof(dbuf), "LOOP %u.%u/%u.%uS",
-                          cur_tenths / 10u, cur_tenths % 10u, tot_tenths / 10u, tot_tenths % 10u);
+            std::snprintf(dbuf, sizeof(dbuf), "LOOP S%u %u.%u/%u.%uS",
+                          snum, cur_tenths / 10u, cur_tenths % 10u, tot_tenths / 10u, tot_tenths % 10u);
         } else {
-            std::snprintf(dbuf, sizeof(dbuf), "PLAY %u.%u/%u.%uS",
-                          cur_tenths / 10u, cur_tenths % 10u, tot_tenths / 10u, tot_tenths % 10u);
+            std::snprintf(dbuf, sizeof(dbuf), "PLAY S%u %u.%u/%u.%uS",
+                          snum, cur_tenths / 10u, cur_tenths % 10u, tot_tenths / 10u, tot_tenths % 10u);
         }
         const std::string dtxt(dbuf);
         const int dw = static_cast<int>(dtxt.size()) * 6 + 10;
@@ -871,6 +1094,40 @@ void TrainingSystem::render_overlay_rgba(
         fill_rect(out_rgba, canvas_w, canvas_h, dx, dy, dw, 11, Col4{18, 12, 24, 215});
         stroke_rect(out_rgba, canvas_w, canvas_h, dx, dy, dw, 11, dcol);
         draw_str5(out_rgba, canvas_w, canvas_h, dx + 5, dy + 2, dtxt, dcol);
+    } else if (slot_toast_timer_ > 0u) {
+        const char* stxt = (dummy_slot_mode_ == DummySlotMode::Random) ? "DUMMY: RANDOM"
+                         : (dummy_slot_mode_ == DummySlotMode::Slot2)  ? "DUMMY: SLOT 2"
+                         : (dummy_slot_mode_ == DummySlotMode::Slot3)  ? "DUMMY: SLOT 3"
+                                                                       : "DUMMY: SLOT 1";
+        const int dw = static_cast<int>(std::string_view(stxt).size()) * 6 + 10;
+        const int dx = (canvas_w - dw) / 2;
+        const int dy = 48;
+        fill_rect(out_rgba, canvas_w, canvas_h, dx, dy, dw, 11, Col4{12, 22, 42, 215});
+        stroke_rect(out_rgba, canvas_w, canvas_h, dx, dy, dw, 11, Col4{255, 224, 96, 255});
+        draw_str5(out_rgba, canvas_w, canvas_h, dx + 5, dy + 2, stxt, Col4{255, 232, 120, 255});
+    } else if (guard_mode_ != DummyGuardMode::Off) {
+        const char* gtxt = (guard_mode_ == DummyGuardMode::Always) ? "GUARD: ALWAYS"
+                         : (state_.guard_armed != 0u ? "GUARD: BLOCK!" : "GUARD: 1ST HIT");
+        const Col4 gcol = (state_.guard_armed != 0u || guard_mode_ == DummyGuardMode::Always)
+            ? Col4{110, 240, 255, 255}
+            : Col4{200, 220, 245, 230};
+        const int gw = static_cast<int>(std::string_view(gtxt).size()) * 6 + 8;
+        const int gx = canvas_w - gw - 6;
+        const int gy = canvas_h - 14;
+        fill_rect(out_rgba, canvas_w, canvas_h, gx, gy, gw, 11, Col4{10, 18, 36, 195});
+        stroke_rect(out_rgba, canvas_w, canvas_h, gx, gy, gw, 11, gcol);
+        draw_str5(out_rgba, canvas_w, canvas_h, gx + 4, gy + 2, gtxt, gcol);
+    }
+
+    // 1c. Quick Position Reset callout (Spec 022 Arcade Typography)
+    if (state_.reset_toast_timer > 0u && state_.reset_toast_kind >= 1u && state_.reset_toast_kind <= 3u) {
+        const char* rtxt = (state_.reset_toast_kind == 2u) ? "RESET: LEFT"
+                         : (state_.reset_toast_kind == 3u) ? "RESET: RIGHT"
+                                                           : "RESET: CENTER";
+        const int tw = measure_xmvsf_arcade_text_w(rtxt, 1);
+        const int tx = (canvas_w - tw) / 2;
+        draw_xmvsf_arcade_text(out_rgba, canvas_w, canvas_h, tx, 64, rtxt,
+                               ArcadeTextPalette::ElectricCyan, 1, -1, 255u);
     }
 
     // 2. Live Frame Data bar right above the bottom-center Training badge

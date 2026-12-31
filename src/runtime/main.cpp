@@ -725,6 +725,8 @@ int main(int argc, char** argv) {
         training_sys.set_show_hitboxes(rt_cfg.training_hitboxes);
         training_sys.set_show_input_history(rt_cfg.training_inputs);
         training_sys.set_show_frame_data(rt_cfg.training_framedata);
+        training_sys.set_guard_mode(rt_cfg.training_guard);
+        training_sys.set_dummy_slot_mode(rt_cfg.training_dummy_slot);
         hal::Mvc2TeamSystem mvc2_team;
         mvc2_team.set_mode(rt_cfg.team_mode);
         // 3v3 synergy: Training Mode must protect all 3 team members and report Assist damage.
@@ -811,6 +813,8 @@ int main(int argc, char** argv) {
             training_sys.set_show_hitboxes(rt_cfg.training_hitboxes);
             training_sys.set_show_input_history(rt_cfg.training_inputs);
             training_sys.set_show_frame_data(rt_cfg.training_framedata);
+            training_sys.set_guard_mode(rt_cfg.training_guard);
+            training_sys.set_dummy_slot_mode(rt_cfg.training_dummy_slot);
             mvc2_team.set_mode(rt_cfg.team_mode);
             patch_sys.sync_enabled_sections(rt_cfg.enabled_patch_sections);
             (void)hal::save_runtime_config(config_path, rt_cfg);
@@ -896,6 +900,7 @@ int main(int argc, char** argv) {
         net::OnlineOverlay online_ui;
         bool prev_lobby_up = false, prev_lobby_down = false, prev_lobby_confirm = false, prev_lobby_block = false, prev_lobby_cancel = false;
         bool prev_chal_accept = false, prev_chal_decline = false;
+        bool prev_train_coin_reset = false;
         bool had_incoming_chal = false;
         int netplay_ended_frames = 0;
 
@@ -1015,6 +1020,8 @@ int main(int argc, char** argv) {
                 training_sys.set_show_hitboxes(rt_cfg.training_hitboxes);
                 training_sys.set_show_input_history(rt_cfg.training_inputs);
                 training_sys.set_show_frame_data(rt_cfg.training_framedata);
+                training_sys.set_guard_mode(rt_cfg.training_guard);
+                training_sys.set_dummy_slot_mode(rt_cfg.training_dummy_slot);
             }
             if (audio_active) audio_sys.set_sdl_paused(false);
             local_battle_was_active = false;
@@ -1265,9 +1272,21 @@ int main(int argc, char** argv) {
                                 rt_cfg.filter_mode = video.cycle_filter_mode();
                                 (void)hal::save_runtime_config(config_path, rt_cfg);
                             } else if (sym == SDLK_F9 && training_sys.is_enabled()) {
-                                training_sys.toggle_dummy_record();
+                                if ((ev.key.keysym.mod & KMOD_SHIFT) != 0) {
+                                    training_sys.cycle_dummy_slot_mode();
+                                    rt_cfg.training_dummy_slot = training_sys.dummy_slot_mode();
+                                    (void)hal::save_runtime_config(config_path, rt_cfg);
+                                } else {
+                                    training_sys.toggle_dummy_record();
+                                }
                             } else if (sym == SDLK_F10 && training_sys.is_enabled()) {
                                 training_sys.toggle_dummy_playback(true);
+                            } else if (sym == SDLK_BACKSPACE && training_sys.is_enabled() &&
+                                       !netplay_sess.is_active()) {
+                                const auto rpos = bus.input().p1.left ? hal::TrainingResetPos::LeftCorner
+                                                : bus.input().p1.right ? hal::TrainingResetPos::RightCorner
+                                                                       : hal::TrainingResetPos::Center;
+                                (void)training_sys.reset_positions(bus, rpos);
                             } else if (sym == SDLK_F5) {
                                 saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette);
                                 std::printf("[FullSave] Captured frame %llu (CRC=0x%08X, %zu KB)\n",
@@ -1664,6 +1683,27 @@ int main(int argc, char** argv) {
                         if (audio_active) audio_sys.set_sdl_paused(true);
                     } else if (!online_ui.is_lobby_open()) {
                         const auto t_step0 = std::chrono::steady_clock::now();
+                        // Spec 026 (Training 2.0): P1 Coin/Select quick position reset (Center / Left / Right)
+                        if (training_sys.is_enabled() && !netplay_sess.is_active() && !replay_player.is_active() &&
+                            !lobby_client.incoming_challenge().has_value()) {
+                            const bool in_live_fight =
+                                (bus.read8(0x00FF5100u) == 1u &&
+                                 bus.read16(0x00FF5104u) == 0x0008u &&
+                                 bus.read8(0x00FF5000u) == 0x08u);
+                            const bool coin_now = bus.input().p1.coin;
+                            if (in_live_fight && coin_now && !prev_train_coin_reset) {
+                                const auto rpos = bus.input().p1.left ? hal::TrainingResetPos::LeftCorner
+                                                : bus.input().p1.right ? hal::TrainingResetPos::RightCorner
+                                                                       : hal::TrainingResetPos::Center;
+                                (void)training_sys.reset_positions(bus, rpos);
+                            }
+                            if (in_live_fight && coin_now) {
+                                bus.input().p1.coin = false; // Suppress credit chime during Training reset
+                            }
+                            prev_train_coin_reset = coin_now;
+                        } else {
+                            prev_train_coin_reset = false;
+                        }
                         const u16 raw_p1 = net::pack_player_input(bus.input().p1);
                         const u16 raw_p2 = net::pack_player_input(bus.input().p2);
 

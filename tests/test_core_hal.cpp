@@ -5172,6 +5172,139 @@ int test_deterministic_replay_takeover_and_tas() {
     return 0;
 }
 
+int test_training_mode_2_0_lab() {
+    hal::MemoryBus bus;
+    hal::TrainingSystem tr;
+    tr.set_mode(hal::TrainingMode::Full);
+
+    // Seed active battle RAM
+    bus.write8(0x00FF5100u, 1u);      // in_game = 1
+    bus.write8(0x00FF5101u, 0x03u);   // P1 + P2 active
+    bus.write16(0x00FF5104u, 0x0008u);// Battle mode
+    bus.write8(0x00FF5000u, 0x08u);   // Round active
+    bus.write8(0x00FF4000u, 1u);      // P1 live
+    bus.write8(0x00FF4400u, 1u);      // P2 live
+    bus.write16(0x00FF4000u + 0x000Cu, 0x01C0u); // P1 PosX = 448
+    bus.write16(0x00FF4400u + 0x000Cu, 0x0240u); // P2 PosX = 576 -> center = 512 (0x0200)
+    bus.write16(0x00FF4000u + 0x0010u, 0x0028u); // Ground Y = 40
+    bus.write16(0x00FF4400u + 0x0010u, 0x0028u);
+    bus.write16(0x00FF4000u + 0x0210u, 144u);
+    bus.write16(0x00FF4400u + 0x0210u, 144u);
+
+    // Run 1 pre_frame so arena_center_x / arena_ground_y are captured
+    tr.pre_frame(bus);
+
+    // 1. Quick Position Reset: LeftCorner / RightCorner / Center
+    bus.write16(0x00FF4400u + 0x0210u, 80u); // Simulate P2 damage
+    CHECK(tr.reset_positions(bus, hal::TrainingResetPos::LeftCorner));
+    const i16 p1_lc = static_cast<i16>(bus.read16(0x00FF4000u + 0x000Cu));
+    const i16 p2_lc = static_cast<i16>(bus.read16(0x00FF4400u + 0x000Cu));
+    CHECK(p2_lc < p1_lc); // P2 cornered on the left wall, P1 pressing from right
+    CHECK((bus.read8(0x00FF4000u + 0x004Bu) & 1u) == 0u); // P1 faces left
+    CHECK((bus.read8(0x00FF4400u + 0x004Bu) & 1u) == 1u); // P2 faces right
+    CHECK(bus.read16(0x00FF4400u + 0x0210u) == 144u);     // HP restored to 100%
+
+    CHECK(tr.reset_positions(bus, hal::TrainingResetPos::RightCorner));
+    const i16 p1_rc = static_cast<i16>(bus.read16(0x00FF4000u + 0x000Cu));
+    const i16 p2_rc = static_cast<i16>(bus.read16(0x00FF4400u + 0x000Cu));
+    CHECK(p1_rc < p2_rc && p2_rc > 0x0200); // P2 cornered on the right wall
+    CHECK((bus.read8(0x00FF4000u + 0x004Bu) & 1u) == 1u); // P1 faces right
+    CHECK((bus.read8(0x00FF4400u + 0x004Bu) & 1u) == 0u); // P2 faces left
+
+    CHECK(tr.reset_positions(bus, hal::TrainingResetPos::Center));
+    CHECK(static_cast<i16>(bus.read16(0x00FF4000u + 0x000Cu)) == 0x0200 - 64);
+    CHECK(static_cast<i16>(bus.read16(0x00FF4400u + 0x000Cu)) == 0x0200 + 64);
+
+    // 2. Auto-Block: Always & AfterFirstHit
+    tr.set_guard_mode(hal::DummyGuardMode::Always);
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p2 = hal::PlayerInput{};
+    tr.apply_dummy_pre(bus);
+    CHECK(bus.input().p2.right && !bus.input().p2.left && !bus.input().p2.down);
+
+    // Crouching P1 triggers crouch guard (Down + Back)
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p1.down = true;
+    bus.input().p2 = hal::PlayerInput{};
+    tr.apply_dummy_pre(bus);
+    CHECK(bus.input().p2.right && bus.input().p2.down);
+
+    // AfterFirstHit: does NOT block before hitstun, arms on hitstun, disarms after 45 idle frames
+    tr.set_guard_mode(hal::DummyGuardMode::AfterFirstHit);
+    CHECK(!tr.is_guard_armed());
+    bus.input().p1 = hal::PlayerInput{};
+    bus.input().p2 = hal::PlayerInput{};
+    bus.write8(0x00FF4400u + 0x00D5u, 0u); // Not in hitstun
+    tr.apply_dummy_pre(bus);
+    CHECK(!bus.input().p2.right && !bus.input().p2.left); // Takes 1st hit!
+
+    bus.write8(0x00FF4400u + 0x00D5u, 12u); // P2 enters hitstun!
+    bus.input().p2 = hal::PlayerInput{};
+    tr.apply_dummy_pre(bus);
+    CHECK(tr.is_guard_armed());
+    CHECK(bus.input().p2.right); // Immediately blocks any gap!
+
+    // Leave hitstun for 45 frames -> guard auto-disarms for next combo attempt
+    bus.write8(0x00FF4400u + 0x00D5u, 0u);
+    for (int f = 0; f < 46; ++f) {
+        bus.input().p2 = hal::PlayerInput{};
+        tr.pre_frame(bus);
+        tr.post_frame(bus);
+    }
+    CHECK(!tr.is_guard_armed());
+
+    // 3. Multi-Slot Dummy (Slot 1 / 2 / 3) + Random Mix-up Playback
+    tr.set_guard_mode(hal::DummyGuardMode::Off);
+    // Record 2 frames in Slot 1 (LP)
+    tr.set_dummy_slot_mode(hal::DummySlotMode::Slot1);
+    tr.toggle_dummy_record();
+    for (int f = 0; f < 2; ++f) {
+        bus.input().p1 = hal::PlayerInput{};
+        bus.input().p1.lp = true;
+        tr.apply_dummy_pre(bus);
+    }
+    tr.toggle_dummy_record();
+    CHECK(tr.dummy_recorded_frames(0u) == 2u);
+
+    // Record 2 frames in Slot 2 (HK)
+    tr.set_dummy_slot_mode(hal::DummySlotMode::Slot2);
+    tr.toggle_dummy_record();
+    for (int f = 0; f < 2; ++f) {
+        bus.input().p1 = hal::PlayerInput{};
+        bus.input().p1.hk = true;
+        tr.apply_dummy_pre(bus);
+    }
+    tr.toggle_dummy_record();
+    CHECK(tr.dummy_recorded_frames(1u) == 2u);
+    CHECK(tr.dummy_recorded_frames(2u) == 0u); // Slot 3 stays empty
+
+    // Playback in Random mode must ONLY select populated slots (0 or 1), never empty Slot 2!
+    tr.set_dummy_slot_mode(hal::DummySlotMode::Random);
+    tr.toggle_dummy_playback(true);
+    CHECK(tr.dummy_state() == hal::TrainingSystem::DummyState::Looping);
+    for (int f = 0; f < 80; ++f) {
+        bus.input().p2 = hal::PlayerInput{};
+        tr.apply_dummy_pre(bus);
+        CHECK(tr.dummy_playing_slot() == 0u || tr.dummy_playing_slot() == 1u);
+    }
+    tr.stop_dummy();
+
+    // Verify RuntimeConfig INI persistence for training_guard & training_dummy_slot
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path ini_p = fs::temp_directory_path() / "xmvsf_test_train20.ini";
+    hal::RuntimeConfig wcfg{};
+    wcfg.training_guard = hal::DummyGuardMode::AfterFirstHit;
+    wcfg.training_dummy_slot = hal::DummySlotMode::Random;
+    CHECK(hal::save_runtime_config(ini_p, wcfg));
+    hal::RuntimeConfig rcfg{};
+    CHECK(hal::load_runtime_config(ini_p, rcfg));
+    CHECK(rcfg.training_guard == hal::DummyGuardMode::AfterFirstHit);
+    CHECK(rcfg.training_dummy_slot == hal::DummySlotMode::Random);
+    fs::remove(ini_p, ec);
+    return 0;
+}
+
 } // namespace
 
 int main() {
@@ -5209,6 +5342,7 @@ int main() {
     if (test_stage_select() != 0) return 1;
     if (test_udp_netplay_and_lobby() != 0) return 1;
     if (test_deterministic_replay_takeover_and_tas() != 0) return 1;
+    if (test_training_mode_2_0_lab() != 0) return 1;
     {
         // Guarded in-memory ROM data patch (e.g. Akuma LK Tatsumaki 0x0971C2: 0x10 -> 0x07)
         hal::MemoryBus b;

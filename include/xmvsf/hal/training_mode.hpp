@@ -16,6 +16,28 @@ enum class TrainingMode : u8 {
     Full       = 2, // Infinite Round Timer + P1 & P2 Infinite HP + Max LV3 Super Meter
 };
 
+/// Training 2.0 (Spec 026): Automatic P2 Dummy Guard behavior.
+enum class DummyGuardMode : u8 {
+    Off           = 0, // Dummy never blocks automatically
+    Always        = 1, // Dummy always blocks incoming attacks
+    AfterFirstHit = 2, // Dummy takes 1st hit, then blocks any non-true combo gap until stun ends
+};
+
+/// Training 2.0 (Spec 026): Quick 1-button arena position reset presets.
+enum class TrainingResetPos : u8 {
+    Center      = 0,
+    LeftCorner  = 1,
+    RightCorner = 2,
+};
+
+/// Training 2.0 (Spec 026): Active Dummy recording slot or Random mix-up playback.
+enum class DummySlotMode : u8 {
+    Slot1  = 0,
+    Slot2  = 1,
+    Slot3  = 2,
+    Random = 3,
+};
+
 /// Native C++20 Training Mode Subsystem for XMVSF.
 ///
 /// Verified CPS-2 RAM hooks (`A5 = 0xFF8000`):
@@ -40,6 +62,14 @@ public:
         u16 p2_last_hit_dmg = 0;
         u8  dmg_display_timer = 0;
         u8  in_battle = 0;
+        // Spec 026 (Training 2.0) deterministic state
+        u8  guard_armed = 0;
+        u8  reset_toast_kind = 0; // 0=none, 1=Center, 2=LeftCorner, 3=RightCorner
+        u8  reset_toast_timer = 0;
+        u8  arena_captured = 0;
+        i16 arena_center_x = 0x0200;
+        i16 arena_ground_y = 0x0028;
+        u32 dummy_rng = 0x2468ACE1u;
     };
 
     struct InputHistoryEntry {
@@ -76,6 +106,7 @@ public:
         Looping   = 3,
     };
     static constexpr std::size_t kDummyMaxFrames = 600u; // ~10.0s @ 59.64 Hz
+    static constexpr std::size_t kDummySlotCount = 3u;   // Slot 1 / 2 / 3 (Spec 026)
 
     TrainingSystem() = default;
 
@@ -129,12 +160,32 @@ public:
     [[nodiscard]] bool show_hitboxes() const noexcept { return show_hitboxes_; }
     [[nodiscard]] std::size_t collision_box_count() const noexcept { return box_count_; }
 
-    /// P2 Dummy Record / Playback / Loop controls (F9 = Record/Stop, F10 = Loop/Stop).
+    /// P2 Dummy Record / Playback / Loop controls (F9 = Record/Stop, F10 = Loop/Stop, Shift+F9 = Slot).
     void toggle_dummy_record() noexcept;
     void toggle_dummy_playback(bool loop = true) noexcept;
-    void stop_dummy() noexcept { dummy_state_ = DummyState::Idle; dummy_pos_ = 0u; }
+    void stop_dummy() noexcept { dummy_state_ = DummyState::Idle; dummy_pos_ = 0u; dummy_loop_gap_ = 0u; }
     [[nodiscard]] DummyState dummy_state() const noexcept { return dummy_state_; }
-    [[nodiscard]] std::size_t dummy_recorded_frames() const noexcept { return dummy_len_; }
+    [[nodiscard]] std::size_t dummy_recorded_frames() const noexcept;
+    [[nodiscard]] std::size_t dummy_recorded_frames(std::size_t slot) const noexcept {
+        return (slot < kDummySlotCount) ? dummy_lens_[slot] : 0u;
+    }
+
+    // Spec 026 (Training 2.0): Multi-slot Dummy, Auto-Block & Quick Position Reset
+    void set_dummy_slot_mode(DummySlotMode m) noexcept;
+    [[nodiscard]] DummySlotMode dummy_slot_mode() const noexcept { return dummy_slot_mode_; }
+    void cycle_dummy_slot_mode() noexcept;
+    [[nodiscard]] u8 dummy_playing_slot() const noexcept { return dummy_playing_slot_; }
+
+    void set_guard_mode(DummyGuardMode m) noexcept {
+        guard_mode_ = m;
+        if (m != DummyGuardMode::AfterFirstHit) state_.guard_armed = 0u;
+    }
+    [[nodiscard]] DummyGuardMode guard_mode() const noexcept { return guard_mode_; }
+    [[nodiscard]] bool is_guard_armed() const noexcept { return state_.guard_armed != 0u; }
+
+    /// Immediately resets P1 & P2 positions (Center / LeftCorner / RightCorner), restores HP/Meter,
+    /// and clears combo/hitstun counters. Returns true if applied in active battle.
+    [[nodiscard]] bool reset_positions(MemoryBus& bus, TrainingResetPos pos) noexcept;
 
     /// Apply P2 dummy macro recording/playback BEFORE Mvc2Team/AirDash/Roll/Parry pre_frame
     /// so recorded LB/LT shortcuts (Dash, Super Jump, Tag, Team Hyper) work identically on P2!
@@ -175,11 +226,18 @@ private:
     i32  fd_p1_done_ = -1;
     i32  fd_p2_done_ = -1;
 
-    // P2 Dummy Record / Playback buffer (up to 600 frames = ~10s)
+    // P2 Dummy Multi-Slot Record / Playback buffers (3 slots x 600 frames = ~10s each)
+    [[nodiscard]] u8 pick_next_playback_slot() noexcept;
+
+    DummyGuardMode guard_mode_ = DummyGuardMode::Off;
+    DummySlotMode dummy_slot_mode_ = DummySlotMode::Slot1;
     DummyState dummy_state_ = DummyState::Idle;
-    std::array<u16, kDummyMaxFrames> dummy_buf_{};
-    std::size_t dummy_len_ = 0u;
+    std::array<std::array<u16, kDummyMaxFrames>, kDummySlotCount> dummy_slots_{};
+    std::array<std::size_t, kDummySlotCount> dummy_lens_{};
+    u8 dummy_playing_slot_ = 0u;
+    u8 dummy_loop_gap_ = 0u;
     std::size_t dummy_pos_ = 0u;
+    u8 slot_toast_timer_ = 0u;
 };
 
 } // namespace xmvsf::hal

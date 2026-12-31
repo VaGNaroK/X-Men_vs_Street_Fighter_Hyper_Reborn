@@ -59,6 +59,8 @@ struct RuntimeConfig {
     bool training_hitboxes = false;
     bool training_inputs = true;
     bool training_framedata = true;
+    DummyGuardMode training_guard = DummyGuardMode::Off;       ///< Training 2.0 Auto-Block (Spec 026)
+    DummySlotMode training_dummy_slot = DummySlotMode::Slot1;  ///< Training 2.0 Dummy Slot / Random (Spec 026)
     TeamMode team_mode = TeamMode::Arcade2v2;
     AirDashMode air_dash_mode = AirDashMode::EightWay;
     RollMode roll_mode = RollMode::KofGuard; ///< KOF Roll / Guard Cancel Roll (Spec 020; ON by default)
@@ -194,7 +196,7 @@ public:
     }
 
 private:
-    static constexpr int kItemCount = 31;
+    static constexpr int kItemCount = 33;
     static constexpr int kVisibleRows = 17;
     static constexpr int kBtnConfigPadItems = 18; // Player + Device + 14 pad actions + Reset + Back
     static constexpr int kBtnConfigKeyItems = 18; // Player + Device + 14 key actions + Reset + Back
