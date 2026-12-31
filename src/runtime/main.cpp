@@ -72,6 +72,7 @@ void print_usage(const char* argv0) {
         << "  --eeprom <file>                   Path to 128-byte 93C46 EEPROM NVRAM (default: <assets>/xmvsf_eeprom.bin)\n"
         << "  --no-eeprom-save                  Do not persist EEPROM NVRAM changes to disk\n"
         << "  --swap-pads                       Assign USB Gamepad 0 to P2 and Gamepad 1 to P1\n"
+        << "  --debug-hotkeys                   Enable Shift+1..7/0 PPU layer, OBJ, tile & palette debug hotkeys\n"
         << "  --list-gamepads                   List detected USB gamepads/joysticks and exit\n"
         << "  --tile-preview                    Show raw decoded 16x16 tile atlas instead of live boot\n"
         << "  --headless-check                  Verify HAL asset loading & SaveState and exit\n"
@@ -247,6 +248,7 @@ int main(int argc, char** argv) {
     u64 trace_frame_hi = ~0ull;
     u64 trace_watchdog_cycles = 500000u;
     bool trace_text = false;
+    bool debug_hotkeys = false;
     u16 net_host_port = 0u;
     std::string net_connect_str;
     u8 net_delay = 2u;
@@ -269,6 +271,8 @@ int main(int argc, char** argv) {
         } else if (arg == "--free-play") {
             free_play = true;
             cli_free_play = true;
+        } else if (arg == "--debug-hotkeys") {
+            debug_hotkeys = true;
         } else if (arg == "--widescreen") {
             widescreen = true;
             cli_widescreen = true;
@@ -1036,7 +1040,7 @@ int main(int argc, char** argv) {
                                         patch_sys.enabled_section_names(), patch_sys.config_hash(), err);
                                     std::printf("[Screenshot] Saved %s + %s\n", shot.string().c_str(), meta.string().c_str());
                                 }
-                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 &&
+                            } else if (debug_hotkeys && (ev.key.keysym.mod & KMOD_SHIFT) != 0 &&
                                        (sym == SDLK_1 || sym == SDLK_2 || sym == SDLK_3 || sym == SDLK_4)) {
                                 auto lm = renderer.layer_mask();
                                 const char* lname = "";
@@ -1049,38 +1053,38 @@ int main(int argc, char** argv) {
                                 std::printf("[DebugLayer] %s: %s (SC1=%d SC2=%d SC3=%d OBJ=%d)\n",
                                             lname, state_on ? "ON" : "OFF",
                                             lm.scroll1 ? 1 : 0, lm.scroll2 ? 1 : 0, lm.scroll3 ? 1 : 0, lm.obj ? 1 : 0);
-                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_5) {
+                            } else if (debug_hotkeys && (ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_5) {
                                 obj_inspector_on = !obj_inspector_on;
                                 std::printf("[ObjInspector] %s (highlight=%d, suppressed=%zu)\n",
                                             obj_inspector_on ? "ON" : "OFF", obj_inspector_hl,
                                             renderer.suppressed_sprite_count());
-                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_6) {
+                            } else if (debug_hotkeys && (ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_6) {
                                 tile_viewer_on = !tile_viewer_on;
                                 if (tile_viewer_on) pal_viewer_on = false;
                                 std::printf("[TileViewer] %s (base=0x%05X pal=%u)\n",
                                             tile_viewer_on ? "ON" : "OFF", tile_viewer_base,
                                             static_cast<unsigned>(tile_viewer_pal));
-                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_7) {
+                            } else if (debug_hotkeys && (ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_7) {
                                 pal_viewer_on = !pal_viewer_on;
                                 if (pal_viewer_on) tile_viewer_on = false;
                                 std::printf("[PaletteViewer] %s (page=%d)\n",
                                             pal_viewer_on ? "ON" : "OFF", pal_viewer_page);
-                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && tile_viewer_on &&
+                            } else if (debug_hotkeys && (ev.key.keysym.mod & KMOD_SHIFT) != 0 && tile_viewer_on &&
                                        (sym == SDLK_LEFTBRACKET || sym == SDLK_RIGHTBRACKET)) {
                                 if (sym == SDLK_RIGHTBRACKET) tile_viewer_base = (tile_viewer_base + 0x100u) & 0x3FF00u;
                                 else tile_viewer_base = (tile_viewer_base >= 0x100u) ? (tile_viewer_base - 0x100u) : 0u;
                                 std::printf("[TileViewer] base=0x%05X pal=%u\n", tile_viewer_base,
                                             static_cast<unsigned>(tile_viewer_pal));
-                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && tile_viewer_on &&
+                            } else if (debug_hotkeys && (ev.key.keysym.mod & KMOD_SHIFT) != 0 && tile_viewer_on &&
                                        (sym == SDLK_MINUS || sym == SDLK_EQUALS)) {
                                 tile_viewer_pal = static_cast<u8>((static_cast<int>(tile_viewer_pal) + (sym == SDLK_EQUALS ? 1 : 255)) & 0xFF);
                                 std::printf("[TileViewer] base=0x%05X pal=%u\n", tile_viewer_base,
                                             static_cast<unsigned>(tile_viewer_pal));
-                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && pal_viewer_on &&
+                            } else if (debug_hotkeys && (ev.key.keysym.mod & KMOD_SHIFT) != 0 && pal_viewer_on &&
                                        (sym == SDLK_LEFTBRACKET || sym == SDLK_RIGHTBRACKET)) {
                                 pal_viewer_page = (pal_viewer_page + (sym == SDLK_RIGHTBRACKET ? 1 : 4)) % 5;
                                 std::printf("[PaletteViewer] page=%d\n", pal_viewer_page);
-                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && obj_inspector_on &&
+                            } else if (debug_hotkeys && (ev.key.keysym.mod & KMOD_SHIFT) != 0 && obj_inspector_on &&
                                        (sym == SDLK_LEFTBRACKET || sym == SDLK_RIGHTBRACKET)) {
                                 const auto sps = renderer.inspect_active_sprites(bus, logical_w, logical_h);
                                 if (!sps.empty()) {
@@ -1102,7 +1106,7 @@ int main(int argc, char** argv) {
                                     }
                                     std::printf("[ObjInspector] Highlight index=%d\n", obj_inspector_hl);
                                 }
-                            } else if ((ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_0) {
+                            } else if (debug_hotkeys && (ev.key.keysym.mod & KMOD_SHIFT) != 0 && sym == SDLK_0) {
                                 if (obj_inspector_hl >= 0) {
                                     const std::size_t idx = static_cast<std::size_t>(obj_inspector_hl);
                                     const bool next_sup = !renderer.is_sprite_suppressed(idx);

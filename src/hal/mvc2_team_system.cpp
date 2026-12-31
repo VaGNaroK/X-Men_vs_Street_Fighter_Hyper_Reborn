@@ -3838,7 +3838,16 @@ void Mvc2TeamSystem::render_native_3v3_hud(
         // native top lightning box + bars 1 & 2, so no orphan 3rd box hangs below!
         {
             constexpr int r = 1;
-            const u8 mi = static_cast<u8>((tm.point_index + 2u) % 3u);
+            // Always show whichever member (0, 1, or 2) is NOT currently resident in Capcom's
+            // two native HUD hardware slots (slot_member[0]=Point, slot_member[1]=Partner 1),
+            // so native Tag-Ins never duplicate a fighter on Bar 3 while hiding the true 3rd member!
+            u8 mi = static_cast<u8>((tm.point_index + 2u) % 3u);
+            for (u8 cand = 0u; cand < 3u; ++cand) {
+                if (cand != tm.slot_member[0] && cand != tm.slot_member[1]) {
+                    mi = cand;
+                    break;
+                }
+            }
             const auto& mem = tm.members[mi];
             const bool is_ko = (mem.role == static_cast<u8>(FighterRoleState::Ko) || mem.green_hp == 0u);
             const bool is_active_assist = (tm.active_assist_index == mi);

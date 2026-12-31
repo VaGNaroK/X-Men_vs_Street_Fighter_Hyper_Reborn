@@ -1479,7 +1479,7 @@ void OverlayMenu::render_rgba(
                         ? kStageValueNames[static_cast<std::size_t>(cfg.stage_select)]
                         : "< AUTO (ARCADE) >";
 
-    char patch_val[32]{};
+    char patch_val[48]{};
     if (patch_sections_.empty()) {
         std::snprintf(patch_val, sizeof(patch_val), "[NONE]");
     } else {
