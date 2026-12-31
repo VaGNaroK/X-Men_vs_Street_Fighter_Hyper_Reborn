@@ -2194,44 +2194,6 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
             tm.members[2].assist_cooldown = 0u;
             tm.members[2].red_regen_tick  = 0u;
             tm.members[2].initialized     = 1u;
-
-            // Spec 028 (MvC2 Quick Order Select): fallback when entering round_state==0x08 directly
-            // (normal gameplay already applies vs_order_pick at round_state < 0x08 before sub_00FEB2).
-            if (tm.vs_order_pick == 1u || tm.vs_order_pick == 2u) {
-                const u8 pick = tm.vs_order_pick;
-                std::swap(tm.members[0], tm.members[pick]);
-                tm.members[0].role = static_cast<u8>(FighterRoleState::Point);
-                tm.members[1].role = static_cast<u8>(FighterRoleState::Inactive);
-                tm.members[2].role = static_cast<u8>(FighterRoleState::Inactive);
-
-                auto refresh_hw_slot = [&](u32 sbase, u8 mem_idx, u8 slot_role, u32 default_cram) noexcept {
-                    const auto& m = tm.members[mem_idx];
-                    const u16 cid = m.char_id;
-                    bus.write16(sbase + kOffCharId2, cid);
-                    bus.write8(sbase + kOffAltColor, m.alt_color);
-                    bus.write8(sbase + kOffSpriteBank, bus.read8(kRomTblSpriteBank + static_cast<u32>(cid) + 1u));
-                    bus.write32(sbase + kOffAnimTbl, bus.read32(kRomTblAnimPtr + static_cast<u32>(cid) * 2u));
-                    bus.write32(sbase + kOffHitboxTbl, bus.read32(kRomTblHitboxPtr + static_cast<u32>(cid) * 2u));
-                    bus.write8(sbase + kOffBodyWidth, static_cast<u8>(bus.read16(kRomTblBodyWidth + cid) & 0xFFu));
-                    bus.write8(sbase + kOffWeightProp, static_cast<u8>(bus.read16(kRomTblWeightProp + cid) & 0xFFu));
-                    const u16 bid = (cid == kCharZeroChunLi) ? kCharChunLi : cid;
-                    const u32 cmask = 1u << (bid >> 1);
-                    bus.write32(sbase + kOffCharMask, cmask);
-                    bus.write8(sbase + kOffSideFlag, (cmask & 0x0007FE00u) != 0u ? 1u : 0u);
-                    bus.write8(sbase + kOffArmorFlag, (cmask & 0x00000084u) != 0u ? 1u : 0u);
-                    bus.write16(mirror_addr_for(t, slot_role), cid);
-                    const u32 cptr = bus.read32(sbase + kOffCramPalPtr);
-                    const u32 cdest = (cptr >= 0x914000u && cptr < 0x914400u) ? cptr : default_cram;
-                    load_char_cram_palettes(bus, cdest, cid, m.alt_color);
-                    (void)seed_sprite_frame(bus, sbase, cid, 0u);
-                };
-                refresh_hw_slot(point_base, 0u, 0u, (t == 0) ? 0x914180u : 0x9141E0u);
-                refresh_hw_slot(partner_base, 1u, 1u, kAddrPartnerCram[static_cast<std::size_t>(t)]);
-                bus.write16(point_base + kOffPartnerChar, tm.members[1].char_id);
-                bus.write16(partner_base + kOffPartnerChar, tm.members[0].char_id);
-                bus.write8(0x00FFFC65u, 0u);
-            }
-            tm.vs_order_pick = 0u;
         }
 
         tm.slot_member         = {0u, 1u};
@@ -2250,6 +2212,17 @@ void Mvc2TeamSystem::init_battle_teams(MemoryBus& bus) noexcept {
         tm.assist_prev_hp      = kMaxHp;
         tm.assist_was_hit      = 0u;
         tm.assist_dir          = static_cast<u8>(t == 0 ? 1u : 0u);
+
+        // Spec 028 (MvC2 Quick Order Select): safely promote the fighter chosen on the 3v3 VS screen
+        // via Capcom's authentic Tag-In (sub_013AA8) on Frame 1 of live battle — 100% immune to
+        // sub_00FEB2 intro/sprite pointer corruption!
+        if (!is_solo_boss && (tm.vs_order_pick == 1u || tm.vs_order_pick == 2u)) {
+            const u8 pick = tm.vs_order_pick;
+            tm.vs_order_pick = 0u;
+            trigger_direct_tag_in(bus, t, pick);
+        } else {
+            tm.vs_order_pick = 0u;
+        }
 
         // 008: fresh Team Hyper state & clean virtual Partner 2 RAM for this battle.
         tm.team_hyper_active          = 0u;
@@ -2373,37 +2346,6 @@ void Mvc2TeamSystem::pre_frame(MemoryBus& bus) noexcept {
     state_.vs_screen_frames = 0u;
 
     const u8 round_state = bus.read8(kAddrRoundState);
-    // Spec 028: Apply 3v3 VS Quick Order Select at the very start of Battle loading (round_state < 0x08)
-    // BEFORE Capcom's sub_00FEB2 builds the fighter sprite/animation/palette tables for the round!
-    if (game_mode == 0x0008u && round_state < 0x08u && state_.battle_initialized == 0u) {
-        for (int t = 0; t < 2; ++t) {
-            auto& tm = state_.teams[static_cast<std::size_t>(t)];
-            if (tm.vs_order_pick != 1u && tm.vs_order_pick != 2u) continue;
-            const u32 point_base   = kAddrPointBase[static_cast<std::size_t>(t)];
-            const u32 partner_base = kAddrPartnerBase[static_cast<std::size_t>(t)];
-            const u16 hw_c0 = bus.read16(point_base + kOffCharId2);
-            const u16 hw_c1 = bus.read16(partner_base + kOffCharId2);
-            if (hw_c0 == kCharApocalypse || hw_c1 == kCharApocalypse) {
-                tm.vs_order_pick = 0u;
-                continue;
-            }
-            tm.members[0].char_id   = hw_c0;
-            tm.members[0].alt_color = bus.read8(point_base + kOffAltColor);
-            tm.members[1].char_id   = hw_c1;
-            tm.members[1].alt_color = bus.read8(partner_base + kOffAltColor);
-            const u8 pick = tm.vs_order_pick;
-            if (pick == 1u || (pick == 2u && tm.members[2].initialized != 0u)) {
-                std::swap(tm.members[0], tm.members[pick]);
-                bus.write16(point_base + kOffCharId2, tm.members[0].char_id);
-                bus.write8(point_base + kOffAltColor, tm.members[0].alt_color);
-                bus.write16(mirror_addr_for(t, 0u), tm.members[0].char_id);
-                bus.write16(partner_base + kOffCharId2, tm.members[1].char_id);
-                bus.write8(partner_base + kOffAltColor, tm.members[1].alt_color);
-                bus.write16(mirror_addr_for(t, 1u), tm.members[1].char_id);
-            }
-            tm.vs_order_pick = 0u;
-        }
-    }
     if (game_mode == 0x0008u && round_state == 0x08u) {
         if (state_.battle_initialized == 0u) {
             init_battle_teams(bus);

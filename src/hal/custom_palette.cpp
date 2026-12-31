@@ -676,9 +676,10 @@ void CustomPaletteSystem::apply_palette_overrides(
         return;
     }
 
-    // 2. Live Battle (mode == 0x0008, including stage intros & win poses):
+    // 2. Live Battle (mode == 0x0008) & Post-Match Win Pose Screen (mode == 0x000C):
     //    Follow every active fighter slot (Point & Partner/Assist/3v3).
-    //    Skip post-battle quote/continue/ending screens (mode > 0x0008) which also use multi-palette portraits!
+    //    On mode == 0x000C (yellow "X-MEN vs STREET FIGHTER" win pose), Capcom renders the
+    //    winning fighter's exact battle sprite in pal 12 (P1) / pal 15 (P2) — keep custom color!
     if (mode == 0x0008u) {
         for (std::size_t fslot = 0u; fslot < 4u; ++fslot) {
             if (fslot >= 2u && bus.read8(kAddrFighterBase[fslot]) == 0u) continue;
@@ -686,6 +687,13 @@ void CustomPaletteSystem::apply_palette_overrides(
             const u16 cid = bus.read16(kAddrFighterBase[fslot] + kOffCharId2);
             const u8 col = state_.team_char_color[team][char_id_to_slot(cid)];
             apply_color_to_pal(kFighterObjPalStart[fslot], cid, col);
+        }
+    } else if (mode == 0x000Cu) {
+        for (std::size_t team = 0u; team < 2u; ++team) {
+            if (bus.read8(kAddrFighterBase[team]) == 0u) continue;
+            const u16 cid = bus.read16(kAddrFighterBase[team] + kOffCharId2);
+            const u8 col = state_.team_char_color[team][char_id_to_slot(cid)];
+            apply_color_to_pal(kFighterObjPalStart[team], cid, col);
         }
     }
 }

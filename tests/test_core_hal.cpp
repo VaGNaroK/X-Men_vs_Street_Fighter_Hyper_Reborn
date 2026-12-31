@@ -5455,13 +5455,13 @@ int test_visual_polish_and_3v3_quick_order() {
         team.pre_frame(bus);
         CHECK(team.team(0).vs_order_pick == 2u);
 
-        // Transition into Battle -> Storm (0x04) is promoted to Point (0xFF4052) automatically!
+        // Transition into Battle -> loads Storm (0x04) cleanly into Partner slot & queues native Tag-In!
         bus.input().p1.assist2 = false;
         bus.write16(0x00FF5104u, 0x0008u);
         bus.write8(0x00FF5000u, 0x08u);
         team.pre_frame(bus);
-        CHECK(team.team(0).members[0].char_id == 0x0004u);
-        CHECK(bus.read16(0x00FF4000u + 0x52u) == 0x0004u);
+        CHECK(bus.read16(0x00FF4800u + 0x52u) == 0x0004u); // Storm loaded cleanly into Partner slot!
+        CHECK(team.team(0).tag_pulse_frames > 0u);          // Native Capcom Tag-In pulse armed!
         CHECK(team.team(0).vs_order_pick == 0u);
     }
     return 0;
