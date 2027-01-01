@@ -155,7 +155,7 @@ private:
     std::vector<Keyframe> keyframes_;
     std::optional<FullMachineState> takeover_anchor_state_;
     u32 takeover_anchor_frame_ = 0u;
-    std::array<TasSlot, kTasSlotCount> tas_slots_{};
+    std::vector<TasSlot> tas_slots_;
 
     mutable std::string toast_msg_;
     mutable int toast_timer_ = 0;

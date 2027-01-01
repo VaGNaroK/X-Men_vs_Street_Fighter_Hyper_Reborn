@@ -23,6 +23,13 @@ include(cmake/CompilerWarnings.cmake)
 
 if(WIN32)
     add_compile_definitions(SDL_MAIN_HANDLED)
+    # Match Linux's 8 MB default stack on Windows (default Win32 stack is only 1 MB,
+    # which overflows easily with ~302 KB FullMachineState rollback snapshots).
+    if(MSVC)
+        add_link_options(/STACK:8388608)
+    else()
+        add_link_options(-Wl,--stack,8388608)
+    endif()
 endif()
 
 find_package(SDL2 CONFIG QUIET)

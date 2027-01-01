@@ -146,7 +146,7 @@ void ReplayPlayer::start(ReplayData data, const std::filesystem::path& source_pa
     keyframes_.clear();
     takeover_anchor_state_.reset();
     takeover_anchor_frame_ = 0u;
-    for (auto& sl : tas_slots_) sl = TasSlot{};
+    tas_slots_.clear();
     set_toast("REPLAY STARTED", 90);
 }
 
@@ -173,7 +173,7 @@ void ReplayPlayer::start_fresh_tas(const ReplayHeader& hdr, const FullMachineSta
     tas_control_mask_ = 3u;
     keyframes_.clear();
     takeover_anchor_state_.reset();
-    for (auto& sl : tas_slots_) sl = TasSlot{};
+    tas_slots_.clear();
     set_toast("TAS STUDIO READY (PAUSED)", 120);
 }
 
@@ -184,7 +184,7 @@ void ReplayPlayer::stop() noexcept {
     cursor_ = 0u;
     keyframes_.clear();
     takeover_anchor_state_.reset();
-    for (auto& sl : tas_slots_) sl = TasSlot{};
+    tas_slots_.clear();
     data_ = ReplayData{};
     toast_msg_.clear();
     toast_timer_ = 0;
@@ -291,6 +291,9 @@ void ReplayPlayer::begin_tas_rerecord(u8 control_mask) {
 
 bool ReplayPlayer::save_tas_slot(std::size_t slot, const FullMachineState& current_state) {
     if (!is_active() || slot >= kTasSlotCount) return false;
+    if (tas_slots_.size() < kTasSlotCount) {
+        tas_slots_.resize(kTasSlotCount);
+    }
     auto& sl = tas_slots_[slot];
     sl.valid = true;
     sl.frame = cursor_;
@@ -304,11 +307,11 @@ bool ReplayPlayer::save_tas_slot(std::size_t slot, const FullMachineState& curre
 
 bool ReplayPlayer::load_tas_slot(std::size_t slot, const LoadStateFn& load_fn) {
     if (!is_active() || slot >= kTasSlotCount || !load_fn) return false;
-    const auto& sl = tas_slots_[slot];
-    if (!sl.valid) {
+    if (slot >= tas_slots_.size() || !tas_slots_[slot].valid) {
         set_toast("TAS SLOT " + std::to_string(slot + 1u) + " EMPTY", 75);
         return false;
     }
+    const auto& sl = tas_slots_[slot];
     if (!load_fn(sl.state)) return false;
     cursor_ = sl.frame;
     data_.frames = sl.frames_prefix;

@@ -1818,7 +1818,11 @@ def launch_gui() -> int:
             run_env["PATH"] = bin_dir + os.pathsep + run_env.get("PATH", "")
             rc = run_streaming_command(cmd, cwd=paths.assets_dir, on_line=lambda s: emit("log", s), log_file=paths.last_log, env=run_env)
             last_runtime_rc = rc
-            emit("done", f"Sessao encerrada (codigo {rc}). Log salvo em last_runtime.log.")
+            if rc == 0:
+                emit("done", f"Sessao encerrada (codigo {rc}). Log salvo em last_runtime.log.")
+            else:
+                hex_rc = f" / 0x{rc & 0xFFFFFFFF:08X}" if rc > 255 or rc < 0 else ""
+                emit("error", f"Sessao encerrada com erro (codigo {rc}{hex_rc}). Log salvo em last_runtime.log.")
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -2252,7 +2256,11 @@ def _launch_tk_fallback_gui() -> int:
             run_env["PATH"] = bin_dir + os.pathsep + run_env.get("PATH", "")
             rc = run_streaming_command(cmd, cwd=paths.assets_dir, on_line=lambda s: emit("log", s), log_file=paths.last_log, env=run_env)
             last_runtime_rc = rc
-            emit("done", f"Sessao encerrada (codigo {rc}). Log salvo em last_runtime.log.")
+            if rc == 0:
+                emit("done", f"Sessao encerrada (codigo {rc}). Log salvo em last_runtime.log.")
+            else:
+                hex_rc = f" / 0x{rc & 0xFFFFFFFF:08X}" if rc > 255 or rc < 0 else ""
+                emit("error", f"Sessao encerrada com erro (codigo {rc}{hex_rc}). Log salvo em last_runtime.log.")
 
         threading.Thread(target=worker, daemon=True).start()
 

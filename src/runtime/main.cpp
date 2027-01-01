@@ -41,6 +41,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -484,7 +485,8 @@ int main(int argc, char** argv) {
         (void)core::read_binary_file(assets_dir / "qsound_pcm.bin", qsound_pcm, err);
     }
 
-    hal::MemoryBus bus;
+    auto bus_ptr = std::make_unique<hal::MemoryBus>();
+    hal::MemoryBus& bus = *bus_ptr;
     bus.load_program_rom(rom_data, rom_opcodes);
     // Clean-room in-memory fix for Capcom's 1996 Akuma LK Tatsumaki Zankukyaku damage bug:
     // Attack Property Table (0x08AA22, char 0x1E -> 0x096A82), ID 0x3A (LK Tatsu) @ 0x0971C2
@@ -842,7 +844,7 @@ int main(int argc, char** argv) {
         }
 #endif
         m68k::HybridRunner runner(bus, rom_opcodes, dispatch);
-        std::optional<net::FullMachineState> saved_full;
+        std::unique_ptr<net::FullMachineState> saved_full;
         bool running = true;
 
         // Online Identity (persistent Nickname -> unique player_id), GGPO Netplay & Lobby Client
@@ -895,7 +897,8 @@ int main(int argc, char** argv) {
             return nc;
         };
 
-        net::NetplaySession netplay_sess;
+        auto netplay_sess_ptr = std::make_unique<net::NetplaySession>();
+        net::NetplaySession& netplay_sess = *netplay_sess_ptr;
         net::LobbyClient lobby_client;
         lobby_client.load_blocked_list(net::resolve_persistent_profile_file("xmvsf_blocked.ini", assets_dir));
         net::OnlineOverlay online_ui;
@@ -907,14 +910,18 @@ int main(int argc, char** argv) {
         int netplay_ended_frames = 0;
 
         // Spec 027: Spectator Mode (Host broadcaster + Spectator mid-match/Frame-0 receiver)
-        net::SpectatorBroadcaster spec_broadcaster;
-        net::SpectatorReceiver spec_receiver;
+        auto spec_broadcaster_ptr = std::make_unique<net::SpectatorBroadcaster>();
+        net::SpectatorBroadcaster& spec_broadcaster = *spec_broadcaster_ptr;
+        auto spec_receiver_ptr = std::make_unique<net::SpectatorReceiver>();
+        net::SpectatorReceiver& spec_receiver = *spec_receiver_ptr;
         std::optional<hal::RuntimeConfig> pre_spec_cfg;
 
         // Deterministic Replay Recorder + Player + Replay Takeover + TAS Studio (Spec 025)
         const fs::path replays_dir = net::resolve_replays_dir(assets_dir);
-        net::ReplayRecorder replay_rec;
-        net::ReplayPlayer replay_player;
+        auto replay_rec_ptr = std::make_unique<net::ReplayRecorder>();
+        net::ReplayRecorder& replay_rec = *replay_rec_ptr;
+        auto replay_player_ptr = std::make_unique<net::ReplayPlayer>();
+        net::ReplayPlayer& replay_player = *replay_player_ptr;
         std::optional<hal::RuntimeConfig> pre_replay_cfg;
         bool local_battle_was_active = false;
         bool replay_force_render = false;
@@ -1319,7 +1326,7 @@ int main(int argc, char** argv) {
                                                                        : hal::TrainingResetPos::Center;
                                 (void)training_sys.reset_positions(bus, rpos);
                             } else if (sym == SDLK_F5) {
-                                saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette);
+                                saved_full = std::make_unique<net::FullMachineState>(net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette));
                                 std::printf("[FullSave] Captured frame %llu (CRC=0x%08X, %zu KB)\n",
                                             static_cast<unsigned long long>(frame),
                                             saved_full->checksum_crc32,
@@ -1475,7 +1482,7 @@ int main(int argc, char** argv) {
                             break;
                         }
                         case hal::MenuAction::SaveState:
-                            saved_full = net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette);
+                            saved_full = std::make_unique<net::FullMachineState>(net::capture_full_state(frame, bus, runner, audio_active ? &audio_sys : nullptr, &secret_roster, &parry_sys, &training_sys, &mvc2_team, &patch_sys, &air_dash_sys, &roll_sys, &combo_breaker_sys, &custom_palette));
                             menu.set_toast(std::string(hal::ui_toast_label(rt_cfg.language, hal::UiToast::SavedFrame)) + std::to_string(frame));
                             break;
                         case hal::MenuAction::LoadState:
@@ -2160,7 +2167,7 @@ int main(int argc, char** argv) {
 
                 if (menu.needs_overlay()) {
                     hal::MenuStatusInfo st_info{};
-                    st_info.has_savestate = saved_full.has_value();
+                    st_info.has_savestate = static_cast<bool>(saved_full);
                     st_info.saved_frame = saved_full ? saved_full->frame_number : 0u;
                     st_info.audio_available = audio_active;
                     st_info.native_func_count = dispatch.size();
