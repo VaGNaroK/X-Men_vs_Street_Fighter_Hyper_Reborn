@@ -1,8 +1,8 @@
-# X-Men vs. Street Fighter: Hyper Reborn `v0.3.0-beta.1`
+# X-Men vs. Street Fighter: Hyper Reborn `v0.3.0-beta.2`
 
 **🇧🇷 Português** | [🇺🇸 English](README.en.md)
 
-> **Status Beta (`v0.3.0-beta.1`):** Este projeto entrou em fase **Beta** — 100% jogável de ponta a ponta com **Replays Determinísticos + Replay Takeover + Modo TAS**, **Modo Treino 2.0**, **Online GGPO + Quick Chat + Modo Espectador** e **3v3 MvC2 completo**! Use o botão **"Reportar Bug (GitHub)"** dentro do Launcher (ou abra uma [Issue no GitHub](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) para enviar feedback.
+> **Status Beta (`v0.3.0-beta.2`):** Este projeto entrou em fase **Beta** — 100% jogável de ponta a ponta com **Replays Determinísticos + Replay Takeover + Modo TAS**, **Modo Treino 2.0**, **Online GGPO + Quick Chat + Modo Espectador** e **3v3 MvC2 completo**! Use o botão **"Reportar Bug (GitHub)"** dentro do Launcher (ou abra uma [Issue no GitHub](https://github.com/VaGNaroK/X-Men_vs_Street_Fighter_Hyper_Reborn/issues)) para enviar feedback.
 
 Um **Port Nativo Clean-Room em C++20 e Motor de Recompilação Estática** para *X-Men vs. Street Fighter* (Capcom CPS-2, Euro `961004`), expandido com **times 3v3 estilo Marvel vs. Capcom 2**, **Dash Aéreo Universal**, **Parry de Street Fighter III: 3rd Strike**, **Modo Treino Pro**, **Personagens Secretos**, **Widescreen e shaders CRT**, **Toolkit Visual de Depuração**, **Launcher Gráfico Clean-Room** e **determinismo GGPO Rollback 100% bit-exact**.
 

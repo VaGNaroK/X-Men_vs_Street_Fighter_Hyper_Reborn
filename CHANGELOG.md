@@ -5,6 +5,29 @@ O projeto segue versionamento semântico em fase **Beta** (`0.x.y-beta.N`).
 
 ---
 
+## [v0.3.0-beta.2] — 2027-01-01
+
+### Adicionado
+- **Exclusão de Replays & Filmes TAS no Menu In-Game (`include/xmvsf/hal/overlay_menu.hpp`, `src/hal/overlay_menu.cpp`, `src/runtime/main.cpp`):**
+  - Agora é possível apagar replays e gravações TAS diretamente em `TAB` → `REPLAYS / TAS` usando confirmação em 2 toques (`Delete` no teclado ou `HP` no controle/Hitbox), atualizando a lista imediatamente.
+
+### Corrigido
+- **Crash no Windows ao Iniciar (`0xC00000FD` / `STATUS_STACK_OVERFLOW`) (`CMakeLists.txt`, `src/runtime/main.cpp`, `include/xmvsf/net/replay_player.hpp`, `src/net/replay_player.cpp`, `tools/xmvsf_launcher.py`):**
+  - Alocados na heap (`std::make_unique` / `std::vector`) os containers grandes com `FullMachineState` (`MemoryBus`, `ReplayPlayer`, `tas_slots_`, `ReplayRecorder`, `SpectatorBroadcaster`, `SpectatorReceiver`, `NetplaySession` e `saved_full`), reduzindo o uso de stack de `main()` de >3 MB para <64 KB.
+  - Adicionado `-Wl,--stack,8388608` (MinGW/GCC) e `/STACK:8388608` (MSVC) no build `WIN32`, equiparando a stack do Windows aos 8 MB padrão do Linux.
+  - Launcher agora exibe `[ERRO]` com o código hexadecimal (ex.: `0xC00000FD`) sempre que o runtime encerrar com código diferente de `0`.
+- **Escolha Rápida de Ordem 3v3 na Tela VS (`src/hal/mvc2_team_system.cpp`):**
+  - Segurar `LB`/`LK` ou `LT`/`MK` na tela VS agora troca `0xFF4052`/`0xFF4852` e `alt_color` ao vivo antes da inicialização de combate (`sub_00FCFC` → `sub_00FEB2`), fazendo o personagem escolhido já entrar nativamente desde o `READY!` sem troca atrasada no `FIGHT!` nem corrupção de sprites.
+- **Bloqueio do Especial Duplo/Triplo (`LB + LT`) e Tag-In durante Defesa (`src/hal/mvc2_team_system.cpp`):**
+  - Verificados `$A0(A6) == 0x24/0x26` (Ground/Air Guard), `$F1(A6) != 0` (guardstun de `sub_015916`) e `0xFF500A != 0` (Super Freeze do oponente), impedindo que `LB + LT` ou Direct Tag-In cancelem defesa contra especiais como o *Yoga Inferno* do Dhalsim.
+- **Proteção Contra Travamento e Corrupção de OBJRAM em `sub_01DDE2` (`src/m68k/cpu_context.cpp`):**
+  - Adicionada guarda determinística em `M68kContext::push32` (`0x01DDE6`) para zerar ponteiros de sprite `$40(A0)` corrompidos (ímpares, fora da ROM ou com contagem de tiles inválida), evitando loop descontrolado em `L_01DF20` que sobrescrevia todos os 1024 sprites de OBJ e travava o M68k.
+
+### Testes & Verificação
+- Build C++20 com **0 warnings**, `ctest` **3/3 PASS** (incluindo regressões para exclusão de Replay/TAS, bloqueio de Team Hyper em guardstun e sanitização de `$40(A0)` em `sub_01DDE2`) e determinismo GGPO Rollback **100.00% bit-exact** (`CRC-32 = 0xB6F324F5`, rollback 8f `< 16.77 ms`).
+
+---
+
 ## [v0.3.0-beta.1] — 2026-12-31
 
 ### Adicionado
